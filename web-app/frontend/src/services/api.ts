@@ -594,7 +594,7 @@ export interface Prospect {
   if (minIp && minIp > 0) params.append('min_ip', minIp.toString());
   if (minG && minG > 0) params.append('min_g', minG.toString());
   
-  const response = await cancellableFetch('getProspects', `${API_BASE}/prospects?${params}`, {
+  const response = await fetch(`${API_BASE}/prospects?${params}`, {
     headers: createApiHeaders()
   });
   if (!response.ok) {
@@ -754,7 +754,7 @@ export const getPlayerMiLBStats = async (playerId: number): Promise<MiLBStatsRes
   if (sortBy) params.append('sort_by', sortBy);
   if (sortDirection) params.append('sort_direction', sortDirection);
 
-  const response = await cancellableFetch('getProjections', `${API_BASE}/projections?${params}`, {
+  const response = await fetch(`${API_BASE}/projections?${params}`, {
     headers: createApiHeaders()
   });
   if (!response.ok) throw new Error('Failed to fetch projections');
@@ -834,7 +834,7 @@ export const getTradeValueRankings = async (
 
   const url = `${API_BASE}/trades/trade-val-rank?${queryParams}`;
 
-  const response = await cancellableFetch('getTradeValueRankings', url, {
+  const response = await fetch(url, {
     headers: createApiHeaders()
   });
   if (!response.ok) {
@@ -1150,7 +1150,7 @@ export const getPastTrades = async (params?: {
   if (params?.confidence) searchParams.set('confidence', params.confidence);
 
   const url = `${API_BASE}/trades/past-trades?${searchParams.toString()}`;
-  const response = await cancellableFetch('getPastTrades', url, { headers: createApiHeaders() });
+  const response = await fetch(url, { headers: createApiHeaders() });
   if (!response.ok) throw new Error('Failed to fetch past trades');
   return response.json();
 };
