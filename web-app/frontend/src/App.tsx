@@ -37,7 +37,7 @@ function RouteScrollManager() {
 function App() {
   return (
     <QueryClientProvider client={queryClient}>
-      <Router>
+      <Router future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
         <RouteScrollManager />
         <div className="min-h-screen w-full bg-[#F5F3EE] text-gray-900 flex flex-col">
           <Navbar />
