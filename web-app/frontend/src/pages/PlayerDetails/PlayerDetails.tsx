@@ -82,17 +82,22 @@ const ContractTimeline: React.FC<{
   faProbable?: number | null;
   faLatest?: number | null;
   yearsControl?: number | null;
-  teamColor: string;
   projections: Array<{ year: number; status: string }>;
-}> = ({ currentYear, faEarliest, faProbable, faLatest, yearsControl, teamColor, projections }) => {
+}> = ({ currentYear, faEarliest, faProbable, faLatest, yearsControl, projections }) => {
   const yrsCtrl = yearsControl ?? 0;
+  // Derive first remaining control year from probableFaYear - yearsControl so completed
+  // seasons (e.g. 2026 in the 2026-27 offseason) don't shift the bar left by 1 year.
+  const startYear =
+    faProbable && yrsCtrl > 0
+      ? Math.max(currentYear, faProbable - yrsCtrl)
+      : currentYear + 1;
   const endYear = Math.max(
-    currentYear + yrsCtrl,
-    faLatest ?? currentYear,
-    faProbable ?? currentYear,
-    currentYear + 1
+    startYear + yrsCtrl,
+    faLatest ?? startYear,
+    faProbable ?? startYear,
+    startYear + 1
   );
-  const years = Array.from({ length: Math.min(12, endYear - currentYear + 1) }, (_, i) => currentYear + i);
+  const years = Array.from({ length: Math.min(12, endYear - startYear + 1) }, (_, i) => startYear + i);
 
   return (
     <div className="w-full">
@@ -111,39 +116,27 @@ const ContractTimeline: React.FC<{
 
       <div className="grid gap-1" style={{ gridTemplateColumns: `repeat(${years.length}, minmax(0, 1fr))` }}>
         {years.map((yr) => {
-          const isControlled = yr < currentYear + yrsCtrl;
+          const isControlled = yr < startYear + yrsCtrl;
           const isFaProbable = yr === faProbable;
           const proj = projections.find((p) => p.year === yr);
           const status = proj?.status || '';
           const isOption = status.toLowerCase().includes('option') || yr === faEarliest;
 
-          let bgStyle: React.CSSProperties = { backgroundColor: '#F9FAFB', borderColor: '#E5E7EB' };
-          if (isControlled && isOption && yr > currentYear) {
-            bgStyle = {
-              backgroundColor: `${teamColor}22`,
-              borderColor: teamColor,
-              borderStyle: 'dashed',
-            };
+          let cellClass = 'bg-gray-50 border-gray-200';
+          if (isControlled && isOption && yr > startYear) {
+            cellClass = 'bg-slate-100 border-slate-500 border-dashed';
           } else if (isControlled) {
-            bgStyle = {
-              backgroundColor: yr === currentYear ? teamColor : `${teamColor}CC`,
-              borderColor: teamColor,
-            };
+            cellClass = yr === startYear ? 'bg-navy-700 border-navy-700' : 'bg-navy-700/80 border-navy-700/80';
           } else if (isFaProbable) {
-            bgStyle = { backgroundColor: '#FEF3C7', borderColor: '#F59E0B' };
+            cellClass = 'bg-amber-100 border-amber-400';
           }
 
           return (
             <div key={yr} className="flex flex-col items-center gap-1 min-w-0">
               <div
-                className="w-full h-5 rounded-sm border flex items-center justify-center"
-                style={bgStyle}
+                className={`w-full h-5 rounded-sm border flex items-center justify-center ${cellClass}`}
                 title={`${yr}${status ? ` · ${status}` : ''}`}
-              >
-                {yr === currentYear && isControlled && (
-                  <span className="w-1.5 h-1.5 rounded-full bg-white" />
-                )}
-              </div>
+              />
               <span className="text-[10px] font-mono text-gray-500 tabular-nums">
                 &apos;{yr.toString().slice(-2)}
               </span>
@@ -836,7 +829,6 @@ const PlayerDetails: React.FC = () => {
                     faProbable={faProbable}
                     faLatest={faLatest}
                     yearsControl={v?.years_control}
-                    teamColor={colors.primary}
                     projections={player.projections.map((p) => ({
                       year: p.year,
                       status: p.status,

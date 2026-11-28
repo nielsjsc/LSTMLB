@@ -48,12 +48,16 @@ const ControlYears: React.FC<ControlYearsProps> = ({
   }
 
   const yrsCtrl = Math.max(yearsControl ?? 0, 0);
+  const startYear =
+    probableFaYear && yrsCtrl > 0
+      ? Math.max(currentYear, probableFaYear - yrsCtrl)
+      : currentYear + 1;
   const endYear = Math.max(
-    currentYear + Math.max(yrsCtrl - 1, 0),
-    probableFaYear ?? currentYear,
-    currentYear
+    startYear + Math.max(yrsCtrl - 1, 0),
+    probableFaYear ?? startYear,
+    startYear
   );
-  const allYears = Array.from({ length: endYear - currentYear + 1 }, (_, i) => currentYear + i);
+  const allYears = Array.from({ length: endYear - startYear + 1 }, (_, i) => startYear + i);
   const overflow = allYears.length - maxCells;
   const years = overflow > 0 ? allYears.slice(0, maxCells) : allYears;
 
@@ -66,7 +70,7 @@ const ControlYears: React.FC<ControlYearsProps> = ({
     <div className="flex flex-col gap-1 min-w-[90px]">
       <div className="flex items-center gap-[2px]">
         {years.map((yr) => {
-          const isControlled = yr < currentYear + yrsCtrl;
+          const isControlled = yr < startYear + yrsCtrl;
           const proj = projections.find((p) => p.year === yr);
           const status = (proj?.status || '').toLowerCase();
           const isOption = isControlled && status.includes('option');
@@ -89,7 +93,7 @@ const ControlYears: React.FC<ControlYearsProps> = ({
               key={yr}
               title={`${yr}${proj?.status ? ` \u00b7 ${proj.status}` : ''}`}
               className={`h-3.5 w-3 rounded-sm shrink-0 ${cellClass} ${
-                yr === currentYear ? 'ring-1 ring-inset ring-gray-900/40' : ''
+                yr === startYear ? 'ring-1 ring-inset ring-gray-900/40' : ''
               }`}
             />
           );
