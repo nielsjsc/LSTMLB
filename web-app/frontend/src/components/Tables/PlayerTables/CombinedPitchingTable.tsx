@@ -59,7 +59,7 @@ const CombinedPitchingTable: React.FC<CombinedPitchingTableProps> = ({ data, sho
 
   const headers = [
     { key: 'year', label: 'Year' },
-    { key: 'team', label: 'Team' },
+    { key: 'team', label: 'Tm' },
     { key: 'age', label: 'Age' },
     { key: 'g_pit', label: 'G' },
     { key: 'gs', label: 'GS' },
@@ -74,15 +74,16 @@ const CombinedPitchingTable: React.FC<CombinedPitchingTableProps> = ({ data, sho
     { key: 'hr_9', label: 'HR/9' },
     { key: 'hr_fb', label: 'HR/FB' },
     ...(!hideXStats ? [{ key: 'xera', label: 'xERA' }] : []),
-    { key: 'production_value', label: 'Value ($M)' },
-    { key: 'salary_cost', label: 'Contract ($M)' },
-    { key: 'annual_surplus', label: 'Surplus ($M)' },
+    { key: 'production_value', label: 'Prod' },
+    { key: 'salary_cost', label: 'Sal' },
+    { key: 'annual_surplus', label: 'Surp' },
     { key: 'status', label: 'Status' }
   ];
 
   const formatValue = (value: number | undefined | null) => {
-    if (value === undefined || value === null) return '-';
-    return (value / 1000000).toFixed(1);
+    if (value === undefined || value === null) return '—';
+    const m = value / 1000000;
+    return m < 0 ? `-$${Math.abs(m).toFixed(1)}M` : `$${m.toFixed(1)}M`;
   };
 
   const formatPercent = (value: number | undefined | null) => {
@@ -214,7 +215,7 @@ const CombinedPitchingTable: React.FC<CombinedPitchingTableProps> = ({ data, sho
                 <th
                   key={header.key}
                   onClick={() => handleSort(header.key)}
-                  className={`px-2 py-2 text-[10px] font-semibold text-gray-500 uppercase tracking-wider cursor-pointer hover:text-gray-900 hover:bg-gray-100/70 select-none transition-colors whitespace-nowrap ${
+                  className={`px-1.5 py-2 text-[10px] font-semibold text-gray-500 uppercase tracking-tight cursor-pointer hover:text-gray-900 hover:bg-gray-100/70 select-none transition-colors whitespace-nowrap ${
                     left ? 'text-left' : 'text-right'
                   }`}
                 >
@@ -236,7 +237,7 @@ const CombinedPitchingTable: React.FC<CombinedPitchingTableProps> = ({ data, sho
           {sortedData.map((row, i) => (
             <tr
               key={i}
-              className={`text-xs hover:bg-amber-50/40 transition-colors ${
+              className={`text-[11px] hover:bg-gray-50 transition-colors ${
                 i % 2 === 0 ? 'bg-white' : 'bg-[#FAF9F6]'
               }`}
             >
@@ -245,7 +246,7 @@ const CombinedPitchingTable: React.FC<CombinedPitchingTableProps> = ({ data, sho
                 return (
                   <td
                     key={header.key}
-                    className={`px-2 py-1.5 whitespace-nowrap ${
+                    className={`px-1.5 py-1.5 whitespace-nowrap ${
                       left ? 'text-left' : 'text-right tabular-nums'
                     } ${header.key === 'year' || header.key === 'war_pit' ? 'font-semibold text-gray-900' : 'text-gray-700'}`}
                   >

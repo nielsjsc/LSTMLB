@@ -82,44 +82,36 @@ const CombinedHittingTable: React.FC<CombinedHittingTableProps> = ({ data, showC
 
   const headers = [
     { key: 'year', label: 'Year' },
-    { key: 'team', label: 'Team' },
+    { key: 'team', label: 'Tm' },
     { key: 'age', label: 'Age' },
     { key: 'g_bat', label: 'G' },
     { key: 'war_bat', label: 'WAR' },
-    // Traditional Stats
     { key: 'avg', label: 'AVG' },
     { key: 'obp', label: 'OBP' },
     { key: 'slg', label: 'SLG' },
     { key: 'ops', label: 'OPS' },
     { key: 'hr', label: 'HR' },
-    { key: 'doubles', label: '2B' },
-    { key: 'triples', label: '3B' },
     { key: 'r', label: 'R' },
     { key: 'rbi', label: 'RBI' },
     { key: 'sb', label: 'SB' },
-    { key: 'cs', label: 'CS' },
-    // Advanced Stats
     { key: 'woba', label: 'wOBA' },
     { key: 'wrc_plus', label: 'wRC+' },
     { key: 'bb_pct_bat', label: 'BB%' },
     { key: 'k_pct_bat', label: 'K%' },
-    ...(!hideXStats ? [
-      { key: 'xba', label: 'xBA' },
-      { key: 'xslg', label: 'xSLG' },
-      { key: 'xwoba', label: 'xwOBA' },
-    ] : []),
+    ...(!hideXStats ? [{ key: 'xwoba', label: 'xwOBA' }] : []),
     { key: 'bat', label: 'Bat' },
     { key: 'bsr', label: 'BsR' },
     { key: 'def_value', label: 'Def' },
-    // Value
-    { key: 'production_value', label: 'Value ($M)' },
-    { key: 'salary_cost', label: 'Contract ($M)' },
-    { key: 'annual_surplus', label: 'Surplus ($M)' },
-    { key: 'status', label: 'Status' }  ];
+    { key: 'production_value', label: 'Prod' },
+    { key: 'salary_cost', label: 'Sal' },
+    { key: 'annual_surplus', label: 'Surp' },
+    { key: 'status', label: 'Status' },
+  ];
 
   const formatValue = (value: number | undefined | null) => {
-    if (value === undefined || value === null) return '-';
-    return (value / 1000000).toFixed(1);
+    if (value === undefined || value === null) return '—';
+    const m = value / 1000000;
+    return m < 0 ? `-$${Math.abs(m).toFixed(1)}M` : `$${m.toFixed(1)}M`;
   };
 
   const formatPercent = (value: number | undefined | null) => {
@@ -266,7 +258,7 @@ const CombinedHittingTable: React.FC<CombinedHittingTableProps> = ({ data, showC
                 <th
                   key={header.key}
                   onClick={() => handleSort(header.key)}
-                  className={`px-2 py-2 text-[10px] font-semibold text-gray-500 uppercase tracking-wider cursor-pointer hover:text-gray-900 hover:bg-gray-100/70 select-none transition-colors whitespace-nowrap ${
+                  className={`px-1.5 py-2 text-[10px] font-semibold text-gray-500 uppercase tracking-tight cursor-pointer hover:text-gray-900 hover:bg-gray-100/70 select-none transition-colors whitespace-nowrap ${
                     left ? 'text-left' : 'text-right'
                   }`}
                 >
@@ -288,7 +280,7 @@ const CombinedHittingTable: React.FC<CombinedHittingTableProps> = ({ data, showC
           {sortedData.map((row, i) => (
             <tr
               key={i}
-              className={`text-xs hover:bg-amber-50/40 transition-colors ${
+              className={`text-[11px] hover:bg-gray-50 transition-colors ${
                 i % 2 === 0 ? 'bg-white' : 'bg-[#FAF9F6]'
               }`}
             >
@@ -297,7 +289,7 @@ const CombinedHittingTable: React.FC<CombinedHittingTableProps> = ({ data, showC
                 return (
                   <td
                     key={header.key}
-                    className={`px-2 py-1.5 whitespace-nowrap ${
+                    className={`px-1.5 py-1.5 whitespace-nowrap ${
                       left ? 'text-left' : 'text-right tabular-nums'
                     } ${header.key === 'year' || header.key === 'war_bat' ? 'font-semibold text-gray-900' : 'text-gray-700'}`}
                   >

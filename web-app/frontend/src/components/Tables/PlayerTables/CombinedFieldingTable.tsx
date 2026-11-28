@@ -74,15 +74,14 @@ const CombinedFieldingTable: React.FC<CombinedFieldingTableProps> = ({
   const headers = useMemo(() => {
     const h = [
       { key: 'season', label: 'Year' },
-      { key: 'team', label: 'Team' },
+      { key: 'team', label: 'Tm' },
       { key: 'pos', label: 'Pos' },
       { key: 'age', label: 'Age' },
       { key: 'g', label: 'G' },
       { key: 'gs', label: 'GS' },
       { key: 'inn', label: 'Inn' },
-      // Statcast run values
-      { key: 'sc_total_runs', label: 'Def Runs' },
-      { key: 'sc_range_runs', label: 'Range' },
+      { key: 'sc_total_runs', label: 'Def' },
+      { key: 'sc_range_runs', label: 'Rng' },
       { key: 'sc_arm_runs', label: 'Arm' },
     ];
 
