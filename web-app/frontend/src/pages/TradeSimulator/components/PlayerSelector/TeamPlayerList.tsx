@@ -1,7 +1,6 @@
 import React, { useState, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import { Player, Prospect } from '../../../../services/api';
-import { getTeamColors } from '../../../../utils/teamColors';
 import { formatCurrency, getPositionBadgeClasses } from '../../../../utils/tradeValue';
 
 interface TeamPlayerListProps {
@@ -26,8 +25,6 @@ const TeamPlayerList: React.FC<TeamPlayerListProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [activeTab, setActiveTab] = useState<'mlb' | 'prospects'>('mlb');
   const inputRef = useRef<HTMLInputElement>(null);
-
-  const receivingColors = getTeamColors(team);
 
   const isSelected = (candidate: Player | Prospect, isProspect: boolean) =>
     receivingAssets.some((a) => {

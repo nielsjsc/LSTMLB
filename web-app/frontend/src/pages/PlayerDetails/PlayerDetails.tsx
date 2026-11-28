@@ -49,10 +49,9 @@ const fmt = {
 const MLB_HEADSHOT_URL = (mlbId: number) =>
   `https://img.mlbstatic.com/mlb-photos/image/upload/w_213,d_people:generic:headshot:silo:current.png,q_auto:best,f_auto/v1/people/${mlbId}/headshot/67/current`;
 
-const PlayerHeadshot: React.FC<{ mlbId: number | null; name: string; teamColor: string }> = ({
+const PlayerHeadshot: React.FC<{ mlbId: number | null; name: string }> = ({
   mlbId,
   name,
-  teamColor,
 }) => {
   const [imgError, setImgError] = useState(false);
 
@@ -673,7 +672,7 @@ const PlayerDetails: React.FC = () => {
       <div className="bg-white rounded-md border border-gray-200 shadow-card overflow-hidden">
         <div className="p-5 sm:p-6">
           <div className="flex flex-col md:flex-row items-start gap-5">
-            <PlayerHeadshot mlbId={player.mlbam_id} name={player.name} teamColor={colors.primary} />
+            <PlayerHeadshot mlbId={player.mlbam_id} name={player.name} />
 
             <div className="flex-1 min-w-0 w-full">
               {/* Club & Meta Strip */}

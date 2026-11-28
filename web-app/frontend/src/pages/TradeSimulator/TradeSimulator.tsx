@@ -8,7 +8,6 @@ import {
 } from '../../services/api';
 import { useTradeAssets } from '../../hooks/useApi';
 import { teamDivisions } from '../../config/teams';
-import { getTeamColors } from '../../utils/teamColors';
 import { formatCurrency } from '../../utils/tradeValue';
 import TeamPlayerList from './components/PlayerSelector/TeamPlayerList';
 import ValueDisplay from './components/TradeBreakdown/ValueDisplay';
@@ -287,7 +286,6 @@ const TradeAnalyzer = () => {
     team: string | null,
     otherTeam: string | null
   ) => {
-    const colors = team ? getTeamColors(team) : null;
     const label = side === 'A' ? 'Select Club 1...' : 'Select Club 2...';
 
     if (team) {

@@ -6,7 +6,6 @@ import {
   TradeSideDetail,
   TradePlayerDetail,
 } from '../../services/api';
-import { getTeamColors } from '../../utils/teamColors';
 
 const fmtDate = (d: string) => {
   const dt = new Date(d + 'T12:00:00');
@@ -164,7 +163,6 @@ function PlayerCard({ player }: { player: TradePlayerDetail }) {
 }
 
 function SidePanel({ side, receivedCash }: { side: TradeSideDetail; receivedCash: boolean }) {
-  const colors = getTeamColors(side.team);
   const sortedPlayers = [...side.players_received].sort((a, b) => {
     const aPure = !!a.prospect_fv && a.seasons_with_team === 0 && a.war_with_team === 0;
     const bPure = !!b.prospect_fv && b.seasons_with_team === 0 && b.war_with_team === 0;

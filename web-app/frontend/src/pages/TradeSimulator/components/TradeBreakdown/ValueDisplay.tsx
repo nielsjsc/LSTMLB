@@ -94,7 +94,7 @@ const ValueDisplay: React.FC<ValueDisplayProps> = ({ analysis, team1Name, team2N
     );
   };
 
-  const renderTeamTable = (side: TradeSideAnalysis, teamName: string, colors: typeof team1Colors) => {
+  const renderTeamTable = (side: TradeSideAnalysis, teamName: string) => {
     const hasConsolidationAdj = Math.abs(side.consolidation_penalty) >= 50_000;
     const sideRange = formatRange(side.surplus_p10, side.surplus_p90);
 
@@ -177,8 +177,8 @@ const ValueDisplay: React.FC<ValueDisplayProps> = ({ analysis, team1Name, team2N
       />
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        {renderTeamTable(side_a, team1Name, team1Colors)}
-        {renderTeamTable(side_b, team2Name, team2Colors)}
+        {renderTeamTable(side_a, team1Name)}
+        {renderTeamTable(side_b, team2Name)}
       </div>
 
       <div className="flex flex-wrap items-center gap-4 px-1 pt-1">
