@@ -1,15 +1,17 @@
 import { Link } from 'react-router-dom';
 
-/** Catch-all 404 page for unmatched routes */
-const NotFound: React.FC = () => (
-  <div className="flex flex-col items-center justify-center min-h-[60vh] text-center">
-    <h1 className="text-6xl font-bold text-accent-blue mb-4">404</h1>
-    <p className="text-xl text-gray-300 mb-8">Page not found</p>
+const NotFound = () => (
+  <div className="max-w-7xl mx-auto px-4 py-20 text-center">
+    <p className="text-xs font-mono uppercase tracking-widest text-gray-400 mb-2">Error 404</p>
+    <h1 className="text-3xl font-bold font-display text-gray-900 mb-2">Page Not Found</h1>
+    <p className="text-sm text-gray-500 mb-6">
+      The requested page or player profile does not exist.
+    </p>
     <Link
       to="/"
-      className="px-6 py-3 bg-accent-blue text-gray-900 rounded-lg hover:bg-blue-600 transition-colors"
+      className="inline-flex items-center px-4 py-2 rounded bg-navy-700 hover:bg-navy-800 text-white text-xs font-semibold transition-colors"
     >
-      Back to Home
+      Return to Dashboard
     </Link>
   </div>
 );

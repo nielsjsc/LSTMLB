@@ -5,20 +5,20 @@ import { getTeamColors } from '../utils/teamColors';
 
 // ── Type badge config ────────────────────────────────────────
 const TYPE_CONFIG: Record<string, { label: string; bg: string; text: string }> = {
-  TR:  { label: 'Trade',          bg: 'bg-amber-500/15',   text: 'text-amber-400'   },
-  SGN: { label: 'Signed',         bg: 'bg-emerald-500/15', text: 'text-emerald-400'  },
-  SFA: { label: 'Signed (FA)',    bg: 'bg-emerald-500/15', text: 'text-emerald-400'  },
-  DFA: { label: 'DFA',            bg: 'bg-red-500/15',     text: 'text-red-400'      },
-  FA:  { label: 'Free Agent',     bg: 'bg-blue-500/15',    text: 'text-blue-400'     },
-  CL:  { label: 'Claimed',        bg: 'bg-purple-500/15',  text: 'text-purple-400'   },
-  WV:  { label: 'Waiver',         bg: 'bg-orange-500/15',  text: 'text-orange-400'   },
-  SC:  { label: 'Status Change',  bg: 'bg-slate-500/15',   text: 'text-slate-400'    },
-  SE:  { label: 'Selected',       bg: 'bg-cyan-500/15',    text: 'text-cyan-400'     },
-  RET: { label: 'Retired',        bg: 'bg-gray-500/15',    text: 'text-gray-500'     },
-  REL: { label: 'Released',       bg: 'bg-red-500/15',     text: 'text-red-400'      },
+  TR:  { label: 'Trade',          bg: 'bg-amber-50 border border-amber-200',     text: 'text-amber-800'   },
+  SGN: { label: 'Signed',         bg: 'bg-emerald-50 border border-emerald-200', text: 'text-emerald-800' },
+  SFA: { label: 'Signed (FA)',    bg: 'bg-emerald-50 border border-emerald-200', text: 'text-emerald-800' },
+  DFA: { label: 'DFA',            bg: 'bg-red-50 border border-red-200',         text: 'text-red-700'     },
+  FA:  { label: 'Free Agent',     bg: 'bg-blue-50 border border-blue-200',       text: 'text-blue-800'    },
+  CL:  { label: 'Claimed',        bg: 'bg-purple-50 border border-purple-200',   text: 'text-purple-800'  },
+  WV:  { label: 'Waiver',         bg: 'bg-orange-50 border border-orange-200',   text: 'text-orange-800'  },
+  SC:  { label: 'Status Change',  bg: 'bg-gray-100 border border-gray-200',      text: 'text-gray-700'    },
+  SE:  { label: 'Selected',       bg: 'bg-sky-50 border border-sky-200',         text: 'text-sky-800'     },
+  RET: { label: 'Retired',        bg: 'bg-gray-100 border border-gray-200',      text: 'text-gray-600'    },
+  REL: { label: 'Released',       bg: 'bg-red-50 border border-red-200',         text: 'text-red-700'     },
 };
 
-const DEFAULT_TYPE = { label: 'Transaction', bg: 'bg-slate-500/15', text: 'text-slate-400' };
+const DEFAULT_TYPE = { label: 'Transaction', bg: 'bg-gray-100 border border-gray-200', text: 'text-gray-700' };
 
 // ── Helpers ──────────────────────────────────────────────────
 function formatDate(dateStr: string): string {
@@ -102,7 +102,7 @@ function DescriptionWithLinks({
           <Link
             key={i}
             to={`/players/${seg.id}`}
-            className="text-blue-400 hover:text-blue-300 underline underline-offset-2 decoration-blue-400/40 hover:decoration-blue-300/60 transition-colors"
+            className="text-accent-blue hover:underline font-medium transition-colors"
           >
             {seg.name}
           </Link>
@@ -157,8 +157,8 @@ const TransactionHistory: React.FC<TransactionHistoryProps> = ({ transactions })
                   className={`
                     relative rounded-lg border transition-colors
                     ${isTrade
-                      ? 'border-amber-500/20 bg-amber-500/[0.03] hover:bg-amber-500/[0.06]'
-                      : 'border-gray-100 bg-gray-50/50 hover:bg-white/[0.03]'}
+                      ? 'border-amber-200 bg-amber-50/40 hover:bg-amber-50/70'
+                      : 'border-gray-200/80 bg-white hover:bg-gray-50'}
                   `}
                 >
                   <div className="px-4 py-3">

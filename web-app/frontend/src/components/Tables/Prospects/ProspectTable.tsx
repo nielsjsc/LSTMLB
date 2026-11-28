@@ -1,6 +1,7 @@
 import React from 'react';
 import { ProspectResponse } from '../../../services/api';
 import { Link } from 'react-router-dom';
+import { getTeamColors } from '../../../utils/teamColors';
 
 type ViewMode = 'grades' | 'stats' | 'all_stats';
 
@@ -9,6 +10,7 @@ interface ProspectsTableProps {
   playerType: 'hitter' | 'pitcher';
   year: number;
   currentPage: number;
+  pageSize?: number;
   totalPages: number;
   onPageChange: (page: number) => void;
   onSort: (key: string) => void;
@@ -17,10 +19,85 @@ interface ProspectsTableProps {
   viewMode: ViewMode;
 }
 
-const ProspectsTable: React.FC<ProspectsTableProps> = ({ 
-  data, 
-  playerType, 
+interface ColDef {
+  key: string;
+  label: string;
+  align: 'left' | 'right';
+}
+
+const CORE_HEADERS: ColDef[] = [
+  { key: 'name', label: 'Prospect', align: 'left' },
+  { key: 'org', label: 'Org', align: 'left' },
+  { key: 'position', label: 'Pos', align: 'left' },
+  { key: 'level', label: 'Lvl', align: 'left' },
+  { key: 'age', label: 'Age', align: 'right' },
+  { key: 'fv', label: 'FV', align: 'right' },
+  { key: 'top_100', label: 'T100', align: 'right' },
+  { key: 'org_rank', label: 'Org#', align: 'right' },
+  { key: 'trade_value', label: 'Value', align: 'right' },
+  { key: 'trade_value_p90', label: 'P10–P90', align: 'right' },
+];
+
+const HITTER_GRADES: ColDef[] = [
+  { key: 'hit', label: 'Hit', align: 'right' },
+  { key: 'game', label: 'Game', align: 'right' },
+  { key: 'raw', label: 'Raw', align: 'right' },
+  { key: 'speed', label: 'Spd', align: 'right' },
+];
+
+const PITCHER_GRADES: ColDef[] = [
+  { key: 'fastball', label: 'FB', align: 'right' },
+  { key: 'slider', label: 'SL', align: 'right' },
+  { key: 'curve', label: 'CB', align: 'right' },
+  { key: 'change', label: 'CH', align: 'right' },
+  { key: 'command', label: 'CMD', align: 'right' },
+];
+
+const HITTER_STATS: ColDef[] = [
+  { key: 'pa', label: 'PA', align: 'right' },
+  { key: 'wrc_plus', label: 'wRC+', align: 'right' },
+  { key: 'avg', label: 'AVG', align: 'right' },
+  { key: 'obp', label: 'OBP', align: 'right' },
+  { key: 'slg', label: 'SLG', align: 'right' },
+  { key: 'iso', label: 'ISO', align: 'right' },
+  { key: 'bb_pct', label: 'BB%', align: 'right' },
+  { key: 'k_pct', label: 'K%', align: 'right' },
+  { key: 'woba', label: 'wOBA', align: 'right' },
+];
+
+const PITCHER_STATS: ColDef[] = [
+  { key: 'ip', label: 'IP', align: 'right' },
+  { key: 'era', label: 'ERA', align: 'right' },
+  { key: 'fip', label: 'FIP', align: 'right' },
+  { key: 'xfip', label: 'xFIP', align: 'right' },
+  { key: 'k_pct', label: 'K%', align: 'right' },
+  { key: 'bb_pct', label: 'BB%', align: 'right' },
+  { key: 'k_9', label: 'K/9', align: 'right' },
+  { key: 'bb_9', label: 'BB/9', align: 'right' },
+  { key: 'whip', label: 'WHIP', align: 'right' },
+];
+
+const fmtMoney = (value: number | undefined | null) => {
+  if (value === undefined || value === null || isNaN(value)) return '—';
+  return `$${(value / 1_000_000).toFixed(1)}M`;
+};
+
+const formatStat = (key: string, value: number | string | undefined | null): string => {
+  if (value === undefined || value === null) return '—';
+  const v = typeof value === 'string' ? parseFloat(value) : value;
+  if (isNaN(v)) return String(value);
+  if (key === 'pa' || key === 'g' || key === 'wrc_plus') return v.toFixed(0);
+  if (key === 'ip') return v.toFixed(1);
+  if (['avg', 'obp', 'slg', 'iso', 'babip', 'woba'].includes(key)) return v.toFixed(3).replace(/^0/, '');
+  if (key === 'bb_pct' || key === 'k_pct') return `${v.toFixed(1)}%`;
+  return v.toFixed(2);
+};
+
+const ProspectsTable: React.FC<ProspectsTableProps> = ({
+  data,
+  playerType,
   currentPage,
+  pageSize = 50,
   totalPages,
   onPageChange,
   onSort,
@@ -28,264 +105,204 @@ const ProspectsTable: React.FC<ProspectsTableProps> = ({
   sortDirection,
   viewMode,
 }) => {
-  // ── Column definitions per view mode ──────────────────────────────────
-  const coreHeaders = [
-    { key: 'name', label: 'Name' },
-    { key: 'org', label: 'Team' },
-    { key: 'position', label: 'Pos' },
-    { key: 'level', label: 'Lvl' },
-    { key: 'age', label: 'Age' },
-    { key: 'fv', label: 'FV' },
-    { key: 'top_100', label: 'T100' },
-    { key: 'org_rank', label: 'Org#' },
-    { key: 'trade_value', label: 'Value ($M)' },
-    { key: 'trade_value_p90', label: 'P10–P90 ($M)' },
-  ];
+  const gradeHeaders = playerType === 'hitter' ? HITTER_GRADES : PITCHER_GRADES;
+  const statHeaders = playerType === 'hitter' ? HITTER_STATS : PITCHER_STATS;
+  const headers =
+    viewMode === 'grades'
+      ? [...CORE_HEADERS, ...gradeHeaders]
+      : viewMode === 'stats'
+      ? [...CORE_HEADERS, ...gradeHeaders, ...statHeaders]
+      : [...CORE_HEADERS, ...statHeaders];
 
-  const hitterGradeHeaders = [
-    { key: 'hit', label: 'Hit' },
-    { key: 'game', label: 'Game' },
-    { key: 'raw', label: 'Raw' },
-    { key: 'speed', label: 'Spd' },
-  ];
+  const rankOffset = (currentPage - 1) * pageSize;
 
-  const pitcherGradeHeaders = [
-    { key: 'fastball', label: 'FB' },
-    { key: 'slider', label: 'SL' },
-    { key: 'curve', label: 'CB' },
-    { key: 'change', label: 'CH' },
-    { key: 'command', label: 'CMD' },
-  ];
+  if (data.players.length === 0) {
+    return (
+      <div className="bg-white rounded-md border border-gray-200 p-12 text-center text-sm text-gray-500">
+        No prospects match the current filters.
+      </div>
+    );
+  }
 
-  const hitterStatHeaders = [
-    { key: 'wrc_plus', label: 'wRC+' },
-    { key: 'avg', label: 'AVG' },
-    { key: 'obp', label: 'OBP' },
-    { key: 'slg', label: 'SLG' },
-    { key: 'iso', label: 'ISO' },
-    { key: 'bb_pct', label: 'BB%' },
-    { key: 'k_pct', label: 'K%' },
-    { key: 'pa', label: 'PA' },
-    { key: 'babip', label: 'BABIP' },
-    { key: 'woba', label: 'wOBA' },
-    { key: 'spd_stat', label: 'Spd' },
-  ];
-
-  const pitcherStatHeaders = [
-    { key: 'era', label: 'ERA' },
-    { key: 'fip', label: 'FIP' },
-    { key: 'xfip', label: 'xFIP' },
-    { key: 'k_9', label: 'K/9' },
-    { key: 'bb_9', label: 'BB/9' },
-    { key: 'k_pct', label: 'K%' },
-    { key: 'bb_pct', label: 'BB%' },
-    { key: 'whip', label: 'WHIP' },
-    { key: 'ip', label: 'IP' },
-    { key: 'babip', label: 'BABIP' },
-  ];
-
-  const getHeaders = () => {
-    const gradeHeaders = playerType === 'hitter' ? hitterGradeHeaders : pitcherGradeHeaders;
-    const statHeaders = playerType === 'hitter' ? hitterStatHeaders : pitcherStatHeaders;
-
-    switch (viewMode) {
-      case 'grades':
-        return [...coreHeaders, ...gradeHeaders];
-      case 'stats':
-        return [...coreHeaders, ...gradeHeaders, ...statHeaders];
-      case 'all_stats':
-        return [...coreHeaders, ...statHeaders];
-    }
+  const getPlayerHref = (p: (typeof data.players)[0]) => {
+    if (p.mlbam_id) return `/players/${p.mlbam_id}`;
+    if (p.has_mlb && p.fg_id && /^\d+$/.test(p.fg_id)) return `/players/${p.fg_id}`;
+    if (p.id) return `/prospects/${p.id}`;
+    return null;
   };
 
-  const formatValue = (value: number | undefined | null) => {
-    if (value === undefined || value === null) return '-';
-    return (value / 1000000).toFixed(1);
-  };
-
-  const formatStat = (key: string, value: number | string | undefined | null): string => {
-    if (value === undefined || value === null) return '-';
-    const v = typeof value === 'string' ? parseFloat(value) : value;
-    if (isNaN(v)) return String(value);
-    if (key === 'pa' || key === 'g') return v.toFixed(0);
-    if (key === 'wrc_plus') return v.toFixed(0);
-    if (key === 'ip') return v.toFixed(1);
-    if (key === 'avg' || key === 'obp' || key === 'slg' || key === 'iso' || key === 'babip' || key === 'woba') return v.toFixed(3);
-    if (key === 'bb_pct' || key === 'k_pct') return v.toFixed(1) + '%';
-    if (key === 'era' || key === 'fip' || key === 'xfip' || key === 'whip') return v.toFixed(2);
-    if (key === 'k_9' || key === 'bb_9' || key === 'k_bb' || key === 'hr_9') return v.toFixed(2);
-    if (key === 'spd_stat') return v.toFixed(1);
-    return v.toFixed(1);
-  };
-
-  const getStatValue = (player: typeof data.players[0], key: string): number | string | undefined | null => {
-    const stats = player.latest_stats;
-    if (!stats) return null;
-    // Map table key → stats object key
-    const statKey = key === 'spd_stat' ? 'spd' : key;
-    return (stats as unknown as Record<string, unknown>)[statKey] as number | string | undefined | null;
-  };
-
-  const getCellValue = (player: typeof data.players[0], key: string): string => {
+  const renderCell = (p: (typeof data.players)[0], key: string) => {
     switch (key) {
-      case 'name': return player.name;
-      case 'org': return player.org;
-      case 'position': return player.position;
-      case 'level': return player.level || '-';
-      case 'age': return player.age ? Math.floor(player.age).toString() : '-';
-      case 'fv': return player.fv || '-';
-      case 'top_100': return player.top_100 ? '#' + player.top_100 : '-';
-      case 'org_rank': return player.org_rank ? '#' + player.org_rank : '-';
-      case 'trade_value': return formatValue(player.trade_value);
+      case 'name': {
+        const href = getPlayerHref(p);
+        return href ? (
+          <Link to={href} className="text-accent-blue hover:underline font-semibold">
+            {p.name}
+          </Link>
+        ) : (
+          <span className="text-gray-800 font-medium">{p.name}</span>
+        );
+      }
+      case 'org':
+        return (
+          <span className="inline-flex items-center gap-1.5 text-xs font-medium text-gray-700">
+            <span
+              className="w-1.5 h-1.5 rounded-full shrink-0"
+              style={{ backgroundColor: getTeamColors(p.org).primary }}
+            />
+            {p.org}
+          </span>
+        );
+      case 'position':
+        return <span className="text-gray-600">{p.position}</span>;
+      case 'level':
+        return <span className="text-[11px] font-mono text-gray-500">{p.level || '—'}</span>;
+      case 'age':
+        return p.age ? Math.floor(p.age) : '—';
+      case 'fv':
+        return <span className="font-semibold text-gray-900">{p.fv || '—'}</span>;
+      case 'top_100':
+        return p.top_100 ? `#${p.top_100}` : '—';
+      case 'org_rank':
+        return p.org_rank ? `#${p.org_rank}` : '—';
+      case 'trade_value':
+        return (
+          <span className="font-bold text-emerald-700">
+            {fmtMoney(p.trade_value)}
+          </span>
+        );
       case 'trade_value_p90':
-        if (player.trade_value_p10 == null || player.trade_value_p90 == null) return '-';
-        return `${formatValue(player.trade_value_p10)} – ${formatValue(player.trade_value_p90)}`;
-      // Grades
-      case 'hit': case 'game': case 'raw': case 'speed':
-      case 'fastball': case 'slider': case 'curve': case 'change': case 'command':
-        return (player as unknown as Record<string, unknown>)[key] as string || '-';
-      // Stats
-      default:
-        return formatStat(key, getStatValue(player, key));
+        if (p.trade_value_p10 == null || p.trade_value_p90 == null) return '—';
+        return (
+          <span className="text-gray-400 text-[11px]">
+            {fmtMoney(p.trade_value_p10)}&ndash;{fmtMoney(p.trade_value_p90)}
+          </span>
+        );
+      case 'hit':
+      case 'game':
+      case 'raw':
+      case 'speed':
+      case 'fastball':
+      case 'slider':
+      case 'curve':
+      case 'change':
+      case 'command':
+        return ((p as unknown as Record<string, unknown>)[key] as string) || '—';
+      default: {
+        const stats = p.latest_stats as unknown as Record<string, unknown> | undefined;
+        const val = stats ? (stats[key === 'spd_stat' ? 'spd' : key] as number | string | null) : null;
+        return formatStat(key, val);
+      }
     }
   };
-
-  const gradeColor = (_grade: string | null | undefined) => '';
-  const statColor = (_key: string, _value: number | string | undefined | null) => '';
-
-  const isGradeColumn = (key: string) =>
-    ['hit', 'game', 'raw', 'speed', 'fastball', 'slider', 'curve', 'change', 'command'].includes(key);
-
-  const isStatColumn = (key: string) =>
-    !isGradeColumn(key) && ![
-      'name', 'org', 'position', 'level', 'age', 'fv', 'top_100', 'org_rank', 'trade_value', 'trade_value_p90'
-    ].includes(key);
-
-  const headers = getHeaders();
 
   return (
-    <div>
+    <div className="bg-white rounded-md border border-gray-200 shadow-card overflow-hidden">
       <div className="overflow-x-auto">
-        <table className="min-w-full">
-          <thead className="sticky top-0 z-10">
+        <table className="min-w-full border-collapse">
+          <thead>
             <tr className="bg-gray-50 border-b border-gray-200">
-              {headers.map((header) => (
-                <th
-                  key={header.key}
-                  onClick={() => onSort(header.key)}
-                  className="px-1.5 py-2 text-left text-[10px] font-semibold text-gray-500 uppercase tracking-wide cursor-pointer hover:text-gray-900 hover:bg-gray-50 select-none transition-colors whitespace-nowrap"
-                >
-                  <div className="flex items-center gap-1">
-                    <span>{header.label}</span>
-                    {sortBy === header.key && (
-                      <span className="text-brand-500">{sortDirection === 'asc' ? '↑' : '↓'}</span>
-                    )}
-                  </div>
-                </th>
-              ))}
+              <th className="pl-3 pr-1.5 py-2.5 text-right text-[10px] font-semibold text-gray-400 uppercase tracking-wider w-10">
+                #
+              </th>
+              {headers.map((h) => {
+                const active = sortBy === h.key;
+                const isSticky = h.key === 'name';
+                return (
+                  <th
+                    key={h.key}
+                    onClick={() => onSort(h.key)}
+                    className={`px-2 py-2.5 text-[10px] font-semibold uppercase tracking-wider cursor-pointer select-none whitespace-nowrap transition-colors ${
+                      h.align === 'right' ? 'text-right' : 'text-left'
+                    } ${isSticky ? 'sticky left-0 z-10 bg-gray-50' : ''} ${
+                      active ? 'text-gray-900 bg-gray-100/80' : 'text-gray-500 hover:text-gray-900 hover:bg-gray-100/60'
+                    }`}
+                  >
+                    <span className="inline-flex items-center gap-0.5">
+                      {h.align === 'right' && active && (
+                        <span className="text-brand-500">{sortDirection === 'asc' ? '↑' : '↓'}</span>
+                      )}
+                      <span>{h.label}</span>
+                      {h.align === 'left' && active && (
+                        <span className="text-brand-500">{sortDirection === 'asc' ? '↑' : '↓'}</span>
+                      )}
+                    </span>
+                  </th>
+                );
+              })}
             </tr>
           </thead>
-          <tbody>
-            {data.players.map((player, i) => (
-              <tr key={player.id ?? i} className={`text-[11px] border-b border-gray-100 hover:bg-gray-50 transition-colors ${i % 2 === 0 ? 'bg-transparent' : 'bg-gray-50/50'}`}>
-                {headers.map((header) => {
-                  if (header.key === 'name') {
+          <tbody className="divide-y divide-gray-100">
+            {data.players.map((p, i) => {
+              const rank = rankOffset + i + 1;
+              const isOdd = i % 2 === 1;
+              return (
+                <tr
+                  key={p.id ?? i}
+                  className={`group hover:bg-amber-50/40 transition-colors text-xs ${
+                    isOdd ? 'bg-[#FAF9F6]' : 'bg-white'
+                  }`}
+                >
+                  <td className="pl-3 pr-1.5 py-1.5 text-right font-mono text-[11px] text-gray-400 tabular-nums">
+                    {rank}
+                  </td>
+                  {headers.map((h) => {
+                    const isSticky = h.key === 'name';
                     return (
-                      <td key={header.key} className="px-1.5 py-2 whitespace-nowrap">
-                        {player.mlbam_id ? (
-                          <Link
-                            to={`/players/${player.mlbam_id}`}
-                            className="text-accent-blue hover:text-blue-300 font-medium transition-colors"
-                          >
-                            {player.name}
-                          </Link>
-                        ) : player.has_mlb && player.fg_id && /^\d+$/.test(player.fg_id) ? (
-                          <Link
-                            to={`/players/${player.fg_id}`}
-                            className="text-accent-blue hover:text-blue-300 font-medium"
-                          >
-                            {player.name}
-                          </Link>
-                        ) : player.id ? (
-                          <Link
-                            to={`/prospects/${player.id}`}
-                            className="text-blue-400 hover:text-blue-300 font-medium transition-colors"
-                          >
-                            {player.name}
-                          </Link>
-                        ) : (
-                          <span className="text-gray-600 font-medium">{player.name}</span>
-                        )}
+                      <td
+                        key={h.key}
+                        className={`px-2 py-1.5 whitespace-nowrap ${
+                          h.align === 'right' ? 'text-right tabular-nums text-gray-700' : 'text-left'
+                        } ${
+                          isSticky
+                            ? `sticky left-0 z-10 border-r border-gray-100 group-hover:bg-amber-50/40 ${
+                                isOdd ? 'bg-[#FAF9F6]' : 'bg-white'
+                              }`
+                            : ''
+                        }`}
+                      >
+                        {renderCell(p, h.key)}
                       </td>
                     );
-                  }
-                  if (header.key === 'fv') {
-                    return (
-                      <td key={header.key} className="px-1.5 py-2 whitespace-nowrap font-mono text-gray-600">
-                        {player.fv || '-'}
-                      </td>
-                    );
-                  }
-
-                  const rawValue = getCellValue(player, header.key);
-                  let colorClass = '';
-                  if (isGradeColumn(header.key)) {
-                    colorClass = gradeColor(rawValue);
-                  } else if (isStatColumn(header.key)) {
-                    colorClass = statColor(header.key, getStatValue(player, header.key));
-                  }
-
-                  return (
-                    <td
-                      key={header.key}
-                      className={`px-1.5 py-2 whitespace-nowrap font-mono text-gray-600 ${colorClass}`}
-                    >
-                      {rawValue}
-                    </td>
-                  );
-                })}
-              </tr>
-            ))}
+                  })}
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </div>
 
-      {/* Pagination Controls */}
-      <div className="flex items-center justify-between px-4 py-3 border-t border-gray-200">
-        <p className="text-sm text-gray-500">
-          <span className="font-medium text-gray-600">{(currentPage - 1) * 50 + 1}</span>
-          <span>–</span>
-          <span className="font-medium text-gray-600">{Math.min(currentPage * 50, data.count)}</span>
-          <span> of </span>
-          <span className="font-medium text-gray-600">{data.count}</span>
-        </p>
-        
-        <div className="flex items-center gap-2">
-          <button
-            onClick={() => onPageChange(currentPage - 1)}
-            disabled={currentPage === 1}
-            className="px-3 py-1.5 rounded text-sm font-medium text-gray-600 
-                    bg-gray-50 hover:bg-gray-100 border border-gray-200
-                    disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
-          >
-            ← Prev
-          </button>
-          
-          <span className="text-sm text-gray-400 tabular-nums">
-            {currentPage} / {totalPages}
+      {totalPages > 1 && (
+        <div className="flex items-center justify-between gap-3 px-4 py-3 bg-gray-50/70 border-t border-gray-200 text-xs">
+          <span className="text-gray-500 tabular-nums">
+            Showing <strong className="font-semibold text-gray-800">{rankOffset + 1}</strong>&ndash;
+            <strong className="font-semibold text-gray-800">
+              {Math.min(rankOffset + pageSize, data.count)}
+            </strong>{' '}
+            of <strong className="font-semibold text-gray-800">{data.count.toLocaleString()}</strong>
           </span>
-          
-          <button
-            onClick={() => onPageChange(currentPage + 1)}
-            disabled={currentPage === totalPages}
-            className="px-3 py-1.5 rounded text-sm font-medium text-gray-600 
-                    bg-gray-50 hover:bg-gray-100 border border-gray-200
-                    disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
-          >
-            Next →
-          </button>
+
+          <div className="flex items-center gap-1.5">
+            <button
+              onClick={() => onPageChange(currentPage - 1)}
+              disabled={currentPage <= 1}
+              className="px-2.5 py-1 rounded border border-gray-200 bg-white text-gray-700 hover:bg-gray-50 disabled:opacity-35 disabled:cursor-not-allowed font-medium transition-colors"
+            >
+              &larr; Prev
+            </button>
+            <span className="px-2 text-gray-500 tabular-nums">
+              Page {currentPage} of {totalPages}
+            </span>
+            <button
+              onClick={() => onPageChange(currentPage + 1)}
+              disabled={currentPage >= totalPages}
+              className="px-2.5 py-1 rounded border border-gray-200 bg-white text-gray-700 hover:bg-gray-50 disabled:opacity-35 disabled:cursor-not-allowed font-medium transition-colors"
+            >
+              Next &rarr;
+            </button>
+          </div>
         </div>
-      </div>
+      )}
     </div>
   );
 };

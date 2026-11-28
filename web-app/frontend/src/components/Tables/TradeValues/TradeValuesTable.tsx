@@ -1,10 +1,12 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
 import { TradeValueRankingsResponse } from '../../../services/api';
+import { getTeamColors } from '../../../utils/teamColors';
 
 interface TradeValuesTableProps {
   data: TradeValueRankingsResponse;
   currentPage: number;
+  pageSize?: number;
   totalPages: number;
   onPageChange: (page: number) => void;
   onSort: (key: string) => void;
@@ -12,214 +14,225 @@ interface TradeValuesTableProps {
   sortDirection: 'asc' | 'desc';
 }
 
-interface FormattedTradeValueRow extends Record<string, any> {
-  fg_id: number;
-  mlbam_id: number | null;
-  name: { id: string; name: string };
-  team: string;
-  position: string;
-  control_war: number;
-  control_production_value: number;
-  control_salary_cost: number;
-  trade_value: number;
-  trade_value_p10?: number | null;
-  trade_value_p90?: number | null;
-  control_through: number;
-}
+const fmtMillions = (value: number | undefined | null, signed = false) => {
+  if (value === undefined || value === null || isNaN(value)) return '—';
+  const m = value / 1_000_000;
+  const abs = Math.abs(m).toFixed(1);
+  if (m < -0.04) return `-$${abs}M`;
+  if (signed && m > 0.04) return `+$${abs}M`;
+  return `$${abs}M`;
+};
+
+const fmtRange = (p10: number | undefined | null, p90: number | undefined | null) => {
+  if (p10 == null || p90 == null || isNaN(p10) || isNaN(p90)) return '—';
+  return `${fmtMillions(p10)} to ${fmtMillions(p90)}`;
+};
+
+const HEADERS: Array<{ key: string; label: string; align: 'left' | 'right'; sortable: boolean }> = [
+  { key: 'name', label: 'Player', align: 'left', sortable: true },
+  { key: 'team', label: 'Team', align: 'left', sortable: true },
+  { key: 'position', label: 'Pos', align: 'left', sortable: true },
+  { key: 'age', label: 'Age', align: 'right', sortable: true },
+  { key: 'years_control', label: 'Ctrl', align: 'right', sortable: true },
+  { key: 'control_through', label: 'FA After', align: 'right', sortable: true },
+  { key: 'control_war', label: 'Ctrl WAR', align: 'right', sortable: true },
+  { key: 'control_production_value', label: 'Production', align: 'right', sortable: true },
+  { key: 'control_salary_cost', label: 'Contract', align: 'right', sortable: true },
+  { key: 'trade_value', label: 'Trade Value', align: 'right', sortable: true },
+  { key: 'trade_value_p90', label: 'P10 – P90 Range', align: 'right', sortable: true },
+];
 
 const TradeValuesTable: React.FC<TradeValuesTableProps> = ({
   data,
   currentPage,
+  pageSize = 50,
   totalPages,
   onPageChange,
   onSort,
   sortBy,
   sortDirection,
 }) => {
-  const desktopHeaders = [
-    { key: 'name', label: 'Name', sortable: false },
-    { key: 'team', label: 'Team', sortable: false },
-    { key: 'position', label: 'Pos', sortable: false },
-    { key: 'control_war', label: 'Control WAR', sortable: true },
-    { key: 'control_production_value', label: 'Production ($M)', sortable: true },
-    { key: 'control_salary_cost', label: 'Contract ($M)', sortable: true },
-    { key: 'trade_value', label: 'Trade Value ($M)', sortable: true },
-    { key: 'trade_value_p90', label: 'P10 – P90 ($M)', sortable: true },
-    { key: 'control_through', label: 'Control Thru', sortable: true },
-  ];
+  const rankOffset = (currentPage - 1) * pageSize;
 
-  const formatValue = (value: number | undefined | null) => {
-    if (value === undefined || value === null || isNaN(value)) return '-';
-    return (value / 1_000_000).toFixed(1);
-  };
-
-  const formatDecimal = (value: number | undefined | null, digits: number = 1) => {
-    if (value === undefined || value === null || isNaN(value)) return '-';
-    return value.toFixed(digits);
-  };
-
-  const formatRangeShort = (p10: number | undefined | null, p90: number | undefined | null) => {
-    if (p10 == null || p90 == null || isNaN(p10) || isNaN(p90)) return '-';
-    return `${formatValue(p10)} to ${formatValue(p90)}`;
-  };
-
-  const formatCell = (key: string, value: any, row: FormattedTradeValueRow) => {
-    if (key === 'name') {
-      return (
-        <Link to={`/players/${row.mlbam_id || row.fg_id}`} className="text-accent-blue hover:text-blue-300 font-medium">
-          {value.name}
-        </Link>
-      );
-    }
-
-    if (key === 'trade_value_p90') {
-      return (
-        <span className="text-gray-400 tabular-nums">
-          {formatRangeShort(row.trade_value_p10, row.trade_value_p90)}
-        </span>
-      );
-    }
-
-    if (value === undefined || value === null) return '-';
-
-    switch (key) {
-      case 'avg_war':
-      case 'control_war':
-        return formatDecimal(value);
-      case 'control_salary_cost':
-      case 'avg_salary_cost':
-      case 'trade_value':
-      case 'control_production_value':
-        return formatValue(value);
-      case 'control_through':
-        return value;
-      default:
-        return value.toString();
-    }
-  };
-
-  const formattedData: FormattedTradeValueRow[] = data.players.map((player) => ({
-    ...player,
-    name: {
-      id: String(player.mlbam_id || player.fg_id),
-      name: player.name,
-    },
-  }));
+  if (data.players.length === 0) {
+    return (
+      <div className="bg-white rounded-md border border-gray-200 p-12 text-center text-sm text-gray-500">
+        No players match the current filters.
+      </div>
+    );
+  }
 
   return (
-    <div>
-      {/* Mobile Card View */}
-      <div className="md:hidden space-y-3">
-        {formattedData.map((row, i) => (
-          <Link
-            key={row.fg_id || i}
-            to={`/players/${row.mlbam_id || row.fg_id}`}
-            className="block p-4 rounded-lg border border-gray-200 bg-white hover:bg-gray-50 transition-colors"
-          >
-            <div className="flex items-start justify-between mb-2">
-              <div>
-                <h3 className="font-semibold text-gray-900 text-sm">{row.name.name}</h3>
-                <p className="text-xs text-gray-500 mt-0.5">{row.team} • {row.position}</p>
-              </div>
-              <div className="text-right">
-                <span className="text-xs font-semibold text-brand-500 bg-brand-500/10 px-2.5 py-1 rounded whitespace-nowrap">
-                  ${formatValue(row.trade_value)}M
+    <div className="bg-white rounded-md border border-gray-200 shadow-card overflow-hidden">
+      {/* Mobile Card List */}
+      <div className="md:hidden divide-y divide-gray-100">
+        {data.players.map((p, i) => {
+          const rank = rankOffset + i + 1;
+          const playerLink = `/players/${p.mlbam_id || p.fg_id}`;
+          const isPos = p.trade_value >= 0;
+          return (
+            <Link
+              key={p.fg_id || i}
+              to={playerLink}
+              className="flex items-center justify-between gap-3 px-4 py-3 hover:bg-gray-50 transition-colors"
+            >
+              <div className="flex items-baseline gap-2.5 min-w-0">
+                <span className="text-xs font-mono text-gray-400 w-6 text-right shrink-0 tabular-nums">
+                  {rank}
                 </span>
-                {row.trade_value_p10 != null && row.trade_value_p90 != null && (
-                  <p className="text-[10px] text-gray-400 mt-1 tabular-nums">
-                    ${formatValue(row.trade_value_p10)}M – ${formatValue(row.trade_value_p90)}M
-                  </p>
-                )}
+                <div className="min-w-0">
+                  <div className="text-sm font-semibold text-accent-blue truncate">{p.name}</div>
+                  <div className="text-xs text-gray-500 mt-0.5">
+                    {p.team} &middot; {p.position}
+                    {p.age ? ` · Age ${Math.round(p.age)}` : ''} &middot; {p.years_control}y ctrl
+                  </div>
+                </div>
               </div>
-            </div>
-            <div className="grid grid-cols-2 gap-3 text-xs">
-              <div>
-                <p className="text-gray-500">Control WAR</p>
-                <p className="font-semibold text-gray-900">{formatDecimal(row.control_war)}</p>
+              <div className="text-right shrink-0 tabular-nums">
+                <div className={`text-sm font-bold ${isPos ? 'text-emerald-700' : 'text-red-700'}`}>
+                  {fmtMillions(p.trade_value, true)}
+                </div>
+                <div className="text-[11px] text-gray-500 mt-0.5">
+                  {p.control_war.toFixed(1)} WAR
+                </div>
               </div>
-              <div>
-                <p className="text-gray-500">Production</p>
-                <p className="font-semibold text-gray-900">${formatValue(row.control_production_value)}M</p>
-              </div>
-            </div>
-          </Link>
-        ))}
+            </Link>
+          );
+        })}
       </div>
 
-      {/* Desktop Table View */}
+      {/* Desktop Reference Table */}
       <div className="hidden md:block overflow-x-auto">
-        <table className="min-w-full">
-          <thead className="sticky top-0 z-10">
+        <table className="min-w-full border-collapse">
+          <thead>
             <tr className="bg-gray-50 border-b border-gray-200">
-              {desktopHeaders.map((header) => (
-                <th
-                  key={header.key}
-                  onClick={() => header.sortable && onSort(header.key)}
-                  className={`px-2 py-1.5 text-left text-[10px] font-semibold text-gray-500 uppercase tracking-wide select-none transition-colors ${
-                    header.sortable ? 'cursor-pointer hover:text-gray-900 hover:bg-gray-100' : ''
-                  }`}
-                >
-                  <div className="flex items-center gap-1">
-                    <span>{header.label}</span>
-                    {sortBy === header.key && (
-                      <span className="text-brand-500">{sortDirection === 'asc' ? '↑' : '↓'}</span>
-                    )}
-                  </div>
-                </th>
-              ))}
+              <th className="pl-4 pr-2 py-2.5 text-right text-[11px] font-semibold text-gray-400 uppercase tracking-wider w-12">
+                #
+              </th>
+              {HEADERS.map((h) => {
+                const active = sortBy === h.key;
+                return (
+                  <th
+                    key={h.key}
+                    onClick={() => h.sortable && onSort(h.key)}
+                    className={`px-3 py-2.5 text-[11px] font-semibold uppercase tracking-wider select-none whitespace-nowrap transition-colors ${
+                      h.align === 'right' ? 'text-right' : 'text-left'
+                    } ${h.sortable ? 'cursor-pointer hover:text-gray-900 hover:bg-gray-100/70' : ''} ${
+                      active ? 'text-gray-900 bg-gray-100/60' : 'text-gray-500'
+                    }`}
+                  >
+                    <span className="inline-flex items-center gap-1">
+                      {h.align === 'right' && active && (
+                        <span className="text-brand-500">{sortDirection === 'asc' ? '↑' : '↓'}</span>
+                      )}
+                      <span>{h.label}</span>
+                      {h.align === 'left' && active && (
+                        <span className="text-brand-500">{sortDirection === 'asc' ? '↑' : '↓'}</span>
+                      )}
+                    </span>
+                  </th>
+                );
+              })}
             </tr>
           </thead>
-          <tbody>
-            {formattedData.map((row, i) => (
-              <tr
-                key={row.fg_id || i}
-                className={`border-b border-gray-100 hover:bg-gray-50 transition-colors ${
-                  i % 2 === 0 ? 'bg-transparent' : 'bg-gray-50/50'
-                }`}
-              >
-                {desktopHeaders.map((header) => (
-                  <td key={header.key} className="px-2 py-1.5 whitespace-nowrap text-xs text-gray-600">
-                    {formatCell(header.key, row[header.key], row)}
+          <tbody className="divide-y divide-gray-100">
+            {data.players.map((p, i) => {
+              const rank = rankOffset + i + 1;
+              const isPos = p.trade_value >= 0;
+              const teamColor = getTeamColors(p.team).primary;
+              return (
+                <tr
+                  key={p.fg_id || i}
+                  className="hover:bg-amber-50/40 even:bg-[#FAF9F6] transition-colors text-[13px]"
+                >
+                  <td className="pl-4 pr-2 py-2 text-right font-mono text-xs text-gray-400 tabular-nums">
+                    {rank}
                   </td>
-                ))}
-              </tr>
-            ))}
+                  <td className="px-3 py-2 whitespace-nowrap font-medium">
+                    <Link
+                      to={`/players/${p.mlbam_id || p.fg_id}`}
+                      className="text-accent-blue hover:underline font-semibold"
+                    >
+                      {p.name}
+                    </Link>
+                  </td>
+                  <td className="px-3 py-2 whitespace-nowrap">
+                    <span className="inline-flex items-center gap-1.5 text-xs font-medium text-gray-700">
+                      <span
+                        className="w-1.5 h-1.5 rounded-full shrink-0"
+                        style={{ backgroundColor: teamColor }}
+                      />
+                      {p.team}
+                    </span>
+                  </td>
+                  <td className="px-3 py-2 whitespace-nowrap text-xs text-gray-600">{p.position}</td>
+                  <td className="px-3 py-2 whitespace-nowrap text-right tabular-nums text-gray-600">
+                    {p.age != null ? Math.round(p.age) : '—'}
+                  </td>
+                  <td className="px-3 py-2 whitespace-nowrap text-right tabular-nums text-gray-700">
+                    {p.years_control != null ? `${p.years_control}y` : '—'}
+                  </td>
+                  <td className="px-3 py-2 whitespace-nowrap text-right tabular-nums text-gray-500">
+                    {p.control_through || '—'}
+                  </td>
+                  <td className="px-3 py-2 whitespace-nowrap text-right tabular-nums font-medium text-gray-900">
+                    {p.control_war != null ? p.control_war.toFixed(1) : '—'}
+                  </td>
+                  <td className="px-3 py-2 whitespace-nowrap text-right tabular-nums text-gray-700">
+                    {fmtMillions(p.control_production_value)}
+                  </td>
+                  <td className="px-3 py-2 whitespace-nowrap text-right tabular-nums text-gray-600">
+                    {fmtMillions(p.control_salary_cost)}
+                  </td>
+                  <td
+                    className={`px-3 py-2 whitespace-nowrap text-right tabular-nums font-bold ${
+                      isPos ? 'text-emerald-700' : 'text-red-700'
+                    }`}
+                  >
+                    {fmtMillions(p.trade_value, true)}
+                  </td>
+                  <td className="px-3 py-2 pr-4 whitespace-nowrap text-right tabular-nums text-xs text-gray-400">
+                    {fmtRange(p.trade_value_p10, p.trade_value_p90)}
+                  </td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </div>
 
-      {/* Pagination Controls */}
-      <div className="flex flex-col sm:flex-row items-center justify-between gap-3 px-4 py-4 border-t border-gray-200">
-        <p className="text-xs sm:text-sm text-gray-500 order-2 sm:order-1">
-          <span className="font-medium text-gray-600">{(currentPage - 1) * 50 + 1}</span>
-          <span>–</span>
-          <span className="font-medium text-gray-600">{Math.min(currentPage * 50, data.total_count)}</span>
-          <span> of </span>
-          <span className="font-medium text-gray-600">{data.total_count}</span>
-        </p>
-
-        <div className="flex items-center gap-2 order-1 sm:order-2">
-          <button
-            onClick={() => onPageChange(currentPage - 1)}
-            disabled={currentPage === 1}
-            className="min-h-10 min-w-10 px-3 py-2 rounded text-xs sm:text-sm font-medium text-gray-600 bg-gray-50 hover:bg-gray-100 border border-gray-200 disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
-          >
-            ← Prev
-          </button>
-
-          <span className="text-xs sm:text-sm text-gray-400 tabular-nums mx-1">
-            {currentPage} / {totalPages}
+      {/* Pagination Footer */}
+      {totalPages > 1 && (
+        <div className="flex items-center justify-between gap-3 px-4 py-3 bg-gray-50/70 border-t border-gray-200 text-xs">
+          <span className="text-gray-500 tabular-nums">
+            Showing <strong className="font-semibold text-gray-800">{rankOffset + 1}</strong>&ndash;
+            <strong className="font-semibold text-gray-800">
+              {Math.min(rankOffset + pageSize, data.total_count)}
+            </strong>{' '}
+            of <strong className="font-semibold text-gray-800">{data.total_count.toLocaleString()}</strong>
           </span>
 
-          <button
-            onClick={() => onPageChange(currentPage + 1)}
-            disabled={currentPage === totalPages}
-            className="min-h-10 min-w-10 px-3 py-2 rounded text-xs sm:text-sm font-medium text-gray-600 bg-gray-50 hover:bg-gray-100 border border-gray-200 disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
-          >
-            Next →
-          </button>
+          <div className="flex items-center gap-1.5">
+            <button
+              onClick={() => onPageChange(currentPage - 1)}
+              disabled={currentPage <= 1}
+              className="px-2.5 py-1 rounded border border-gray-200 bg-white text-gray-700 hover:bg-gray-50 disabled:opacity-35 disabled:cursor-not-allowed font-medium transition-colors"
+            >
+              &larr; Prev
+            </button>
+            <span className="px-2 text-gray-500 tabular-nums">
+              Page {currentPage} of {totalPages}
+            </span>
+            <button
+              onClick={() => onPageChange(currentPage + 1)}
+              disabled={currentPage >= totalPages}
+              className="px-2.5 py-1 rounded border border-gray-200 bg-white text-gray-700 hover:bg-gray-50 disabled:opacity-35 disabled:cursor-not-allowed font-medium transition-colors"
+            >
+              Next &rarr;
+            </button>
+          </div>
         </div>
-      </div>
+      )}
     </div>
   );
 };

@@ -214,43 +214,55 @@ const CombinedFieldingTable: React.FC<CombinedFieldingTableProps> = ({
       : (bValue > aValue ? 1 : -1);
   });
 
+  const isLeftCol = (key: string) => key === 'season' || key === 'team' || key === 'pos';
+
   return (
-    <div className="overflow-x-auto">
-      <table className="min-w-full">
+    <div className="overflow-x-auto bg-white">
+      <table className="min-w-full border-collapse">
         <thead className="sticky top-0 z-10">
           <tr className="bg-gray-50 border-b border-gray-200">
-            {headers.map((header) => (
-              <th
-                key={header.key}
-                onClick={() => handleSort(header.key)}
-                className="px-1.5 py-2 text-left text-[10px] font-semibold text-gray-500 uppercase tracking-wide cursor-pointer hover:text-gray-900 hover:bg-gray-50 select-none transition-colors"
-              >
-                <div className="flex items-center gap-0.5">
-                  <span>{header.label}</span>
-                  {sortKey === header.key && (
-                    <span className="text-brand-500">{sortDirection === 'asc' ? '↑' : '↓'}</span>
-                  )}
-                </div>
-              </th>
-            ))}
+            {headers.map((header) => {
+              const left = isLeftCol(header.key);
+              return (
+                <th
+                  key={header.key}
+                  onClick={() => handleSort(header.key)}
+                  className={`px-2 py-2 text-[10px] font-semibold text-gray-500 uppercase tracking-wider cursor-pointer hover:text-gray-900 hover:bg-gray-100/70 select-none transition-colors whitespace-nowrap ${
+                    left ? 'text-left' : 'text-right'
+                  }`}
+                >
+                  <span className="inline-flex items-center gap-0.5">
+                    {!left && sortKey === header.key && (
+                      <span className="text-brand-500">{sortDirection === 'asc' ? '↑' : '↓'}</span>
+                    )}
+                    <span>{header.label}</span>
+                    {left && sortKey === header.key && (
+                      <span className="text-brand-500">{sortDirection === 'asc' ? '↑' : '↓'}</span>
+                    )}
+                  </span>
+                </th>
+              );
+            })}
           </tr>
         </thead>
-        <tbody>
+        <tbody className="divide-y divide-gray-100">
           {sortedData.map((row, i) => (
             <tr
               key={i}
-              className={`
-                text-[11px] border-b border-gray-100 hover:bg-gray-50 transition-colors
-                ${i % 2 === 0 ? 'bg-transparent' : 'bg-gray-50/50'}
-              `}
+              className={`text-xs hover:bg-amber-50/40 transition-colors ${
+                i % 2 === 0 ? 'bg-white' : 'bg-[#FAF9F6]'
+              }`}
             >
               {headers.map((header) => {
+                const left = isLeftCol(header.key);
                 const color = getRunValueColor(header.key, row[header.key]);
                 return (
                   <td
                     key={header.key}
-                    className="px-1.5 py-2 whitespace-nowrap text-gray-600"
-                    style={color ? { color, fontWeight: 500 } : undefined}
+                    className={`px-2 py-1.5 whitespace-nowrap ${
+                      left ? 'text-left' : 'text-right tabular-nums'
+                    } ${header.key === 'season' ? 'font-semibold text-gray-900' : 'text-gray-700'}`}
+                    style={color ? { color, fontWeight: 600 } : undefined}
                   >
                     {formatCell(header.key, row[header.key])}
                   </td>
@@ -259,13 +271,16 @@ const CombinedFieldingTable: React.FC<CombinedFieldingTableProps> = ({
             </tr>
           ))}
           {showCareerTotals && careerTotals && (
-            <tr className="bg-gray-50 border-t-2 border-gray-300 text-[11px] font-bold sticky bottom-0">
+            <tr className="bg-gray-50 border-t-2 border-gray-300 text-xs font-bold sticky bottom-0">
               {headers.map((header) => {
+                const left = isLeftCol(header.key);
                 const color = getRunValueColor(header.key, careerTotals[header.key]);
                 return (
                   <td
                     key={header.key}
-                    className="px-1.5 py-2 whitespace-nowrap text-gray-900"
+                    className={`px-2 py-2 whitespace-nowrap text-gray-900 ${
+                      left ? 'text-left' : 'text-right tabular-nums'
+                    }`}
                     style={color ? { color } : undefined}
                   >
                     {formatCell(header.key, careerTotals[header.key])}

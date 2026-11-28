@@ -41,16 +41,16 @@ export default function ProspectDetailPage() {
   if (loading) {
     return (
       <div className="flex justify-center items-center min-h-[60vh]">
-        <div className="w-5 h-5 border-2 border-blue-500/30 border-t-blue-500 rounded-full animate-spin" />
+        <div className="w-5 h-5 border-2 border-gray-200 border-t-navy-700 rounded-full animate-spin" />
       </div>
     );
   }
 
   return (
     <div className="max-w-3xl mx-auto px-4 py-12 text-center">
-      <h2 className="text-lg font-bold text-gray-800 mb-2">Prospect</h2>
-      <p className="text-gray-400 text-sm mb-4">{error}</p>
-      <Link to="/prospects" className="text-blue-400 hover:text-blue-300 text-sm">
+      <h2 className="text-lg font-bold text-gray-900 mb-2">Prospect</h2>
+      <p className="text-gray-500 text-sm mb-4">{error}</p>
+      <Link to="/prospects" className="text-accent-blue hover:underline text-sm font-medium">
         Back to Prospects
       </Link>
     </div>

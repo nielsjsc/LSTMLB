@@ -252,13 +252,14 @@ def get_trade_value_rankings(
     db: Session = Depends(get_db),
     team: Optional[str] = None,
     position: Optional[str] = None,
+    search: Optional[str] = None,
     age_operator: Optional[str] = None,
     age_value: Optional[int] = None,
     page: int = Query(1, ge=1),
     page_size: int = Query(50, ge=1, le=100),
     sort_by: str = Query(
         "trade_value",
-        pattern="^(trade_value|trade_value_p10|trade_value_p90|control_war|avg_war|control_salary_cost|avg_salary_cost|control_through|years_control|projected_15yr_war|projected_15yr_value|past_career_war|past_career_value|control_production_value)$",
+        pattern="^(name|team|position|age|trade_value|trade_value_p10|trade_value_p90|control_war|avg_war|control_salary_cost|avg_salary_cost|control_through|years_control|projected_15yr_war|projected_15yr_value|past_career_war|past_career_value|control_production_value)$",
     ),
     sort_direction: str = Query("desc", pattern="^(asc|desc)$"),
 ):
@@ -268,6 +269,9 @@ def get_trade_value_rankings(
             Player.projection_type == "ros",
             Player.trade_value.isnot(None),
         )
+
+        if search and search.strip():
+            query = query.filter(Player.name.ilike(f"%{search.strip()}%"))
 
         if team:
             if team.upper() == "FA":

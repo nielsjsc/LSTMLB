@@ -577,6 +577,7 @@ export interface Prospect {
   minPa?: number,
   minIp?: number,
   minG?: number,
+  search?: string,
 ): Promise<ProspectResponse> => {
   const params = new URLSearchParams();
   params.append('player_type', playerType);
@@ -586,6 +587,7 @@ export interface Prospect {
   params.append('view', view);
   if (team) params.append('team', team);
   if (position) params.append('position', position);
+  if (search && search.trim()) params.append('search', search.trim());
   if (sortBy) params.append('sort_by', sortBy);
   params.append('sort_direction', sortDirection);
   if (minPa && minPa > 0) params.append('min_pa', minPa.toString());
@@ -735,7 +737,8 @@ export const getPlayerMiLBStats = async (playerId: number): Promise<MiLBStatsRes
   pageSize: number = 50,
   sortBy?: string,
   sortDirection: 'asc' | 'desc' = 'desc',
-  projectionType: 'ros' | 'preseason' = 'ros'
+  projectionType: 'ros' | 'preseason' = 'ros',
+  search?: string,
 ): Promise<ProjectionResponse> => {
   const params = new URLSearchParams({
       year: year.toString(),
@@ -747,6 +750,7 @@ export const getPlayerMiLBStats = async (playerId: number): Promise<MiLBStatsRes
 
   if (team) params.append('team', team);
   if (position) params.append('position', position);
+  if (search && search.trim()) params.append('search', search.trim());
   if (sortBy) params.append('sort_by', sortBy);
   if (sortDirection) params.append('sort_direction', sortDirection);
 
@@ -796,6 +800,7 @@ export const getTradeValueRankings = async (
   params: {
     team?: string;
     position?: string;
+    search?: string;
     ageOperator?: '>=' | '<=' | '=';
     ageValue?: number;
     page?: number;
@@ -807,6 +812,7 @@ export const getTradeValueRankings = async (
   const {
     team,
     position,
+    search,
     ageOperator,
     ageValue,
     page = 1,
@@ -822,6 +828,7 @@ export const getTradeValueRankings = async (
     sort_direction: sortDirection,
     ...(team && { team }),
     ...(position && { position }),
+    ...(search && search.trim() && { search: search.trim() }),
     ...(ageValue !== undefined && ageOperator && { age_operator: ageOperator, age_value: ageValue.toString() })
   });
 

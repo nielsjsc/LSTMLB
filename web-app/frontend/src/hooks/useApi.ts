@@ -17,6 +17,7 @@ export function useProjections(params: {
   playerType: 'hitter' | 'pitcher';
   team?: string;
   position?: string;
+  search?: string;
   projectionType?: 'ros' | 'preseason';
   page?: number;
   pageSize?: number;
@@ -36,6 +37,7 @@ export function useProjections(params: {
         params.sortBy,
         params.sortDirection ?? 'desc',
         params.projectionType ?? 'ros',
+        params.search,
       ),
     placeholderData: keepPreviousData,
   });
@@ -47,6 +49,7 @@ export function useProspects(params: {
   playerType: 'hitter' | 'pitcher';
   team?: string;
   position?: string;
+  search?: string;
   year?: number;
   page?: number;
   pageSize?: number;
@@ -73,6 +76,7 @@ export function useProspects(params: {
         params.minPa,
         params.minIp,
         params.minG,
+        params.search,
       ),
     placeholderData: keepPreviousData,
   });
@@ -83,6 +87,7 @@ export function useProspects(params: {
 export function useTradeValues(params: {
   team?: string;
   position?: string;
+  search?: string;
   ageOperator?: '>=' | '<=' | '=';
   ageValue?: number;
   page?: number;
@@ -96,6 +101,7 @@ export function useTradeValues(params: {
       getTradeValueRankings({
         team: params.team,
         position: params.position,
+        search: params.search,
         ageOperator: params.ageOperator,
         ageValue: params.ageValue,
         page: params.page ?? 1,

@@ -1,194 +1,290 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useProjections } from '../../hooks/useApi';
 import ProjectionsTable from '../../components/Tables/Projections/ProjectionsTable';
 import { CURRENT_YEAR } from '../../config';
 
+const YEARS = Array.from({ length: 15 }, (_, i) => CURRENT_YEAR + i);
+const TEAMS = [
+  'ARI', 'ATL', 'ATH', 'BAL', 'BOS', 'CHC', 'CHW', 'CIN', 'CLE', 'COL',
+  'DET', 'HOU', 'KC', 'LAA', 'LAD', 'MIA', 'MIL', 'MIN', 'NYM', 'NYY',
+  'PHI', 'PIT', 'SD', 'SEA', 'SF', 'STL', 'TB', 'TEX', 'TOR', 'WSH', 'FA',
+];
 
-const years = Array.from(
-  { length: 15 }, 
-  (_, i) => CURRENT_YEAR + i
-);
-const teams = ['ARI', 'ATL', 'BAL', 'BOS', 'CHC', 'CHW', 'CIN', 'CLE', 'COL', 'DET', 
-               'HOU', 'KC', 'LAA', 'LAD', 'MIA', 'MIL', 'MIN', 'NYM', 'NYY', 'ATH', 
-               'PHI', 'PIT', 'SD', 'SF', 'SEA', 'STL', 'TB', 'TEX', 'TOR', 'WSH', 'FA'];
-
-const hitterPositions = ['C', '1B', '2B', '3B', 'SS', 'OF', 'LF', 'CF', 'RF', 'DH'];
-const pitcherPositions = ['SP', 'RP'];
-
-
+const HITTER_POSITIONS = ['C', '1B', '2B', '3B', 'SS', 'OF', 'LF', 'CF', 'RF', 'DH'];
+const PITCHER_POSITIONS = ['SP', 'RP'];
+const PAGE_SIZE = 50;
 
 const ProjectionsPage = () => {
-  // Filter / pagination state
-  const [year, setYear] = useState(CURRENT_YEAR);
-  const [playerType, setPlayerType] = useState<'hitter' | 'pitcher'>('hitter');
-  const [team, setTeam] = useState<string>();
-  const [position, setPosition] = useState<string>();
-  const [projectionType, setProjectionType] = useState<'ros' | 'preseason'>('ros');
-  const [page, setPage] = useState(1);
-  const [pageSize] = useState(50);
-  const [sortBy, setSortBy] = useState<string>(
-    playerType === 'hitter' ? 'war_bat' : 'war_pit'
-  );
-  const [sortDirection, setSortDirection] = useState<'asc' | 'desc'>('desc');
+  const [searchParams, setSearchParams] = useSearchParams();
 
-  // React Query — replaces manual useState/useEffect/fetch
-  const { data, isFetching: loading, error } = useProjections({
-    year, playerType, team, position, projectionType, page, pageSize, sortBy, sortDirection,
-  });
+  const rawYear = Number(searchParams.get('year'));
+  const year = YEARS.includes(rawYear) ? rawYear : CURRENT_YEAR;
+  const playerType: 'hitter' | 'pitcher' =
+    searchParams.get('type') === 'pitcher' ? 'pitcher' : 'hitter';
+  const projectionType: 'ros' | 'preseason' =
+    year === CURRENT_YEAR && searchParams.get('mode') === 'preseason' ? 'preseason' : 'ros';
+  const team = searchParams.get('team') || undefined;
+  const position = searchParams.get('pos') || undefined;
+  const q = searchParams.get('q') || '';
+  const defaultSort = playerType === 'hitter' ? 'war_bat' : 'war_pit';
+  const sortBy = searchParams.get('sort') || defaultSort;
+  const sortDirection: 'asc' | 'desc' = searchParams.get('dir') === 'asc' ? 'asc' : 'desc';
+  const page = Math.max(1, parseInt(searchParams.get('page') || '1', 10) || 1);
 
-  // Reset to first page when filters or sort change
-  useEffect(() => { setPage(1); }, [year, playerType, team, position, projectionType, sortBy, sortDirection]);
+  const [searchInput, setSearchInput] = useState(q);
+  const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // Reset projection type when year changes (preseason only for current year)
   useEffect(() => {
-    if (year !== CURRENT_YEAR) setProjectionType('ros');
-  }, [year]);
+    document.title = `${year} MLB ${playerType === 'hitter' ? 'Hitter' : 'Pitcher'} Projections | BaseballValues`;
+  }, [year, playerType]);
 
-  const handleSort = (key: string) => {
-    const newDirection = sortBy === key && sortDirection === 'desc' ? 'asc' : 'desc';
-    setSortBy(key);
-    setSortDirection(newDirection);
+  useEffect(() => {
+    setSearchInput(q);
+  }, [q]);
+
+  const updateParams = (updates: Record<string, string | undefined>, replace = true) => {
+    const next = new URLSearchParams(searchParams);
+    for (const [k, v] of Object.entries(updates)) {
+      if (v === undefined || v === '') next.delete(k);
+      else next.set(k, v);
+    }
+    setSearchParams(next, { replace });
   };
 
+  const handleSearchChange = (val: string) => {
+    setSearchInput(val);
+    if (debounceRef.current) clearTimeout(debounceRef.current);
+    debounceRef.current = setTimeout(() => {
+      updateParams({ q: val.trim() || undefined, page: undefined });
+    }, 240);
+  };
+
+  const handleTypeSwitch = (nextType: 'hitter' | 'pitcher') => {
+    if (nextType === playerType) return;
+    updateParams({
+      type: nextType === 'hitter' ? undefined : 'pitcher',
+      pos: undefined,
+      sort: undefined,
+      dir: undefined,
+      page: undefined,
+    });
+  };
+
+  const handleSort = (key: string) => {
+    const ascByDefault =
+      key === 'name' || key === 'team' || key === 'position' || key === 'era' || key === 'fip';
+    const nextDir: 'asc' | 'desc' =
+      sortBy === key ? (sortDirection === 'desc' ? 'asc' : 'desc') : ascByDefault ? 'asc' : 'desc';
+    updateParams({
+      sort: key === defaultSort ? undefined : key,
+      dir: nextDir === 'desc' && key === defaultSort ? undefined : nextDir,
+      page: undefined,
+    });
+  };
+
+  const hasFilters = Boolean(
+    year !== CURRENT_YEAR ||
+      projectionType !== 'ros' ||
+      team ||
+      position ||
+      q ||
+      sortBy !== defaultSort ||
+      sortDirection !== 'desc'
+  );
+
+  const handleReset = () => {
+    setSearchInput('');
+    const next = new URLSearchParams();
+    if (playerType === 'pitcher') next.set('type', 'pitcher');
+    setSearchParams(next, { replace: true });
+  };
+
+  const { data, isFetching: loading, error } = useProjections({
+    year,
+    playerType,
+    team,
+    position,
+    search: q || undefined,
+    projectionType,
+    page,
+    pageSize: PAGE_SIZE,
+    sortBy,
+    sortDirection,
+  });
 
   return (
-    <div className="min-h-screen bg-\[#F5F3EE\]">
-      <div className="max-w-7xl mx-auto py-6 px-4">
-        <h1 className="text-lg font-bold mb-4 text-gray-900 tracking-tight font-display">Player Projections</h1>
-        
-        {/* Controls Section */}
-        <div className="border-b border-gray-200 pb-4 mb-6">
-          <div className="flex flex-wrap gap-4 items-center">
-            <select 
-              value={year} 
-              onChange={(e) => setYear(Number(e.target.value))}
-              className="bg-white border border-gray-200 rounded px-3 py-2.5 text-sm text-gray-600 focus:ring-2 focus:ring-brand-500/25 focus:border-brand-300 min-h-10"
-            >
-              {years.map(year => (
-                <option key={year} value={year} className="bg-white">{year}</option>
-              ))}
-            </select>
-  
-            <div className="flex space-x-2">
+    <div className="max-w-7xl mx-auto py-7 px-4 sm:px-6">
+      {/* Page Header */}
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 mb-5">
+        <div>
+          <h1 className="text-2xl font-bold text-gray-900 tracking-tight font-display">
+            MLB Player Projections
+          </h1>
+          <p className="text-xs text-gray-500 mt-0.5">
+            Multi-year Causal Kalman rate forecasts, aging curves, and annual surplus estimates ({CURRENT_YEAR}&ndash;{CURRENT_YEAR + 14})
+          </p>
+        </div>
+        {data && (
+          <div className="text-xs text-gray-500 tabular-nums shrink-0">
+            {loading ? 'Updating…' : `${data.total_count.toLocaleString()} ${playerType}s`}
+          </div>
+        )}
+      </div>
+
+      {/* Filter Toolbar */}
+      <div className="bg-white border border-gray-200 rounded-md px-3.5 py-2.5 mb-4 shadow-card">
+        <div className="flex flex-wrap items-center gap-2.5">
+          {/* Hitter / Pitcher segmented toggle */}
+          <div className="inline-flex rounded border border-gray-200 bg-gray-50 p-0.5">
             <button
-              onClick={() => {
-                setPlayerType('hitter');
-                setPosition(undefined);
-                setSortBy('war_bat');  // Set default sort for hitters
-                setSortDirection('desc');
-              }}
-              className={`px-3 py-2.5 min-h-10 min-w-10 rounded text-sm font-medium ${
+              onClick={() => handleTypeSwitch('hitter')}
+              className={`px-3 py-1 rounded-sm text-xs font-semibold transition-colors ${
                 playerType === 'hitter'
-                  ? 'bg-brand-500 text-white'
-                  : 'bg-gray-50 text-gray-600 hover:bg-gray-100 border border-gray-200'
+                  ? 'bg-navy-700 text-white shadow-sm'
+                  : 'text-gray-600 hover:text-gray-900'
               }`}
             >
               Hitters
             </button>
             <button
-              onClick={() => {
-                setPlayerType('pitcher');
-                setPosition(undefined);
-                setSortBy('war_pit');  // Set default sort for pitchers
-                setSortDirection('desc');
-              }}
-              className={`px-3 py-2.5 min-h-10 min-w-10 rounded text-sm font-medium ${
+              onClick={() => handleTypeSwitch('pitcher')}
+              className={`px-3 py-1 rounded-sm text-xs font-semibold transition-colors ${
                 playerType === 'pitcher'
-                  ? 'bg-brand-500 text-white'
-                  : 'bg-gray-50 text-gray-600 hover:bg-gray-100 border border-gray-200'
+                  ? 'bg-navy-700 text-white shadow-sm'
+                  : 'text-gray-600 hover:text-gray-900'
               }`}
             >
               Pitchers
             </button>
-            </div>
+          </div>
 
-            {year === CURRENT_YEAR && (
-              <div className="flex space-x-2">
-                <button
-                  onClick={() => setProjectionType('ros')}
-                  className={`px-3 py-2.5 min-h-10 min-w-10 rounded text-sm font-medium ${
-                    projectionType === 'ros'
-                      ? 'bg-brand-500 text-white'
-                      : 'bg-gray-50 text-gray-600 hover:bg-gray-100 border border-gray-200'
-                  }`}
-                >
-                  ROS
-                </button>
-                <button
-                  onClick={() => setProjectionType('preseason')}
-                  className={`px-3 py-2.5 min-h-10 min-w-10 rounded text-sm font-medium ${
-                    projectionType === 'preseason'
-                      ? 'bg-brand-500 text-white'
-                      : 'bg-gray-50 text-gray-600 hover:bg-gray-100 border border-gray-200'
-                  }`}
-                >
-                  Preseason
-                </button>
-              </div>
-            )}
-  
-            <select
-              value={team || ''}
-              onChange={(e) => setTeam(e.target.value || undefined)}
-              className="bg-white border border-gray-200 rounded px-3 py-2.5 text-sm text-gray-600 focus:ring-2 focus:ring-brand-500/25 focus:border-brand-300 min-h-10"
+          {/* Year selector */}
+          <select
+            value={year}
+            onChange={(e) => {
+              const nextYr = Number(e.target.value);
+              updateParams({
+                year: nextYr === CURRENT_YEAR ? undefined : String(nextYr),
+                mode: nextYr !== CURRENT_YEAR ? undefined : projectionType === 'preseason' ? 'preseason' : undefined,
+                page: undefined,
+              });
+            }}
+            className="bg-white border border-gray-200 rounded px-2.5 py-1.5 text-xs font-medium text-gray-800 focus:outline-none focus:border-gray-400 tabular-nums"
+          >
+            {YEARS.map((yr) => (
+              <option key={yr} value={yr}>
+                {yr} Season
+              </option>
+            ))}
+          </select>
+
+          {/* Current-year ROS vs Preseason toggle */}
+          {year === CURRENT_YEAR && (
+            <div className="inline-flex rounded border border-gray-200 bg-gray-50 p-0.5">
+              <button
+                onClick={() => updateParams({ mode: undefined, page: undefined })}
+                className={`px-2.5 py-1 rounded-sm text-xs font-medium transition-colors ${
+                  projectionType === 'ros'
+                    ? 'bg-white text-gray-900 shadow-sm'
+                    : 'text-gray-500 hover:text-gray-800'
+                }`}
+              >
+                Current / ROS
+              </button>
+              <button
+                onClick={() => updateParams({ mode: 'preseason', page: undefined })}
+                className={`px-2.5 py-1 rounded-sm text-xs font-medium transition-colors ${
+                  projectionType === 'preseason'
+                    ? 'bg-white text-gray-900 shadow-sm'
+                    : 'text-gray-500 hover:text-gray-800'
+                }`}
+              >
+                Preseason
+              </button>
+            </div>
+          )}
+
+          {/* Search */}
+          <div className="relative w-full sm:w-48">
+            <svg
+              className="w-3.5 h-3.5 text-gray-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
+              fill="none"
+              viewBox="0 0 24 24"
+              stroke="currentColor"
+              strokeWidth={2}
             >
-              <option value="" className="bg-white">All Teams</option>
-              {teams.map(team => (
-                <option key={team} value={team} className="bg-white">{team}</option>
-              ))}
-            </select>
-  
-            <select
-              value={position || ''}
-              onChange={(e) => setPosition(e.target.value || undefined)}
-              className="bg-white border border-gray-200 rounded px-3 py-2.5 text-sm text-gray-600 focus:ring-2 focus:ring-brand-500/25 focus:border-brand-300 min-h-10"
-            >
-              <option value="" className="bg-white">All Positions</option>
-              {(playerType === 'hitter' ? hitterPositions : pitcherPositions).map(pos => (
-                <option key={pos} value={pos} className="bg-white">{pos}</option>
-              ))}
-            </select>
-  
-            {loading && (
-              <div className="text-brand-500 flex items-center">
-                <svg className="animate-spin h-5 w-5 mr-2" viewBox="0 0 24 24">
-                  <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" fill="none" />
-                  <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
-                </svg>
-                Loading...
-              </div>
-            )}
+              <path strokeLinecap="round" strokeLinejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+            </svg>
+            <input
+              type="text"
+              value={searchInput}
+              onChange={(e) => handleSearchChange(e.target.value)}
+              placeholder="Filter by player..."
+              className="w-full pl-8 pr-3 py-1.5 rounded border border-gray-200 bg-gray-50/60 focus:bg-white text-xs text-gray-900 placeholder-gray-400 focus:outline-none focus:border-gray-400 transition-colors"
+            />
           </div>
+
+          <select
+            value={team || ''}
+            onChange={(e) => updateParams({ team: e.target.value || undefined, page: undefined })}
+            className="bg-white border border-gray-200 rounded px-2.5 py-1.5 text-xs text-gray-700 focus:outline-none focus:border-gray-400"
+          >
+            <option value="">All Teams</option>
+            {TEAMS.map((t) => (
+              <option key={t} value={t}>
+                {t}
+              </option>
+            ))}
+          </select>
+
+          <select
+            value={position || ''}
+            onChange={(e) => updateParams({ pos: e.target.value || undefined, page: undefined })}
+            className="bg-white border border-gray-200 rounded px-2.5 py-1.5 text-xs text-gray-700 focus:outline-none focus:border-gray-400"
+          >
+            <option value="">All Positions</option>
+            {(playerType === 'hitter' ? HITTER_POSITIONS : PITCHER_POSITIONS).map((pos) => (
+              <option key={pos} value={pos}>
+                {pos}
+              </option>
+            ))}
+          </select>
+
+          {hasFilters && (
+            <button
+              onClick={handleReset}
+              className="ml-auto text-xs font-medium text-gray-500 hover:text-gray-900 px-2 py-1 transition-colors"
+            >
+              Reset
+            </button>
+          )}
         </div>
-  
-        {error && (
-          <div className="text-red-400 mb-4 rounded-lg px-4 py-2 border border-red-500/20">
-            {error instanceof Error ? error.message : 'Failed to fetch projections'}
-          </div>
-        )}
-  
-        {data && (
-          <div>
-            <div className="text-xs text-gray-500 mb-2">
-              Found {data.total_count} players
-            </div>
-            <div className="border-t border-gray-200">
-              <ProjectionsTable 
-                data={data}
-                playerType={playerType}
-                currentPage={page}
-                totalPages={data.total_pages}
-                onPageChange={setPage}
-                onSort={handleSort}
-                sortBy={sortBy}
-                sortDirection={sortDirection}
-              />
-            </div>
-          </div>
-        )}
       </div>
+
+      {error && (
+        <div className="text-red-700 bg-red-50 mb-4 rounded-md px-4 py-2.5 border border-red-200 text-xs">
+          {error instanceof Error ? error.message : 'Failed to fetch projections'}
+        </div>
+      )}
+
+      {data && (
+        <ProjectionsTable
+          data={data}
+          playerType={playerType}
+          currentPage={page}
+          pageSize={PAGE_SIZE}
+          totalPages={data.total_pages}
+          onPageChange={(nextPage) =>
+            updateParams({ page: nextPage > 1 ? String(nextPage) : undefined }, false)
+          }
+          onSort={handleSort}
+          sortBy={sortBy}
+          sortDirection={sortDirection}
+        />
+      )}
     </div>
   );
-}
+};
 
 export default ProjectionsPage;

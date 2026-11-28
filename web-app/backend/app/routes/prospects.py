@@ -32,6 +32,7 @@ async def get_prospects(
     year: int = Query(PROSPECT_DEFAULT_YEAR, ge=PROSPECT_YEAR_START, le=PROSPECT_YEAR_END),
     team: Optional[str] = None,
     position: Optional[str] = None,
+    search: Optional[str] = None,
     page: int = Query(1, ge=1),
     page_size: int = Query(25, ge=1, le=1000),
     sort_by: str = Query(None),
@@ -60,6 +61,8 @@ async def get_prospects(
 
         if team:
             query = query.filter(func.upper(Prospect.org) == team.upper())
+        if search and search.strip():
+            query = query.filter(Prospect.name.ilike(f"%{search.strip()}%"))
         if position:
             if position == "OF":
                 query = query.filter(or_(

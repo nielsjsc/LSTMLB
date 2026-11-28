@@ -23,6 +23,7 @@ async def get_projections(
     player_type: Literal["hitter", "pitcher"],
     team: Optional[str] = None,
     position: Optional[str] = None,
+    search: Optional[str] = None,
     projection_type: Optional[Literal["ros", "preseason"]] = "ros",
     page: int = Query(1, ge=1),
     page_size: int = Query(50, ge=1, le=100),
@@ -35,6 +36,9 @@ async def get_projections(
             Player.year == year,
             Player.projection_type == projection_type,
         )
+
+        if search and search.strip():
+            query = query.filter(Player.name.ilike(f"%{search.strip()}%"))
 
         if player_type == "hitter":
             query = query.filter(Player.war_bat.isnot(None))

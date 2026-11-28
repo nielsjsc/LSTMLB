@@ -2,8 +2,6 @@ import { Link } from 'react-router-dom';
 import { PastTradeDetail, TradeSideDetail } from '../services/api';
 import { getTeamColors } from '../utils/teamColors';
 
-// ── Helpers ──────────────────────────────────────────────────────────────────
-
 const fmtDate = (d: string) => {
   const dt = new Date(d + 'T12:00:00');
   return dt.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
@@ -19,8 +17,6 @@ const fmtMoney = (n: number) => {
 
 const fmtWar = (n: number) => Number(n ?? 0).toFixed(1);
 
-// ── Trade card (compact, for player page) ───────────────────────────────────
-
 function PlayerTradeCard({
   trade,
   playerMlbId,
@@ -28,12 +24,11 @@ function PlayerTradeCard({
   trade: PastTradeDetail;
   playerMlbId: number;
 }) {
-  // Figure out which side this player ended up on
   let playerSide: TradeSideDetail | null = null;
   let otherSide: TradeSideDetail | null = null;
 
   for (const side of trade.sides) {
-    const isOnThisSide = side.players_received.some(p => p.mlb_id === playerMlbId);
+    const isOnThisSide = side.players_received.some((p) => p.mlb_id === playerMlbId);
     if (isOnThisSide) {
       playerSide = side;
     } else {
@@ -41,13 +36,9 @@ function PlayerTradeCard({
     }
   }
 
-  // Find this player's stats
-  const playerData = playerSide?.players_received.find(p => p.mlb_id === playerMlbId);
-
+  const playerData = playerSide?.players_received.find((p) => p.mlb_id === playerMlbId);
   const isWinner = playerSide?.team === trade.winner;
   const isProjected = trade.evaluation_type === 'projected';
-
-  // For projected trades, use projected surplus_diff
   const displaySurplusDiff = isProjected
     ? (trade.projected_surplus_diff ?? trade.surplus_diff)
     : trade.surplus_diff;
@@ -55,63 +46,62 @@ function PlayerTradeCard({
   return (
     <Link
       to={`/trades/${trade.trade_id}`}
-      className="block rounded-lg border border-gray-200 bg-\[#F5F3EE\]/40 hover:bg-white transition-colors p-4"
+      className="block rounded-md border border-gray-200 bg-white hover:bg-gray-50 transition-colors p-4"
     >
-      {/* Header */}
-      <div className="flex items-center justify-between mb-3">
+      <div className="flex items-center justify-between mb-2.5">
         <div className="flex items-center gap-2">
-          <span className="text-xs text-gray-500">{fmtDate(trade.date)}</span>
+          <span className="text-xs font-medium text-gray-600 tabular-nums">{fmtDate(trade.date)}</span>
           {isProjected && (
-            <span className="text-[10px] px-1.5 py-0.5 rounded bg-blue-500/10 text-blue-400 border border-blue-500/15">
+            <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-blue-50 text-blue-800 border border-blue-200">
               Projected
             </span>
           )}
           {trade.has_cash && (
-            <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/10 text-amber-400/70 border border-amber-500/10">
+            <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200">
               + Cash
             </span>
           )}
         </div>
         <div className="flex items-center gap-1.5">
-          {isWinner !== null && (
+          {trade.winner && (
             <span
-              className={`text-[10px] font-semibold uppercase tracking-wider px-1.5 py-0.5 rounded ${
+              className={`text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded border ${
                 isWinner
-                  ? 'bg-emerald-500/15 text-emerald-400'
-                  : 'bg-red-500/10 text-red-400'
+                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                  : 'bg-red-50 text-red-700 border-red-200'
               }`}
             >
               {isWinner ? 'W' : 'L'}
             </span>
           )}
-          <span className="text-xs text-gray-500">
+          <span className="text-xs text-gray-500 tabular-nums">
             {fmtMoney(displaySurplusDiff)} diff
           </span>
         </div>
       </div>
 
-      {/* Trade summary: two sides */}
       <div className="flex gap-4">
-        {/* Side that received this player */}
         {playerSide && (
           <div className="flex-1 min-w-0">
             <div className="flex items-center gap-1.5 mb-1">
               <div
-                className="w-2 h-2 rounded-full"
+                className="w-2 h-2 rounded-full shrink-0"
                 style={{ backgroundColor: getTeamColors(playerSide.team).primary }}
               />
-              <span className="text-xs font-medium text-gray-600">{playerSide.team} received</span>
+              <span className="text-xs font-semibold text-gray-800">{playerSide.team} received</span>
             </div>
             <div className="space-y-0.5">
-              {playerSide.players_received.map(p => {
+              {playerSide.players_received.map((p) => {
                 const pWar = isProjected && p.has_projection ? (p.projected_war ?? 0) : p.war_with_team;
                 return (
-                  <div key={p.mlb_id} className="flex items-center gap-1 text-xs">
-                    <span className={p.mlb_id === playerMlbId ? 'text-gray-900 font-medium' : 'text-gray-500'}>
+                  <div key={p.mlb_id} className="flex items-center gap-1.5 text-xs">
+                    <span className={p.mlb_id === playerMlbId ? 'text-gray-900 font-semibold' : 'text-gray-600'}>
                       {p.name}
                     </span>
-                    {pWar > 0 && (
-                      <span className="text-gray-500">{fmtWar(pWar)} WAR{isProjected ? ' (proj.)' : ''}</span>
+                    {pWar !== 0 && (
+                      <span className="text-gray-400 font-mono text-[11px] tabular-nums">
+                        {fmtWar(pWar)} WAR{isProjected ? ' proj' : ''}
+                      </span>
                     )}
                   </div>
                 );
@@ -120,27 +110,27 @@ function PlayerTradeCard({
           </div>
         )}
 
-        {/* Divider */}
-        <div className="w-px bg-gray-50 self-stretch" />
+        <div className="w-px bg-gray-200 self-stretch" />
 
-        {/* Other side */}
         {otherSide && (
           <div className="flex-1 min-w-0">
             <div className="flex items-center gap-1.5 mb-1">
               <div
-                className="w-2 h-2 rounded-full"
+                className="w-2 h-2 rounded-full shrink-0"
                 style={{ backgroundColor: getTeamColors(otherSide.team).primary }}
               />
-              <span className="text-xs font-medium text-gray-600">{otherSide.team} received</span>
+              <span className="text-xs font-semibold text-gray-800">{otherSide.team} received</span>
             </div>
             <div className="space-y-0.5">
-              {otherSide.players_received.map(p => {
+              {otherSide.players_received.map((p) => {
                 const pWar = isProjected && p.has_projection ? (p.projected_war ?? 0) : p.war_with_team;
                 return (
-                  <div key={p.mlb_id} className="flex items-center gap-1 text-xs">
-                    <span className="text-gray-500">{p.name}</span>
-                    {pWar > 0 && (
-                      <span className="text-gray-500">{pWar} WAR{isProjected ? ' (proj.)' : ''}</span>
+                  <div key={p.mlb_id} className="flex items-center gap-1.5 text-xs">
+                    <span className="text-gray-600">{p.name}</span>
+                    {pWar !== 0 && (
+                      <span className="text-gray-400 font-mono text-[11px] tabular-nums">
+                        {fmtWar(pWar)} WAR{isProjected ? ' proj' : ''}
+                      </span>
                     )}
                   </div>
                 );
@@ -150,30 +140,29 @@ function PlayerTradeCard({
         )}
       </div>
 
-      {/* Player's stats */}
-      {playerData && (isProjected ? playerData.has_projection : playerData.war_with_team > 0) && (
-        <div className="mt-3 pt-2 border-t border-gray-100">
-          <div className="flex items-center gap-2 text-xs">
+      {playerData && (isProjected ? playerData.has_projection : playerData.war_with_team !== 0) && (
+        <div className="mt-2.5 pt-2 border-t border-gray-100">
+          <div className="flex items-center gap-2 text-xs tabular-nums">
             {isProjected ? (
               <>
                 <span className="text-gray-500">Proj. WAR:</span>
-                <span className="text-gray-800 font-semibold">{fmtWar(playerData.projected_war ?? 0)}</span>
-                <span className="text-gray-500">|</span>
+                <span className="text-gray-900 font-semibold">{fmtWar(playerData.projected_war ?? 0)}</span>
+                <span className="text-gray-300">|</span>
                 <span className="text-gray-500">Proj. Surplus:</span>
-                <span className={(playerData.projected_surplus ?? 0) >= 0 ? 'text-blue-400' : 'text-red-400'}>
+                <span className={`font-semibold ${(playerData.projected_surplus ?? 0) >= 0 ? 'text-emerald-700' : 'text-red-700'}`}>
                   {fmtMoney(playerData.projected_surplus ?? 0)}
                 </span>
               </>
             ) : (
               <>
-                <span className="text-gray-500">Your WAR:</span>
-                <span className="text-gray-800 font-semibold">{fmtWar(playerData.war_with_team)}</span>
-                <span className="text-gray-500">|</span>
+                <span className="text-gray-500">WAR w/ Club:</span>
+                <span className="text-gray-900 font-semibold">{fmtWar(playerData.war_with_team)}</span>
+                <span className="text-gray-300">|</span>
                 <span className="text-gray-500">Salary:</span>
                 <span className="text-gray-800">{fmtMoney(playerData.salary_with_team)}</span>
-                <span className="text-gray-500">|</span>
+                <span className="text-gray-300">|</span>
                 <span className="text-gray-500">Surplus:</span>
-                <span className={playerData.surplus >= 0 ? 'text-emerald-400' : 'text-red-400'}>
+                <span className={`font-semibold ${playerData.surplus >= 0 ? 'text-emerald-700' : 'text-red-700'}`}>
                   {fmtMoney(playerData.surplus)}
                 </span>
               </>
@@ -184,8 +173,6 @@ function PlayerTradeCard({
     </Link>
   );
 }
-
-// ── Main component ──────────────────────────────────────────────────────────
 
 export default function PlayerTradeHistory({
   trades,
@@ -198,15 +185,10 @@ export default function PlayerTradeHistory({
   if (!trades.length) return null;
 
   return (
-    <div>
-      <h3 className="text-sm font-semibold text-gray-600 uppercase tracking-wider mb-3">
-        Trade History ({trades.length})
-      </h3>
-      <div className="space-y-2">
-        {trades.map(trade => (
-          <PlayerTradeCard key={trade.trade_id} trade={trade} playerMlbId={playerMlbId} />
-        ))}
-      </div>
+    <div className="space-y-2">
+      {trades.map((trade) => (
+        <PlayerTradeCard key={trade.trade_id} trade={trade} playerMlbId={playerMlbId} />
+      ))}
     </div>
   );
 }

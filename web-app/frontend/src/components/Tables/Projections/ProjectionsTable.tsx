@@ -6,6 +6,7 @@ interface ProjectionsTableProps {
   data: ProjectionResponse;
   playerType: 'hitter' | 'pitcher';
   currentPage: number;
+  pageSize?: number;
   totalPages: number;
   onPageChange: (page: number) => void;
   onSort: (key: string) => void;
@@ -13,176 +14,105 @@ interface ProjectionsTableProps {
   sortDirection: 'asc' | 'desc';
 }
 
-interface FormattedPlayerRow extends Record<string, any> {
-  id: number;
-  name: { id: number; name: string };
-  team: string;
-  position: string;
-  age: number;
-  status: string;
-  production_value: number;
-  salary_cost: number;
-  annual_surplus: number;
-  // Hitting stats
-  g_bat?: number;
-  war_bat?: number;
-  wrc_plus?: number;
-  woba?: number;
-  avg?: number;
-  obp?: number;
-  slg?: number;
-  ops?: number;
-  bb_pct_bat?: number;
-  k_pct_bat?: number;
-  hr?: number;
-  sb?: number;
-  off?: number;
-  bat?: number;
-  def_value?: number;
-  bsr?: number;
-  // Pitching stats
-  g_pit?: number;
-  gs?: number;
-  ip?: number;
-  war_pit?: number;
-  era?: number;
-  fip?: number;
-  k_pct_pit?: number;
-  bb_pct_pit?: number;
-  gb_pct?: number;
-  fb_pct?: number;
-  hr_fb?: number;
-  hr_9?: number;
+interface ColDef {
+  key: string;
+  label: string;
+  align: 'left' | 'right';
 }
-const ProjectionsTable: React.FC<ProjectionsTableProps> = ({ 
-  data, 
+
+const HITTER_HEADERS: ColDef[] = [
+  { key: 'name', label: 'Player', align: 'left' },
+  { key: 'team', label: 'Team', align: 'left' },
+  { key: 'position', label: 'Pos', align: 'left' },
+  { key: 'age', label: 'Age', align: 'right' },
+  { key: 'g_bat', label: 'G', align: 'right' },
+  { key: 'war_bat', label: 'WAR', align: 'right' },
+  { key: 'wrc_plus', label: 'wRC+', align: 'right' },
+  { key: 'woba', label: 'wOBA', align: 'right' },
+  { key: 'avg', label: 'AVG', align: 'right' },
+  { key: 'obp', label: 'OBP', align: 'right' },
+  { key: 'slg', label: 'SLG', align: 'right' },
+  { key: 'ops', label: 'OPS', align: 'right' },
+  { key: 'bb_pct_bat', label: 'BB%', align: 'right' },
+  { key: 'k_pct_bat', label: 'K%', align: 'right' },
+  { key: 'hr', label: 'HR', align: 'right' },
+  { key: 'sb', label: 'SB', align: 'right' },
+  { key: 'bat', label: 'Bat', align: 'right' },
+  { key: 'def_value', label: 'Def', align: 'right' },
+  { key: 'bsr', label: 'BsR', align: 'right' },
+  { key: 'production_value', label: 'Prod ($M)', align: 'right' },
+  { key: 'salary_cost', label: 'Sal ($M)', align: 'right' },
+  { key: 'annual_surplus', label: 'Surplus', align: 'right' },
+  { key: 'status', label: 'Status', align: 'left' },
+];
+
+const PITCHER_HEADERS: ColDef[] = [
+  { key: 'name', label: 'Player', align: 'left' },
+  { key: 'team', label: 'Team', align: 'left' },
+  { key: 'position', label: 'Pos', align: 'left' },
+  { key: 'age', label: 'Age', align: 'right' },
+  { key: 'g_pit', label: 'G', align: 'right' },
+  { key: 'gs', label: 'GS', align: 'right' },
+  { key: 'ip', label: 'IP', align: 'right' },
+  { key: 'war_pit', label: 'WAR', align: 'right' },
+  { key: 'era', label: 'ERA', align: 'right' },
+  { key: 'fip', label: 'FIP', align: 'right' },
+  { key: 'k_pct_pit', label: 'K%', align: 'right' },
+  { key: 'bb_pct_pit', label: 'BB%', align: 'right' },
+  { key: 'gb_pct', label: 'GB%', align: 'right' },
+  { key: 'hr_9', label: 'HR/9', align: 'right' },
+  { key: 'production_value', label: 'Prod ($M)', align: 'right' },
+  { key: 'salary_cost', label: 'Sal ($M)', align: 'right' },
+  { key: 'annual_surplus', label: 'Surplus', align: 'right' },
+  { key: 'status', label: 'Status', align: 'left' },
+];
+
+const fmtMoney = (v: number | undefined | null, signed = false) => {
+  if (v === undefined || v === null || isNaN(v)) return '—';
+  const m = v / 1_000_000;
+  const abs = Math.abs(m).toFixed(1);
+  if (m < -0.04) return `-$${abs}M`;
+  if (signed && m > 0.04) return `+$${abs}M`;
+  return `$${abs}M`;
+};
+
+const fmtPct = (v: number | undefined | null) => {
+  if (v === undefined || v === null || isNaN(v)) return '—';
+  return `${(v * 100).toFixed(1)}%`;
+};
+
+const fmtDec = (v: number | undefined | null, d = 3, stripZero = false) => {
+  if (v === undefined || v === null || isNaN(v)) return '—';
+  const s = v.toFixed(d);
+  return stripZero ? s.replace(/^0/, '') : s;
+};
+
+const ProjectionsTable: React.FC<ProjectionsTableProps> = ({
+  data,
   playerType,
   currentPage,
+  pageSize = 50,
   totalPages,
   onPageChange,
   onSort,
   sortBy,
-  sortDirection
+  sortDirection,
 }) => {
+  const headers = playerType === 'hitter' ? HITTER_HEADERS : PITCHER_HEADERS;
+  const rankOffset = (currentPage - 1) * pageSize;
 
-  const hitterHeaders = [
-    { key: 'name', label: 'Name' },
-    { key: 'team', label: 'Team' },
-    { key: 'position', label: 'Pos' },
-    { key: 'age', label: 'Age' },
-    { key: 'g_bat', label: 'G' },
-    { key: 'war_bat', label: 'WAR' },
-    { key: 'wrc_plus', label: 'wRC+' },
-    { key: 'woba', label: 'wOBA' },
-    { key: 'avg', label: 'AVG' },
-    { key: 'obp', label: 'OBP' },
-    { key: 'slg', label: 'SLG' },
-    { key: 'ops', label: 'OPS' },
-    { key: 'bb_pct_bat', label: 'BB%' },
-    { key: 'k_pct_bat', label: 'K%' },
-    { key: 'hr', label: 'HR' },
-    { key: 'sb', label: 'SB' },
-    { key: 'bat', label: 'Bat' },
-    { key: 'def_value', label: 'Def' },
-    { key: 'bsr', label: 'BsR' },
-    { key: 'production_value', label: 'Value ($M)' },
-    { key: 'salary_cost', label: 'Contract ($M)' },
-    { key: 'annual_surplus', label: 'Surplus ($M)' },
-    { key: 'status', label: 'Status' }
-  ];
+  if (data.players.length === 0) {
+    return (
+      <div className="bg-white rounded-md border border-gray-200 p-12 text-center text-sm text-gray-500">
+        No projections match the current filters.
+      </div>
+    );
+  }
 
-  const pitcherHeaders = [
-    { key: 'name', label: 'Name' },
-    { key: 'team', label: 'Team' },
-    { key: 'position', label: 'Pos' },
-    { key: 'age', label: 'Age' },
-    { key: 'g_pit', label: 'G' },
-    { key: 'gs', label: 'GS' },
-    { key: 'ip', label: 'IP' },
-    { key: 'war_pit', label: 'WAR' },
-    { key: 'era', label: 'ERA' },
-    { key: 'fip', label: 'FIP' },
-    { key: 'k_pct_pit', label: 'K%' },
-    { key: 'bb_pct_pit', label: 'BB%' },
-    { key: 'gb_pct', label: 'GB%' },
-    { key: 'fb_pct', label: 'FB%' },
-    { key: 'hr_9', label: 'HR/9' },
-    { key: 'hr_fb', label: 'HR/FB' },
-    { key: 'production_value', label: 'Value ($M)' },
-    { key: 'salary_cost', label: 'Contract ($M)' },
-    { key: 'annual_surplus', label: 'Surplus ($M)' },
-    { key: 'status', label: 'Status' }
-  ];
-
-  const headers = playerType === 'hitter' ? hitterHeaders : pitcherHeaders;
-
-  const formatValue = (value: number | undefined | null) => {
-    if (value === undefined || value === null) return '-';
-    return (value / 1000000).toFixed(1);
-  };
-
-  const formatPercent = (value: number | undefined | null) => {
-    if (value === undefined || value === null) return '-';
-    return `${Math.round(value * 100)}%`;  // Changed to round instead of fixed(1)
-  };
-
-  const formatDecimal = (value: number | undefined | null, digits: number = 3) => {
-    if (value === undefined || value === null) return '-';
-    return value.toFixed(digits);
-  };
-
-  const formatCell = (key: string, value: any) => {
-    if (value === undefined || value === null) return '-';
-    
-    if (key === 'name') {
-      return (
-        <Link to={`/players/${value.id}`} className="text-accent-blue hover:text-blue-300 font-medium">
-          {value.name}
-        </Link>
-      );
-    }
-  
-    switch (key) {
-      case 'wrc_plus':
-        return formatDecimal(value, 0);
-      case 'war_bat':
-      case 'war_pit':
-      case 'bat':
-      case 'bsr':
-      case 'def_value':
-        return formatDecimal(value, 1);
-      case 'avg':
-      case 'obp':
-      case 'slg':
-      case 'ops':
-      case 'woba':
-        return formatDecimal(value, 3);
-      case 'ip':
-        return formatDecimal(value, 1);
-      case 'era':
-      case 'fip':
-      case 'hr_9':
-        return formatDecimal(value, 2);
-      case 'gb_pct':
-      case 'fb_pct':
-      case 'hr_fb':
-      case 'k_pct_pit':
-      case 'bb_pct_pit':
-      case 'bb_pct_bat':
-      case 'k_pct_bat':
-        return formatPercent(value);
-      case 'production_value':
-      case 'salary_cost':
-      case 'annual_surplus':
-        return formatValue(value);
-      default:
-        return value.toString();
-    }
-  };
-
-  const formattedData: FormattedPlayerRow[] = data.players.map(player => ({
-    id: player.fg_id,
-    name: { id: player.mlbam_id || player.fg_id, name: player.name },
+  const rows = data.players.map((player) => ({
+    fg_id: player.fg_id,
+    linkId: player.mlbam_id || player.fg_id,
+    name: player.name,
     team: player.team,
     position: player.position,
     age: player.age,
@@ -191,112 +121,218 @@ const ProjectionsTable: React.FC<ProjectionsTableProps> = ({
     salary_cost: player.value.salary_cost,
     annual_surplus: player.value.annual_surplus,
     status: player.status,
-  }));
+  })) as Array<Record<string, any>>;
+
+  const renderValue = (key: string, row: Record<string, any>) => {
+    const val = row[key];
+    if (key === 'name') {
+      return (
+        <Link to={`/players/${row.linkId}`} className="text-accent-blue hover:underline font-semibold">
+          {row.name}
+        </Link>
+      );
+    }
+    if (val === undefined || val === null) return '—';
+
+    switch (key) {
+      case 'age':
+      case 'g_bat':
+      case 'g_pit':
+      case 'gs':
+      case 'hr':
+      case 'sb':
+      case 'wrc_plus':
+        return Math.round(Number(val));
+      case 'war_bat':
+      case 'war_pit':
+        return <span className="font-semibold text-gray-900">{fmtDec(val, 1)}</span>;
+      case 'bat':
+      case 'bsr':
+      case 'def_value':
+      case 'ip':
+        return fmtDec(val, 1);
+      case 'avg':
+      case 'obp':
+      case 'slg':
+      case 'ops':
+      case 'woba':
+        return fmtDec(val, 3, true);
+      case 'era':
+      case 'fip':
+      case 'hr_9':
+        return fmtDec(val, 2);
+      case 'gb_pct':
+      case 'fb_pct':
+      case 'hr_fb':
+      case 'k_pct_pit':
+      case 'bb_pct_pit':
+      case 'bb_pct_bat':
+      case 'k_pct_bat':
+        return fmtPct(val);
+      case 'production_value':
+      case 'salary_cost':
+        return fmtMoney(val);
+      case 'annual_surplus': {
+        const isPos = Number(val) >= 0;
+        return (
+          <span className={`font-semibold ${isPos ? 'text-emerald-700' : 'text-red-700'}`}>
+            {fmtMoney(val, true)}
+          </span>
+        );
+      }
+      default:
+        return String(val);
+    }
+  };
 
   return (
-    <div>
-      {/* Mobile Card View */}
-      <div className="md:hidden space-y-3">
-        {formattedData.map((row, i) => (
-          <div
-            key={i}
-            className="p-4 rounded-lg border border-gray-200 bg-white hover:bg-gray-50 transition-colors"
-          >
-            <div className="flex items-start justify-between mb-2">
-              <div>
-                <h3 className="font-semibold text-gray-900 text-sm">{row.name.name}</h3>
-                <p className="text-xs text-gray-500 mt-0.5">{row.team} • {row.position} • Age {row.age}</p>
+    <div className="bg-white rounded-md border border-gray-200 shadow-card overflow-hidden">
+      {/* Mobile Cards */}
+      <div className="md:hidden divide-y divide-gray-100">
+        {rows.map((row, i) => {
+          const rank = rankOffset + i + 1;
+          const warKey = playerType === 'hitter' ? 'war_bat' : 'war_pit';
+          return (
+            <Link
+              key={row.fg_id || i}
+              to={`/players/${row.linkId}`}
+              className="flex items-center justify-between gap-3 px-4 py-3 hover:bg-gray-50 transition-colors"
+            >
+              <div className="flex items-baseline gap-2.5 min-w-0">
+                <span className="text-xs font-mono text-gray-400 w-6 text-right shrink-0 tabular-nums">
+                  {rank}
+                </span>
+                <div className="min-w-0">
+                  <div className="text-sm font-semibold text-accent-blue truncate">{row.name}</div>
+                  <div className="text-xs text-gray-500 mt-0.5">
+                    {row.team} &middot; {row.position} &middot; Age {Math.round(row.age)}
+                  </div>
+                </div>
               </div>
-              <span className="text-xs font-semibold text-brand-500 bg-brand-500/10 px-2.5 py-1 rounded whitespace-nowrap">
-                ${formatValue(row.production_value)}M
-              </span>
-            </div>
-            <div className="grid grid-cols-2 gap-3 text-xs">
-              <div>
-                <p className="text-gray-500">{playerType === 'hitter' ? 'WAR' : 'WAR'}</p>
-                <p className="font-semibold text-gray-900">{formatCell(playerType === 'hitter' ? 'war_bat' : 'war_pit', row[playerType === 'hitter' ? 'war_bat' : 'war_pit'])}</p>
+              <div className="text-right shrink-0 tabular-nums">
+                <div className="text-sm font-bold text-gray-900">
+                  {fmtDec(row[warKey], 1)} WAR
+                </div>
+                <div className="text-xs text-gray-500 mt-0.5">
+                  {playerType === 'hitter'
+                    ? `${Math.round(row.wrc_plus ?? 0)} wRC+`
+                    : `${fmtDec(row.era, 2)} ERA`}
+                </div>
               </div>
-              <div>
-                <p className="text-gray-500">{playerType === 'hitter' ? 'wRC+' : 'ERA'}</p>
-                <p className="font-semibold text-gray-900">{playerType === 'hitter' ? formatCell('wrc_plus', row.wrc_plus) : formatCell('era', row.era)}</p>
-              </div>
-            </div>
-          </div>
-        ))}
+            </Link>
+          );
+        })}
       </div>
 
-      {/* Desktop Table View */}
+      {/* Desktop Reference Table */}
       <div className="hidden md:block overflow-x-auto">
-        <table className="min-w-full">
-          <thead className="sticky top-0 z-10">
+        <table className="min-w-full border-collapse">
+          <thead>
             <tr className="bg-gray-50 border-b border-gray-200">
-              {headers.map((header) => (
-                <th
-                  key={header.key}
-                  onClick={() => onSort(header.key)}
-                  className="px-2 py-1.5 text-left text-[10px] font-semibold text-gray-500 uppercase tracking-wide cursor-pointer hover:text-gray-900 hover:bg-gray-100 select-none transition-colors"
-                >
-                  <div className="flex items-center gap-1">
-                    <span>{header.label}</span>
-                    {sortBy === header.key && (
-                      <span className="text-brand-500">{sortDirection === 'asc' ? '↑' : '↓'}</span>
-                    )}
-                  </div>
-                </th>
-              ))}
+              <th className="pl-3 pr-1.5 py-2.5 text-right text-[10px] font-semibold text-gray-400 uppercase tracking-wider w-10">
+                #
+              </th>
+              {headers.map((h) => {
+                const active = sortBy === h.key;
+                const isSticky = h.key === 'name';
+                return (
+                  <th
+                    key={h.key}
+                    onClick={() => onSort(h.key)}
+                    className={`px-2 py-2.5 text-[10px] font-semibold uppercase tracking-wider cursor-pointer select-none whitespace-nowrap transition-colors ${
+                      h.align === 'right' ? 'text-right' : 'text-left'
+                    } ${isSticky ? 'sticky left-0 z-10 bg-gray-50' : ''} ${
+                      active ? 'text-gray-900 bg-gray-100/80' : 'text-gray-500 hover:text-gray-900 hover:bg-gray-100/60'
+                    }`}
+                  >
+                    <span className="inline-flex items-center gap-0.5">
+                      {h.align === 'right' && active && (
+                        <span className="text-brand-500">{sortDirection === 'asc' ? '↑' : '↓'}</span>
+                      )}
+                      <span>{h.label}</span>
+                      {h.align === 'left' && active && (
+                        <span className="text-brand-500">{sortDirection === 'asc' ? '↑' : '↓'}</span>
+                      )}
+                    </span>
+                  </th>
+                );
+              })}
             </tr>
           </thead>
-          <tbody>
-            {formattedData.map((row, i) => (
-              <tr key={i} className={`border-b border-gray-100 hover:bg-gray-50 transition-colors ${i % 2 === 0 ? 'bg-transparent' : 'bg-gray-50/50'}`}>
-                {headers.map((header) => (
-                  <td key={header.key} className="px-2 py-1.5 whitespace-nowrap text-xs text-gray-600">
-                    {formatCell(header.key, row[header.key])}
+          <tbody className="divide-y divide-gray-100">
+            {rows.map((row, i) => {
+              const rank = rankOffset + i + 1;
+              const isOdd = i % 2 === 1;
+              return (
+                <tr
+                  key={row.fg_id || i}
+                  className={`group hover:bg-amber-50/40 transition-colors text-xs ${
+                    isOdd ? 'bg-[#FAF9F6]' : 'bg-white'
+                  }`}
+                >
+                  <td className="pl-3 pr-1.5 py-1.5 text-right font-mono text-[11px] text-gray-400 tabular-nums">
+                    {rank}
                   </td>
-                ))}
-              </tr>
-            ))}
+                  {headers.map((h) => {
+                    const isSticky = h.key === 'name';
+                    return (
+                      <td
+                        key={h.key}
+                        className={`px-2 py-1.5 whitespace-nowrap ${
+                          h.align === 'right' ? 'text-right tabular-nums' : 'text-left'
+                        } ${
+                          isSticky
+                            ? `sticky left-0 z-10 border-r border-gray-100 group-hover:bg-amber-50/40 ${
+                                isOdd ? 'bg-[#FAF9F6]' : 'bg-white'
+                              }`
+                            : ''
+                        } ${h.key === 'status' ? 'text-[11px] text-gray-500 pr-3' : 'text-gray-700'}`}
+                      >
+                        {renderValue(h.key, row)}
+                      </td>
+                    );
+                  })}
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </div>
 
-      {/* Pagination Controls */}
-      <div className="flex flex-col sm:flex-row items-center justify-between gap-3 px-4 py-4 border-t border-gray-200">
-        <p className="text-xs sm:text-sm text-gray-500 order-2 sm:order-1">
-          <span className="font-medium text-gray-600">{(currentPage - 1) * 50 + 1}</span>
-          <span>–</span>
-          <span className="font-medium text-gray-600">{Math.min(currentPage * 50, data.total_count)}</span>
-          <span> of </span>
-          <span className="font-medium text-gray-600">{data.total_count}</span>
-        </p>
-        
-        <div className="flex items-center gap-2 order-1 sm:order-2">
-          <button
-            onClick={() => onPageChange(currentPage - 1)}
-            disabled={currentPage === 1}
-            className="min-h-10 min-w-10 px-3 py-2 rounded text-xs sm:text-sm font-medium text-gray-600 
-                    bg-gray-50 hover:bg-gray-100 border border-gray-200
-                    disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
-          >
-            ← Prev
-          </button>
-          
-          <span className="text-xs sm:text-sm text-gray-400 tabular-nums mx-1">
-            {currentPage} / {totalPages}
+      {/* Pagination Footer */}
+      {totalPages > 1 && (
+        <div className="flex items-center justify-between gap-3 px-4 py-3 bg-gray-50/70 border-t border-gray-200 text-xs">
+          <span className="text-gray-500 tabular-nums">
+            Showing <strong className="font-semibold text-gray-800">{rankOffset + 1}</strong>&ndash;
+            <strong className="font-semibold text-gray-800">
+              {Math.min(rankOffset + pageSize, data.total_count)}
+            </strong>{' '}
+            of <strong className="font-semibold text-gray-800">{data.total_count.toLocaleString()}</strong>
           </span>
-          
-          <button
-            onClick={() => onPageChange(currentPage + 1)}
-            disabled={currentPage === totalPages}
-            className="min-h-10 min-w-10 px-3 py-2 rounded text-xs sm:text-sm font-medium text-gray-600 
-                    bg-gray-50 hover:bg-gray-100 border border-gray-200
-                    disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
-          >
-            Next →
-          </button>
+
+          <div className="flex items-center gap-1.5">
+            <button
+              onClick={() => onPageChange(currentPage - 1)}
+              disabled={currentPage <= 1}
+              className="px-2.5 py-1 rounded border border-gray-200 bg-white text-gray-700 hover:bg-gray-50 disabled:opacity-35 disabled:cursor-not-allowed font-medium transition-colors"
+            >
+              &larr; Prev
+            </button>
+            <span className="px-2 text-gray-500 tabular-nums">
+              Page {currentPage} of {totalPages}
+            </span>
+            <button
+              onClick={() => onPageChange(currentPage + 1)}
+              disabled={currentPage >= totalPages}
+              className="px-2.5 py-1 rounded border border-gray-200 bg-white text-gray-700 hover:bg-gray-50 disabled:opacity-35 disabled:cursor-not-allowed font-medium transition-colors"
+            >
+              Next &rarr;
+            </button>
+          </div>
         </div>
-      </div>
+      )}
     </div>
   );
-}
+};
+
 export default ProjectionsTable;

@@ -1,26 +1,47 @@
-import { BrowserRouter as Router, Routes, Route } from 'react-router-dom'
-import { QueryClientProvider } from '@tanstack/react-query'
-import { queryClient } from './lib/queryClient'
-import Navbar from './components/Navbar'
-import Home from './pages/Home/Home'
-import TradeSimulator from './pages/TradeSimulator/TradeSimulator'
-import PlayerDetails from './pages/PlayerDetails/PlayerDetails'
-import Projections from './pages/Projections/Projections'
-import Prospects from './pages/Prospects/Prospects'
-import ProspectDetail from './pages/Prospects/ProspectDetail'
-import About from './pages/About/About'
-import TradeValues from './pages/TradeValues/TradeValues'
-import PastTrades from './pages/PastTrades/PastTrades'
-import TradeDetail from './pages/TradeDetail/TradeDetail'
-import NotFound from './pages/NotFound/NotFound'
+import { useEffect } from 'react';
+import { BrowserRouter as Router, Routes, Route, useLocation, useNavigationType } from 'react-router-dom';
+import { QueryClientProvider } from '@tanstack/react-query';
+import { queryClient } from './lib/queryClient';
+import Navbar from './components/Navbar';
+import Footer from './components/Footer';
+import Home from './pages/Home/Home';
+import TradeSimulator from './pages/TradeSimulator/TradeSimulator';
+import PlayerDetails from './pages/PlayerDetails/PlayerDetails';
+import Projections from './pages/Projections/Projections';
+import Prospects from './pages/Prospects/Prospects';
+import ProspectDetail from './pages/Prospects/ProspectDetail';
+import About from './pages/About/About';
+import TradeValues from './pages/TradeValues/TradeValues';
+import PastTrades from './pages/PastTrades/PastTrades';
+import TradeDetail from './pages/TradeDetail/TradeDetail';
+import NotFound from './pages/NotFound/NotFound';
+
+/**
+ * Scroll to top on forward navigation (PUSH), while letting the browser
+ * naturally restore scroll position when pressing Back/Forward (POP) or
+ * updating URL query filters in-place (REPLACE).
+ */
+function RouteScrollManager() {
+  const { pathname } = useLocation();
+  const navType = useNavigationType();
+
+  useEffect(() => {
+    if (navType === 'PUSH') {
+      window.scrollTo(0, 0);
+    }
+  }, [pathname, navType]);
+
+  return null;
+}
 
 function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <Router>
-          <div className="min-h-screen w-full bg-\[#F5F3EE\]">
+        <RouteScrollManager />
+        <div className="min-h-screen w-full bg-[#F5F3EE] text-gray-900 flex flex-col">
           <Navbar />
-          <div className="px-4 pt-20">
+          <main className="flex-1 pt-[52px]">
             <Routes>
               <Route path="/" element={<Home />} />
               <Route path="/tradesimulator" element={<TradeSimulator />} />
@@ -34,11 +55,12 @@ function App() {
               <Route path="/trades/:tradeId" element={<TradeDetail />} />
               <Route path="*" element={<NotFound />} />
             </Routes>
-          </div>
+          </main>
+          <Footer />
         </div>
       </Router>
     </QueryClientProvider>
-  )
+  );
 }
 
-export default App
+export default App;

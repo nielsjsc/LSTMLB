@@ -11,39 +11,39 @@ const LEVEL_ORDER: Record<string, number> = {
 const levelOrder = (lvl: string) => LEVEL_ORDER[lvl] ?? 20;
 
 const LEVEL_COLORS: Record<string, string> = {
-  MLB: 'bg-emerald-500/15 text-emerald-400 border-emerald-500/25',
-  AAA: 'bg-blue-500/15 text-blue-400 border-blue-500/25',
-  AA: 'bg-sky-500/15 text-sky-400 border-sky-500/25',
-  'A+': 'bg-violet-500/15 text-violet-400 border-violet-500/25',
-  A: 'bg-amber-500/15 text-amber-400 border-amber-500/25',
-  'A-': 'bg-orange-500/15 text-orange-400 border-orange-500/25',
+  MLB: 'bg-emerald-50 text-emerald-800 border-emerald-200',
+  AAA: 'bg-blue-50 text-blue-800 border-blue-200',
+  AA: 'bg-sky-50 text-sky-800 border-sky-200',
+  'A+': 'bg-indigo-50 text-indigo-800 border-indigo-200',
+  A: 'bg-amber-50 text-amber-800 border-amber-200',
+  'A-': 'bg-orange-50 text-orange-800 border-orange-200',
 };
 
-const levelBadge = (lvl: string) => LEVEL_COLORS[lvl] ?? 'bg-gray-100/60 text-gray-500 border-gray-200';
+const levelBadge = (lvl: string) => LEVEL_COLORS[lvl] ?? 'bg-gray-100 text-gray-600 border-gray-200';
 
 // ── Stat formatters ─────────────────────────────────────────────────────────
 
-const pct = (v: number | null) => (v == null ? '-' : `${v.toFixed(1)}%`);
-const dec3 = (v: number | null) => (v == null ? '-' : v.toFixed(3).replace(/^0/, ''));
-const dec2 = (v: number | null) => (v == null ? '-' : v.toFixed(2));
-const intStat = (v: number | null) => (v == null ? '-' : Math.round(v).toString());
+const pct = (v: number | null) => (v == null ? '—' : `${v.toFixed(1)}%`);
+const dec3 = (v: number | null) => (v == null ? '—' : v.toFixed(3).replace(/^0/, ''));
+const dec2 = (v: number | null) => (v == null ? '—' : v.toFixed(2));
+const intStat = (v: number | null) => (v == null ? '—' : Math.round(v).toString());
 
 const wrcColor = (v: number | null) => {
   if (v == null) return 'text-gray-500';
-  if (v >= 140) return 'text-emerald-400';
-  if (v >= 115) return 'text-green-400';
+  if (v >= 135) return 'text-emerald-700';
+  if (v >= 110) return 'text-emerald-600';
   if (v >= 85) return 'text-gray-800';
-  if (v >= 70) return 'text-amber-400';
-  return 'text-red-400';
+  if (v >= 70) return 'text-amber-700';
+  return 'text-red-700';
 };
 
 const eraColor = (v: number | null) => {
   if (v == null) return 'text-gray-500';
-  if (v <= 2.5) return 'text-emerald-400';
-  if (v <= 3.5) return 'text-green-400';
+  if (v <= 2.75) return 'text-emerald-700';
+  if (v <= 3.6) return 'text-emerald-600';
   if (v <= 4.5) return 'text-gray-800';
-  if (v <= 5.5) return 'text-amber-400';
-  return 'text-red-400';
+  if (v <= 5.5) return 'text-amber-700';
+  return 'text-red-700';
 };
 
 // ── Year-group types ────────────────────────────────────────────────────────
@@ -96,7 +96,7 @@ const HittingYearGroup: React.FC<{ group: YearGroup<MiLBHittingSeason>; defaultO
     <>
       {/* Year header row */}
       <tr
-        className="cursor-pointer hover:bg-white/[0.03] transition-colors select-none"
+        className="cursor-pointer hover:bg-gray-50 border-b border-gray-100 transition-colors select-none"
         onClick={() => setOpen(!open)}
       >
         <td className="px-2 py-2 text-gray-900 font-semibold text-[12px]">
@@ -143,7 +143,7 @@ const HittingYearGroup: React.FC<{ group: YearGroup<MiLBHittingSeason>; defaultO
       {open && multiLevel && group.rows.map((h, j) => (
         <tr
           key={`${h.season}-${h.team}-${h.level}`}
-          className={`text-[11px] border-b border-white/[0.02] ${j % 2 === 0 ? 'bg-gray-50/50' : 'bg-white/[0.03]'}`}
+          className={`text-[11px] border-b border-gray-100 ${j % 2 === 0 ? 'bg-gray-50/70' : 'bg-white'}`}
         >
           <td className="px-2 py-1.5 pl-8 text-gray-400 font-mono text-[10px]" />
           <td className="px-2 py-1.5 text-gray-500 whitespace-nowrap">{h.team}</td>
@@ -186,7 +186,7 @@ const PitchingYearGroup: React.FC<{ group: YearGroup<MiLBPitchingSeason>; defaul
     <>
       {/* Year header row */}
       <tr
-        className="cursor-pointer hover:bg-white/[0.03] transition-colors select-none"
+        className="cursor-pointer hover:bg-gray-50 border-b border-gray-100 transition-colors select-none"
         onClick={() => setOpen(!open)}
       >
         <td className="px-2 py-2 text-gray-900 font-semibold text-[12px]">
@@ -232,7 +232,7 @@ const PitchingYearGroup: React.FC<{ group: YearGroup<MiLBPitchingSeason>; defaul
       {open && multiLevel && group.rows.map((p, j) => (
         <tr
           key={`${p.season}-${p.team}-${p.level}`}
-          className={`text-[11px] border-b border-white/[0.02] ${j % 2 === 0 ? 'bg-gray-50/50' : 'bg-white/[0.03]'}`}
+          className={`text-[11px] border-b border-gray-100 ${j % 2 === 0 ? 'bg-gray-50/70' : 'bg-white'}`}
         >
           <td className="px-2 py-1.5 pl-8" />
           <td className="px-2 py-1.5 text-gray-500 whitespace-nowrap">{p.team}</td>
