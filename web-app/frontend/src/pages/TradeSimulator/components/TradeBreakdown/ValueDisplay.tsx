@@ -100,10 +100,7 @@ const ValueDisplay: React.FC<ValueDisplayProps> = ({ analysis, team1Name, team2N
 
     return (
       <div className="rounded-md border border-gray-200 bg-white shadow-card overflow-hidden">
-        <div
-          className="flex items-center justify-between px-3.5 py-2.5 border-b border-gray-200 bg-gray-50"
-          style={{ borderLeft: `3px solid ${colors.primary}` }}
-        >
+        <div className="flex items-center justify-between px-3.5 py-2.5 border-b border-gray-200 bg-gray-50">
           <h3 className="text-xs font-bold uppercase tracking-wide text-gray-900 font-display">
             {teamName} Return Breakdown
           </h3>

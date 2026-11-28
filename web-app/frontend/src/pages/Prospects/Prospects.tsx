@@ -119,19 +119,13 @@ const ProspectsPage = () => {
 
   return (
     <div className="max-w-7xl mx-auto py-7 px-4 sm:px-6">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 mb-5">
-        <div>
-          <h1 className="text-2xl font-bold text-gray-900 tracking-tight font-display">
-            Prospect Rankings &amp; Valuations
-          </h1>
-          <p className="text-xs text-gray-500 mt-0.5">
-            Scouting FV grades, MiLB production lines, and risk-adjusted surplus values ({PROSPECT_YEARS[PROSPECT_YEARS.length - 1]}&ndash;{PROSPECT_YEARS[0]})
-          </p>
-        </div>
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 mb-4">
+        <h1 className="text-2xl font-bold text-gray-900 tracking-tight font-display">
+          Prospects
+        </h1>
         {data && (
           <div className="text-xs text-gray-500 tabular-nums shrink-0">
-            {loading ? 'Updating…' : `${data.count.toLocaleString()} ${playerType} prospects`}
+            {loading ? 'Updating…' : `${data.count.toLocaleString()} prospects`}
           </div>
         )}
       </div>

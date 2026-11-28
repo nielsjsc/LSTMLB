@@ -3,7 +3,6 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { PastTradeSummary } from '../../services/api';
 import { usePastTrades } from '../../hooks/useApi';
 import { CURRENT_YEAR } from '../../config';
-import { getTeamColors } from '../../utils/teamColors';
 
 const fmtDate = (d: string) => {
   const dt = new Date(d + 'T12:00:00');
@@ -67,10 +66,6 @@ function SideSummary({ side }: { side: PastTradeSummary['sides'][0] | undefined 
   const suffix = side.players_received.length > 3 ? ` +${side.players_received.length - 3}` : '';
   return (
     <span className="inline-flex items-center gap-1.5 min-w-0">
-      <span
-        className="w-1.5 h-1.5 rounded-full shrink-0"
-        style={{ backgroundColor: getTeamColors(side.team).primary }}
-      />
       <span className="text-gray-900 font-semibold shrink-0">{side.team}</span>
       <span className="text-gray-300 shrink-0">&larr;</span>
       <span className="text-gray-600 truncate">
@@ -164,16 +159,10 @@ export default function PastTrades() {
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 py-7">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 mb-5">
-        <div>
-          <h1 className="text-2xl font-bold text-gray-900 tracking-tight font-display">
-            Historical MLB Trades
-          </h1>
-          <p className="text-xs text-gray-500 mt-0.5">
-            Retrospective &amp; projected WAR outcomes for MLB trades from 2014 to present
-          </p>
-        </div>
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 mb-4">
+        <h1 className="text-2xl font-bold text-gray-900 tracking-tight font-display">
+          Past Trades
+        </h1>
         <div className="text-xs text-gray-500 tabular-nums shrink-0">
           {loading ? 'Updating…' : `${total.toLocaleString()} trades`}
         </div>

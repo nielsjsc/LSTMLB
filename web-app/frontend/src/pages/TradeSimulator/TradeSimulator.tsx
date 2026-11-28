@@ -292,15 +292,9 @@ const TradeAnalyzer = () => {
 
     if (team) {
       return (
-        <div
-          className="flex items-center justify-between rounded-md border border-gray-200 bg-white px-3.5 py-2.5 shadow-card"
-          style={{ borderLeft: `4px solid ${colors?.primary}` }}
-        >
+        <div className="flex items-center justify-between rounded-md border border-gray-200 bg-white px-3.5 py-2.5 shadow-card">
           <div className="flex items-center gap-3 min-w-0">
-            <span
-              className="px-2 py-1 rounded text-xs font-mono font-bold text-white shrink-0"
-              style={{ backgroundColor: colors?.primary }}
-            >
+            <span className="px-2 py-1 rounded text-xs font-mono font-bold bg-navy-700 text-white shrink-0">
               {team.toUpperCase()}
             </span>
             <div className="min-w-0">
@@ -355,16 +349,10 @@ const TradeAnalyzer = () => {
 
   return (
     <div className="max-w-7xl mx-auto py-7 px-4 sm:px-6">
-      {/* Header + Share / Reset Toolbar */}
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 mb-5">
-        <div>
-          <h1 className="text-2xl font-bold text-gray-900 tracking-tight font-display">
-            MLB Trade Simulator
-          </h1>
-          <p className="text-xs text-gray-500 mt-0.5">
-            Evaluate multi-player MLB &amp; prospect packages using contract surplus and roster consolidation adjustments
-          </p>
-        </div>
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 mb-4">
+        <h1 className="text-2xl font-bold text-gray-900 tracking-tight font-display">
+          Trade Simulator
+        </h1>
 
         {hasAnySelection && (
           <div className="flex items-center gap-2 shrink-0">

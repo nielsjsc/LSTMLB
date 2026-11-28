@@ -88,19 +88,13 @@ const TradeValues = () => {
 
   return (
     <div className="max-w-7xl mx-auto py-7 px-4 sm:px-6">
-      {/* Page Header */}
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 mb-5">
-        <div>
-          <h1 className="text-2xl font-bold text-gray-900 tracking-tight font-display">
-            MLB Trade Value Rankings
-          </h1>
-          <p className="text-xs text-gray-500 mt-0.5">
-            Net contract surplus over remaining club control, priced via Causal Kalman projections &amp; Monte Carlo option valuation
-          </p>
-        </div>
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 mb-4">
+        <h1 className="text-2xl font-bold text-gray-900 tracking-tight font-display">
+          Trade Values
+        </h1>
         {data && (
           <div className="text-xs text-gray-500 tabular-nums shrink-0">
-            {loading ? 'Updating…' : `${data.total_count.toLocaleString()} controlled MLB players`}
+            {loading ? 'Updating…' : `${data.total_count.toLocaleString()} players`}
           </div>
         )}
       </div>

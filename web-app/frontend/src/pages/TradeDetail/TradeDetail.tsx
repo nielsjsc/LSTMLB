@@ -175,10 +175,7 @@ function SidePanel({ side, receivedCash }: { side: TradeSideDetail; receivedCash
 
   return (
     <div className="bg-white rounded-md border border-gray-200 shadow-card overflow-hidden flex flex-col">
-      <div
-        className="px-4 py-3 bg-gray-50 border-b border-gray-200 flex items-center justify-between"
-        style={{ borderTop: `3px solid ${colors.primary}` }}
-      >
+      <div className="px-4 py-3 bg-gray-50 border-b border-gray-200 flex items-center justify-between">
         <div>
           <h3 className="text-sm font-bold text-gray-900 font-display uppercase tracking-wide">
             {side.team_name}

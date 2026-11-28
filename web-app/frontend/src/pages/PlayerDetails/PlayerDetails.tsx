@@ -57,10 +57,7 @@ const PlayerHeadshot: React.FC<{ mlbId: number | null; name: string; teamColor: 
   const [imgError, setImgError] = useState(false);
 
   return (
-    <div
-      className="relative w-24 sm:w-28 aspect-[79/119] rounded-md overflow-hidden shrink-0 border border-gray-200 bg-[#FAF9F6]"
-      style={{ borderTop: `3px solid ${teamColor}` }}
-    >
+    <div className="relative w-24 sm:w-28 aspect-[79/119] rounded-md overflow-hidden shrink-0 border border-gray-200 bg-[#FAF9F6]">
       {mlbId && !imgError ? (
         <img
           src={MLB_HEADSHOT_URL(mlbId)}
@@ -673,10 +670,7 @@ const PlayerDetails: React.FC = () => {
       {/* ════════════════════════════════════════════════════
        *  DOSSIER HEADER CARD
        *  ════════════════════════════════════════════════════ */}
-      <div
-        className="bg-white rounded-md border border-gray-200 shadow-card overflow-hidden"
-        style={{ borderTop: `4px solid ${colors.primary}` }}
-      >
+      <div className="bg-white rounded-md border border-gray-200 shadow-card overflow-hidden">
         <div className="p-5 sm:p-6">
           <div className="flex flex-col md:flex-row items-start gap-5">
             <PlayerHeadshot mlbId={player.mlbam_id} name={player.name} teamColor={colors.primary} />
@@ -684,10 +678,7 @@ const PlayerDetails: React.FC = () => {
             <div className="flex-1 min-w-0 w-full">
               {/* Club & Meta Strip */}
               <div className="flex flex-wrap items-center gap-2 mb-1">
-                <span
-                  className="text-xs font-bold uppercase tracking-wider"
-                  style={{ color: colors.accent }}
-                >
+                <span className="text-xs font-bold uppercase tracking-wider text-gray-700">
                   {isHistorical ? histMeta?.teams?.join(' · ') ?? teamName : teamName}
                 </span>
                 <span className="text-gray-300">&middot;</span>

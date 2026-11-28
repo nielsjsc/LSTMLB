@@ -56,10 +56,7 @@ const TeamPlayerList: React.FC<TeamPlayerListProps> = ({
   return (
     <div className="bg-white rounded-md border border-gray-200 shadow-card flex flex-col overflow-hidden">
       {/* Panel Header */}
-      <div
-        className="px-4 py-3 bg-gray-50 border-b border-gray-200 flex items-center justify-between"
-        style={{ borderTop: `3px solid ${receivingColors.primary}` }}
-      >
+      <div className="px-4 py-3 bg-gray-50 border-b border-gray-200 flex items-center justify-between">
         <div>
           <h3 className="font-display font-bold text-gray-900 text-sm uppercase tracking-wide">
             {team.toUpperCase()} Acquires

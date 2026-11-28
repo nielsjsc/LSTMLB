@@ -4,7 +4,8 @@ import { useProjections } from '../../hooks/useApi';
 import ProjectionsTable from '../../components/Tables/Projections/ProjectionsTable';
 import { CURRENT_YEAR } from '../../config';
 
-const YEARS = Array.from({ length: 15 }, (_, i) => CURRENT_YEAR + i);
+const FIRST_PROJECTION_YEAR = CURRENT_YEAR + 1; // 2027+
+const YEARS = Array.from({ length: 14 }, (_, i) => FIRST_PROJECTION_YEAR + i);
 const TEAMS = [
   'ARI', 'ATL', 'ATH', 'BAL', 'BOS', 'CHC', 'CHW', 'CIN', 'CLE', 'COL',
   'DET', 'HOU', 'KC', 'LAA', 'LAD', 'MIA', 'MIL', 'MIN', 'NYM', 'NYY',
@@ -19,11 +20,9 @@ const ProjectionsPage = () => {
   const [searchParams, setSearchParams] = useSearchParams();
 
   const rawYear = Number(searchParams.get('year'));
-  const year = YEARS.includes(rawYear) ? rawYear : CURRENT_YEAR;
+  const year = YEARS.includes(rawYear) ? rawYear : FIRST_PROJECTION_YEAR;
   const playerType: 'hitter' | 'pitcher' =
     searchParams.get('type') === 'pitcher' ? 'pitcher' : 'hitter';
-  const projectionType: 'ros' | 'preseason' =
-    year === CURRENT_YEAR && searchParams.get('mode') === 'preseason' ? 'preseason' : 'ros';
   const team = searchParams.get('team') || undefined;
   const position = searchParams.get('pos') || undefined;
   const q = searchParams.get('q') || '';
@@ -36,8 +35,8 @@ const ProjectionsPage = () => {
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
-    document.title = `${year} MLB ${playerType === 'hitter' ? 'Hitter' : 'Pitcher'} Projections | BaseballValues`;
-  }, [year, playerType]);
+    document.title = `${year} Projections | BaseballValues`;
+  }, [year]);
 
   useEffect(() => {
     setSearchInput(q);
@@ -84,8 +83,7 @@ const ProjectionsPage = () => {
   };
 
   const hasFilters = Boolean(
-    year !== CURRENT_YEAR ||
-      projectionType !== 'ros' ||
+    year !== FIRST_PROJECTION_YEAR ||
       team ||
       position ||
       q ||
@@ -106,7 +104,7 @@ const ProjectionsPage = () => {
     team,
     position,
     search: q || undefined,
-    projectionType,
+    projectionType: 'ros',
     page,
     pageSize: PAGE_SIZE,
     sortBy,
@@ -115,19 +113,13 @@ const ProjectionsPage = () => {
 
   return (
     <div className="max-w-7xl mx-auto py-7 px-4 sm:px-6">
-      {/* Page Header */}
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 mb-5">
-        <div>
-          <h1 className="text-2xl font-bold text-gray-900 tracking-tight font-display">
-            MLB Player Projections
-          </h1>
-          <p className="text-xs text-gray-500 mt-0.5">
-            Multi-year Causal Kalman rate forecasts, aging curves, and annual surplus estimates ({CURRENT_YEAR}&ndash;{CURRENT_YEAR + 14})
-          </p>
-        </div>
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 mb-4">
+        <h1 className="text-2xl font-bold text-gray-900 tracking-tight font-display">
+          Projections
+        </h1>
         {data && (
           <div className="text-xs text-gray-500 tabular-nums shrink-0">
-            {loading ? 'Updating…' : `${data.total_count.toLocaleString()} ${playerType}s`}
+            {loading ? 'Updating…' : `${data.total_count.toLocaleString()} players`}
           </div>
         )}
       </div>
@@ -135,7 +127,6 @@ const ProjectionsPage = () => {
       {/* Filter Toolbar */}
       <div className="bg-white border border-gray-200 rounded-md px-3.5 py-2.5 mb-4 shadow-card">
         <div className="flex flex-wrap items-center gap-2.5">
-          {/* Hitter / Pitcher segmented toggle */}
           <div className="inline-flex rounded border border-gray-200 bg-gray-50 p-0.5">
             <button
               onClick={() => handleTypeSwitch('hitter')}
@@ -159,14 +150,12 @@ const ProjectionsPage = () => {
             </button>
           </div>
 
-          {/* Year selector */}
           <select
             value={year}
             onChange={(e) => {
               const nextYr = Number(e.target.value);
               updateParams({
-                year: nextYr === CURRENT_YEAR ? undefined : String(nextYr),
-                mode: nextYr !== CURRENT_YEAR ? undefined : projectionType === 'preseason' ? 'preseason' : undefined,
+                year: nextYr === FIRST_PROJECTION_YEAR ? undefined : String(nextYr),
                 page: undefined,
               });
             }}
@@ -174,38 +163,11 @@ const ProjectionsPage = () => {
           >
             {YEARS.map((yr) => (
               <option key={yr} value={yr}>
-                {yr} Season
+                {yr}
               </option>
             ))}
           </select>
 
-          {/* Current-year ROS vs Preseason toggle */}
-          {year === CURRENT_YEAR && (
-            <div className="inline-flex rounded border border-gray-200 bg-gray-50 p-0.5">
-              <button
-                onClick={() => updateParams({ mode: undefined, page: undefined })}
-                className={`px-2.5 py-1 rounded-sm text-xs font-medium transition-colors ${
-                  projectionType === 'ros'
-                    ? 'bg-white text-gray-900 shadow-sm'
-                    : 'text-gray-500 hover:text-gray-800'
-                }`}
-              >
-                Current / ROS
-              </button>
-              <button
-                onClick={() => updateParams({ mode: 'preseason', page: undefined })}
-                className={`px-2.5 py-1 rounded-sm text-xs font-medium transition-colors ${
-                  projectionType === 'preseason'
-                    ? 'bg-white text-gray-900 shadow-sm'
-                    : 'text-gray-500 hover:text-gray-800'
-                }`}
-              >
-                Preseason
-              </button>
-            </div>
-          )}
-
-          {/* Search */}
           <div className="relative w-full sm:w-48">
             <svg
               className="w-3.5 h-3.5 text-gray-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"

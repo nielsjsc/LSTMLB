@@ -1,7 +1,6 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
 import { TradeValueRankingsResponse } from '../../../services/api';
-import { getTeamColors } from '../../../utils/teamColors';
 
 interface TradeValuesTableProps {
   data: TradeValueRankingsResponse;
@@ -138,12 +137,11 @@ const TradeValuesTable: React.FC<TradeValuesTableProps> = ({
           <tbody className="divide-y divide-gray-100">
             {data.players.map((p, i) => {
               const rank = rankOffset + i + 1;
-              const isPos = p.trade_value >= 0;
-              const teamColor = getTeamColors(p.team).primary;
+              const isNeg = p.trade_value < 0;
               return (
                 <tr
                   key={p.fg_id || i}
-                  className="hover:bg-amber-50/40 even:bg-[#FAF9F6] transition-colors text-[13px]"
+                  className="hover:bg-gray-50 even:bg-[#FAF9F6] transition-colors text-[13px]"
                 >
                   <td className="pl-4 pr-2 py-2 text-right font-mono text-xs text-gray-400 tabular-nums">
                     {rank}
@@ -156,14 +154,8 @@ const TradeValuesTable: React.FC<TradeValuesTableProps> = ({
                       {p.name}
                     </Link>
                   </td>
-                  <td className="px-3 py-2 whitespace-nowrap">
-                    <span className="inline-flex items-center gap-1.5 text-xs font-medium text-gray-700">
-                      <span
-                        className="w-1.5 h-1.5 rounded-full shrink-0"
-                        style={{ backgroundColor: teamColor }}
-                      />
-                      {p.team}
-                    </span>
+                  <td className="px-3 py-2 whitespace-nowrap text-xs font-medium text-gray-600">
+                    {p.team}
                   </td>
                   <td className="px-3 py-2 whitespace-nowrap text-xs text-gray-600">{p.position}</td>
                   <td className="px-3 py-2 whitespace-nowrap text-right tabular-nums text-gray-600">
@@ -185,8 +177,8 @@ const TradeValuesTable: React.FC<TradeValuesTableProps> = ({
                     {fmtMillions(p.control_salary_cost)}
                   </td>
                   <td
-                    className={`px-3 py-2 whitespace-nowrap text-right tabular-nums font-bold ${
-                      isPos ? 'text-emerald-700' : 'text-red-700'
+                    className={`px-3 py-2 whitespace-nowrap text-right tabular-nums font-semibold ${
+                      isNeg ? 'text-red-700' : 'text-gray-900'
                     }`}
                   >
                     {fmtMillions(p.trade_value, true)}

@@ -1,7 +1,6 @@
 import React from 'react';
 import { ProspectResponse } from '../../../services/api';
 import { Link } from 'react-router-dom';
-import { getTeamColors } from '../../../utils/teamColors';
 
 type ViewMode = 'grades' | 'stats' | 'all_stats';
 
@@ -144,15 +143,7 @@ const ProspectsTable: React.FC<ProspectsTableProps> = ({
         );
       }
       case 'org':
-        return (
-          <span className="inline-flex items-center gap-1.5 text-xs font-medium text-gray-700">
-            <span
-              className="w-1.5 h-1.5 rounded-full shrink-0"
-              style={{ backgroundColor: getTeamColors(p.org).primary }}
-            />
-            {p.org}
-          </span>
-        );
+        return <span className="text-xs font-medium text-gray-600">{p.org}</span>;
       case 'position':
         return <span className="text-gray-600">{p.position}</span>;
       case 'level':
@@ -167,7 +158,7 @@ const ProspectsTable: React.FC<ProspectsTableProps> = ({
         return p.org_rank ? `#${p.org_rank}` : '—';
       case 'trade_value':
         return (
-          <span className="font-bold text-emerald-700">
+          <span className="font-semibold text-gray-900">
             {fmtMoney(p.trade_value)}
           </span>
         );
