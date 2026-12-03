@@ -272,6 +272,20 @@ def run_valuation_pipeline(
     sp_data = sp_data.merge(org_data[["IDfg", "Team"]], on="IDfg", how="left")
     rp_data = rp_data.merge(org_data[["IDfg", "Team"]], on="IDfg", how="left")
 
+    hist_fielding = load_fielding_history()
+    if is_ros and not actual_fielding.empty:
+        hist_fielding = pd.concat([hist_fielding, actual_fielding], ignore_index=True)
+
+    hist_batting = load_batting_for_games()
+    if is_ros and not actual_batting.empty:
+        hist_batting = pd.concat([hist_batting, actual_batting], ignore_index=True)
+
+    # Once CURRENT_YEAR actuals exist (either mid-season ROS or completed postseason
+    # offseason evaluation of CURRENT_YEAR+1+), include CURRENT_YEAR stats when
+    # estimating future-year playing time while keeping preseason historical snapshots strict.
+    has_current_bat = not hist_batting.empty and (pd.to_numeric(hist_batting["Season"], errors="coerce") == CURRENT_YEAR).any()
+    include_anchor_for_pt = is_ros or has_current_bat
+
     combined_pitcher = pd.concat([sp_data, rp_data], ignore_index=True)
     combined_pitcher = _apply_park_factors_to_pitcher_predictions(combined_pitcher)
 
@@ -279,7 +293,7 @@ def run_valuation_pipeline(
     for proj_year in sorted(combined_pitcher["Year"].unique()):
         chunk = combined_pitcher[combined_pitcher["Year"] == proj_year].copy()
         chunk = estimate_playing_time(
-            chunk, int(proj_year), anchor_year=CURRENT_YEAR, include_anchor_season=is_ros
+            chunk, int(proj_year), anchor_year=CURRENT_YEAR, include_anchor_season=include_anchor_for_pt
         )
         year_chunks.append(chunk)
     combined_pitcher = pd.concat(year_chunks, ignore_index=True)
@@ -346,14 +360,6 @@ def run_valuation_pipeline(
     batter_data = batter_data.merge(org_data, on="IDfg", how="left", suffixes=("", "_org"))
     batter_data = _apply_park_factors_to_batter_predictions(batter_data)
 
-    hist_fielding = load_fielding_history()
-    if is_ros and not actual_fielding.empty:
-        hist_fielding = pd.concat([hist_fielding, actual_fielding], ignore_index=True)
-
-    hist_batting = load_batting_for_games()
-    if is_ros and not actual_batting.empty:
-        hist_batting = pd.concat([hist_batting, actual_batting], ignore_index=True)
-
     batter_ids = batter_data["IDfg"].unique().tolist()
     position_profiles = build_position_profiles(
         hist_fielding, hist_batting, batter_ids, cutoff_year=CURRENT_YEAR
@@ -366,7 +372,7 @@ def run_valuation_pipeline(
         batter_data,
         anchor_year=CURRENT_YEAR,
         position_profiles=position_profiles,
-        include_anchor_season=is_ros,
+        include_anchor_season=include_anchor_for_pt,
     )
 
     if is_ros:

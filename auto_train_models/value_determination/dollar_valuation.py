@@ -27,15 +27,23 @@ def calculate_production_value(
     player_role: str = "Batter",
     pt_share: float = 1.0,
     season_fraction: float = 1.0,
+    fld: float | None = None,
+    pos: float | None = None,
+    def_val: float | None = None,
+    fip: float | None = None,
     **kwargs,
 ) -> float:
-    """Convert single-season WAR into nominal year-specific production dollars."""
+    """Convert single-season WAR (+ optional role components) into nominal production dollars."""
     return Config.Market.calculate_production_value(
         war=war,
         year=year,
         player_role=player_role,
         pt_share=pt_share,
         season_fraction=season_fraction,
+        fld=fld,
+        pos=pos,
+        def_val=def_val,
+        fip=fip,
     )
 
 
@@ -43,13 +51,16 @@ def calculate_production_value(
 calculate_war_value = calculate_production_value
 
 
-def get_min_salary_for_year(year: int, status: str = "Pre-Arb") -> float:
+def get_min_salary_for_year(
+    year: int,
+    status: str = "Pre-Arb",
+    player_role: str = "Batter",
+) -> float:
     """
     Return the inflation-adjusted CBA minimum/floor salary for *status* in *year*.
 
     Uses exact historical MLB minimums for 2014–2026 and scales arbitration
-    tier floors proportionally so historical snapshots (2014–2025) never apply
-    2026 dollar floors to earlier eras.
+    tier floors proportionally (with RP-specific Spotrac floors for relievers).
     """
     yr = int(year)
     base_year = Config.Contracts.BASE_YEAR  # 2026
@@ -63,7 +74,9 @@ def get_min_salary_for_year(year: int, status: str = "Pre-Arb") -> float:
     if status == "Pre-Arb":
         return yr_prearb
 
-    base_tier = float(Config.Contracts.MIN_SALARY.get(status, Config.Contracts.MIN_SALARY["Arb-1"]))
+    role_u = str(player_role or "Batter").strip().upper()
+    tier_map = Config.Contracts.MIN_SALARY_RP if role_u == "RP" else Config.Contracts.MIN_SALARY
+    base_tier = float(tier_map.get(status, tier_map["Arb-1"]))
     era_scale = (
         (1.0 + Config.Contracts.INFLATION_RATE) ** (yr - base_year)
         if yr >= base_year
@@ -87,7 +100,9 @@ def join_predictions_with_timeline(
     # Collapse two-way players to one combined WAR row per (IDfg, prediction_year):
     # sum positive contributions; if one side is sub-replacement (e.g. pitcher batting),
     # keep the primary positive side.
-    component_cols = [c for c in ("Bat", "BsR", "Def", "PA", "IP") if c in preds.columns]
+    sum_component_cols = [c for c in ("Bat", "BsR", "Fld", "Pos", "Def", "PA", "IP") if c in preds.columns]
+    rate_component_cols = [c for c in ("FIP", "gmLI") if c in preds.columns]
+    component_cols = sum_component_cols + rate_component_cols
 
     if preds.duplicated(subset=["IDfg", "prediction_year"]).any():
         dup_mask = preds.duplicated(subset=["IDfg", "prediction_year"], keep=False)
@@ -97,8 +112,11 @@ def join_predictions_with_timeline(
             pos_wars = grp.loc[grp["WAR"] > 0, "WAR"]
             combined_war = float(pos_wars.sum()) if len(pos_wars) >= 2 else float(grp["WAR"].max())
             rec = {"IDfg": pid, "prediction_year": pyr, "WAR": combined_war}
-            for c in component_cols:
+            for c in sum_component_cols:
                 rec[c] = float(grp[c].fillna(0.0).sum())
+            for c in rate_component_cols:
+                valid_v = grp[c].dropna()
+                rec[c] = float(valid_v.iloc[0]) if not valid_v.empty else np.nan
             dup_rows.append(rec)
         war_agg = pd.concat([non_dup, pd.DataFrame(dup_rows)], ignore_index=True)
     else:
@@ -139,9 +157,13 @@ def join_predictions_with_timeline(
     ip_col = "IP" if "IP" in timeline_with_war.columns else ("IP_pred" if "IP_pred" in timeline_with_war.columns else None)
     pas = pd.to_numeric(timeline_with_war[pa_col], errors="coerce") if pa_col else pd.Series(np.nan, index=timeline_with_war.index)
     ips = pd.to_numeric(timeline_with_war[ip_col], errors="coerce") if ip_col else pd.Series(np.nan, index=timeline_with_war.index)
+    flds = pd.to_numeric(timeline_with_war["Fld"], errors="coerce") if "Fld" in timeline_with_war.columns else pd.Series(np.nan, index=timeline_with_war.index)
+    poss = pd.to_numeric(timeline_with_war["Pos"], errors="coerce") if "Pos" in timeline_with_war.columns else pd.Series(np.nan, index=timeline_with_war.index)
+    defs = pd.to_numeric(timeline_with_war["Def"], errors="coerce") if "Def" in timeline_with_war.columns else pd.Series(np.nan, index=timeline_with_war.index)
+    fips = pd.to_numeric(timeline_with_war["FIP"], errors="coerce") if "FIP" in timeline_with_war.columns else pd.Series(np.nan, index=timeline_with_war.index)
 
     prod_vals = []
-    for w, y, r, pa_v, ip_v in zip(wars, years, roles, pas, ips):
+    for w, y, r, pa_v, ip_v, fl_v, po_v, df_v, fi_v in zip(wars, years, roles, pas, ips, flds, poss, defs, fips):
         r_str = str(r)
         if r_str == "SP":
             pt_sh = float(np.clip((165.0 if pd.isna(ip_v) else float(ip_v)) / 165.0, 0.45, 1.0))
@@ -149,7 +171,15 @@ def join_predictions_with_timeline(
             pt_sh = float(np.clip((62.0 if pd.isna(ip_v) else float(ip_v)) / 62.0, 0.65, 1.0))
         else:
             pt_sh = float(np.clip((600.0 if pd.isna(pa_v) else float(pa_v)) / 600.0, 0.45, 1.0))
-        prod_vals.append(calculate_production_value(w, y, player_role=r_str, pt_share=pt_sh))
+        prod_vals.append(calculate_production_value(
+            w, y,
+            player_role=r_str,
+            pt_share=pt_sh,
+            fld=None if pd.isna(fl_v) else float(fl_v),
+            pos=None if pd.isna(po_v) else float(po_v),
+            def_val=None if pd.isna(df_v) else float(df_v),
+            fip=None if pd.isna(fi_v) else float(fi_v),
+        ))
     timeline_with_war["production_value"] = prod_vals
 
     for extra_col in ("prediction_year", "PA_pred", "IP_pred"):
@@ -180,18 +210,20 @@ def calculate_salary_cost(df: pd.DataFrame) -> pd.DataFrame:
         prev_salary = 0.0
         prev_arb_pct = 1.0
 
+        role_col = "player_role" if "player_role" in player_data.columns else "position_group"
         for idx, row in player_data.iterrows():
             prod_val = float(row.get("production_value", 0.0) or 0.0)
             status = str(row.get("Normalized_Status") or row.get("Status") or "")
+            p_role = str(row.get(role_col, "Batter") or "Batter")
             yr = int(row["Year"])
 
             if pd.notna(row.get("Payroll")):
                 cost = float(row["Payroll"])
             elif status == "Pre-Arb":
-                cost = get_min_salary_for_year(yr, "Pre-Arb")
+                cost = get_min_salary_for_year(yr, "Pre-Arb", player_role=p_role)
                 prev_arb_pct = 1.0
             elif status in arb_pct_map:
-                min_sal = get_min_salary_for_year(yr, status)
+                min_sal = get_min_salary_for_year(yr, status, player_role=p_role)
                 arb_pct = arb_pct_map[status]
                 if prod_val > 0:
                     step_up = prev_salary * (arb_pct / prev_arb_pct) * 1.05 if prev_salary > 0 else 0.0

@@ -393,12 +393,12 @@ def compute_surplus_for_snapshot(
         pitcher_df = calculate_pitcher_war_dataframe(pitcher_df)
 
     # ── Unify projections & reconcile two-way players ────────────────────────
-    bat_cols = [c for c in ("IDfg", "Name", "Year", "Age", "WAR", "PA", "Bat", "BsR", "Def", "Position") if c in batter_df.columns]
+    bat_cols = [c for c in ("IDfg", "Name", "Year", "Age", "WAR", "PA", "Bat", "BsR", "Fld", "Pos", "Def", "Position") if c in batter_df.columns]
     batter_slim = batter_df[bat_cols].copy()
     batter_slim["player_type"] = "batter"
     batter_slim["player_role"] = "Batter"
 
-    pit_cols = [c for c in ("IDfg", "Name", "Year", "Age", "WAR", "IP") if c in pitcher_df.columns]
+    pit_cols = [c for c in ("IDfg", "Name", "Year", "Age", "WAR", "IP", "FIP", "ERA", "gmLI") if c in pitcher_df.columns]
     pitcher_slim = pitcher_df[pit_cols].copy()
     pitcher_slim["player_type"] = "pitcher"
     pitcher_slim["player_role"] = (

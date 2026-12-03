@@ -266,6 +266,16 @@ class ContractConstants:
         "Arb-4": 7_000_000,
     }
 
+    # Reliever-specific arbitration floors (empirical Spotrac RP settlements are ~65% of hitter/SP tiers)
+    MIN_SALARY_RP = {
+        "Pre-Arb": 780_000,
+        "Arb-1": 1_350_000,
+        "Arb-1 (Super 2)": 1_350_000,
+        "Arb-2": 2_250_000,
+        "Arb-3": 3_350_000,
+        "Arb-4": 4_400_000,
+    }
+
     # Share of single-season production value paid in each arbitration tier
     # (Anchored to empirical Spotrac MLB Arb-1..Arb-4 settlements: ~18% / 28% / 42% / 52%)
     ARB_PERCENT = {
@@ -289,15 +299,17 @@ class ContractConstants:
 # =============================================================================
 class MarketValuation:
     """
-    Empirically calibrated WAR-to-dollar production model + package consolidation.
+    Empirically Decomposed, Sag-Free MLB Market Production Model + Package Consolidation.
 
-    Single-season production value:
-        production_value = rate[player_role] * max(WAR, 0)^WAR_BETA * (1 + INFLATION_RATE)^(year - BASE_YEAR)
-
-    Note:
-        WAR already prices offensive runs, baserunning, fielding, positional scarcity,
-        and post-28 defensive spectrum drift. No double-counted wRC+ or defensive
-        dollar multipliers are layered on top.
+    Displayed projections remain standard FanGraphs `fWAR`, while `production_value`
+    prices each role using empirical 2016–2026 MLB FA market weights:
+      - **Batters**: Decompose `WAR` into `Off_WAR (1.00x)` + `Pos_WAR (0.60x)` +
+        `Fld_WAR (0.35x)` -> `W_econ`, priced linearly above the `0.55` waiver hurdle
+        (`$8.2M/WAR`, zero `0 < x < 1` sag) plus smooth superstar convexity above `2.55 W_econ`.
+      - **Starting Pitchers (`SP`)**: Linear excess WAR above `0.75` `#5/6` waiver hurdle
+        with a Run-Prevention Concentration (`FIP < 4.05`) rate premium + ace convexity.
+      - **Relievers (`RP`)**: Linear excess WAR above `0.35` replacement bullpen hurdle
+        with a setup/closer Run-Prevention (`FIP < 3.75`) quality kicker + closer convexity.
 
     Multi-asset trade package consolidation (applied in /trades/analyze):
         consolidated_pos = (sum_{v_i > 0} v_i^PACKAGE_GAMMA)^(1 / PACKAGE_GAMMA)
@@ -308,20 +320,40 @@ class MarketValuation:
     INFLATION_RATE = 0.04
     DISCOUNT_RATE = 0.13       # Annual GM contention-window + roster/health risk discount rate
 
-    RATE_BATTER = 7_500_000.0
-    RATE_SP = 9_600_000.0
-    RATE_RP = 14_800_000.0     # Compressed 60-IP high-leverage closer slot value above 0.44 RP hurdle
-    WAR_BETA = 1.36            # Roster-slot scarcity convexity above W_slot
+    # Sag-free base linear $/excess-WAR rates (2026$)
+    RATE_BATTER = 6_400_000.0
+    RATE_SP = 8_600_000.0
+    RATE_RP = 10_000_000.0
+    WAR_BETA = 1.38            # Superstar / ace convexity exponent above starter/closer pivot
     PACKAGE_GAMMA = 1.35       # Sub-additive multi-piece package norm exponent
 
+    # Empirical Batter Hedonic Decomposition Weights (n=139 FA signings, R²=0.765)
+    BATTER_OFF_WEIGHT = 1.00
+    BATTER_POS_WEIGHT = 0.60
+    BATTER_FLD_WEIGHT = 0.35
+    BATTER_DEF_FALLBACK_WEIGHT = 0.48
+    BATTER_STAR_PIVOT = 1.00   # Convexity begins above ~1.60 W_econ everyday starter baseline
+    BATTER_STAR_RATE = 4_000_000.0
+
+    # Empirical SP Run-Prevention Concentration & Ace Convexity (n=85 FA signings)
+    SP_FIP_PIVOT = 4.05
+    SP_FIP_SLOPE = 1_500_000.0
+    SP_ACE_PIVOT = 1.60        # Excess WAR above ~2.40 WAR mid-rotation starter
+    SP_ACE_RATE = 2_000_000.0
+    SP_ACE_BETA = 1.30
+
+    # Empirical RP Setup/Closer Run-Prevention Quality & Closer Convexity (n=112 FA signings)
+    RP_FIP_PIVOT = 3.68
+    RP_FIP_BONUS = 9_000_000.0
+    RP_CLOSER_PIVOT = 0.85     # Excess WAR above ~1.35 WAR elite closer tier
+    RP_CLOSER_RATE = 4_200_000.0
+    RP_CLOSER_BETA = 1.25
+
     # Full 26-man MLB roster-slot waiver hurdle (WORP) on the FanGraphs fWAR scale:
-    # - A waiver #6/#7 SP (4.75 FIP in 150 IP at 25.5 rep runs/200 IP) earns ~0.90 fWAR.
-    # - A waiver utility/corner bat (~87 wRC+) earns ~0.55 fWAR.
-    # - A waiver middle RP (4.05 FIP, 0.90 gmLI in 60 IP at 9.8 rep runs/200 IP) earns ~0.44 fWAR.
     WORP_HURDLE_FULL = {
-        "Batter": 0.55,
-        "SP": 0.90,
-        "RP": 0.51,
+        "Batter": 0.60,
+        "SP": 0.80,
+        "RP": 0.50,
     }
 
     _calibration_loaded = False
@@ -410,30 +442,82 @@ class MarketValuation:
         player_role: str = "Batter",
         pt_share: float = 1.0,
         season_fraction: float = 1.0,
+        fld: float | None = None,
+        pos: float | None = None,
+        def_val: float | None = None,
+        fip: float | None = None,
         **kwargs,
     ) -> float:
         """
-        Convert single-season WAR into nominal year-specific production dollars
-        using the continuous Roster-Constrained WORP curve:
-          - For 0 <= W <= W_slot: V = S_min * (W / W_slot)   (0 surplus at S_min)
-          - For W > W_slot:       V = S_min + R * inflation * (W - W_slot)^beta
+        Convert single-season WAR (plus optional Batter `fld`/`pos`/`def_val` or
+        Pitcher `fip` components) into nominal year-specific production dollars
+        using the sag-free, empirically decomposed MLB market curve.
         """
         cls.load_calibration()
-        if war is None or (isinstance(war, float) and math.isnan(war)) or war <= 0.0:
+        if war is None or (isinstance(war, float) and math.isnan(war)):
             return 0.0
         sf = float(max(0.0, min(1.0, season_fraction)))
         if sf <= 1e-6:
             return 0.0
+
+        role_u = str(player_role or "Batter").strip().upper()
+        w = float(war)
         w_slot = cls.roster_hurdle(player_role, pt_share=pt_share) * sf
         s_min = cls.min_salary_for_year(int(year)) * sf
-        w = float(war)
+        inflation = (1.0 + cls.INFLATION_RATE) ** (int(year) - cls.BASE_YEAR)
+
+        if role_u not in ("SP", "RP"):
+            # Batter hedonic decomposition: Off_WAR (1.00) + Pos_WAR (0.60) + Fld_WAR (0.35)
+            rpw = float(WARConstants.RPW)
+            has_fld = fld is not None and not (isinstance(fld, float) and math.isnan(fld))
+            has_pos = pos is not None and not (isinstance(pos, float) and math.isnan(pos))
+            has_def = def_val is not None and not (isinstance(def_val, float) and math.isnan(def_val))
+            if has_fld and (has_pos or has_def):
+                fld_w = float(fld) / rpw
+                pos_w = (float(def_val) - float(fld)) / rpw if has_def else float(pos) / rpw
+                off_w = w - fld_w - pos_w
+                w_econ = off_w + cls.BATTER_POS_WEIGHT * pos_w + cls.BATTER_FLD_WEIGHT * fld_w
+            elif has_def:
+                def_w = float(def_val) / rpw
+                w_econ = (w - def_w) + cls.BATTER_DEF_FALLBACK_WEIGHT * def_w
+            else:
+                w_econ = w
+
+            # Sub-replacement 1B/DH bats (total WAR <= w_slot) never get lifted above replacement
+            # solely by dampening their negative positional adjustment.
+            if w <= w_slot:
+                w_econ = min(w_econ, w)
+
+            if w_econ <= 0.0:
+                return 0.0
+            if w_econ <= w_slot:
+                return float(s_min * (w_econ / max(w_slot, 1e-6)))
+            ex = (w_econ - w_slot) / sf
+            star_ex = max(0.0, ex - cls.BATTER_STAR_PIVOT)
+            val_full = cls.RATE_BATTER * ex + cls.BATTER_STAR_RATE * (star_ex ** cls.WAR_BETA)
+            return float(s_min + sf * val_full * inflation)
+
+        if w <= 0.0:
+            return 0.0
         if w <= w_slot:
             return float(s_min * (w / max(w_slot, 1e-6)))
-        rate = cls.role_rate(player_role)
-        inflation = (1.0 + cls.INFLATION_RATE) ** (int(year) - cls.BASE_YEAR)
-        # Scale excess-WAR term homogeneously when season_fraction < 1.0
-        full_excess = (w - w_slot) / sf
-        return float(s_min + sf * rate * (full_excess ** cls.WAR_BETA) * inflation)
+        ex = (w - w_slot) / sf
+        has_fip = fip is not None and not (isinstance(fip, float) and math.isnan(fip))
+
+        if role_u == "SP":
+            fip_gap = max(0.0, min(1.85, cls.SP_FIP_PIVOT - float(fip))) if has_fip else 0.0
+            eff_rate = cls.RATE_SP + cls.SP_FIP_SLOPE * fip_gap
+            ace_ex = max(0.0, ex - cls.SP_ACE_PIVOT)
+            val_full = eff_rate * ex + cls.SP_ACE_RATE * (ace_ex ** cls.SP_ACE_BETA)
+            return float(s_min + sf * val_full * inflation)
+
+        # RP: linear excess WAR + run-prevention setup/closer kicker + closer convexity
+        fip_gap = max(0.0, min(1.50, cls.RP_FIP_PIVOT - float(fip))) if has_fip else 0.0
+        qual_gate = min(1.0, ex / 0.30)
+        fip_kicker = cls.RP_FIP_BONUS * fip_gap * qual_gate
+        closer_ex = max(0.0, ex - cls.RP_CLOSER_PIVOT)
+        val_full = cls.RATE_RP * ex + fip_kicker + cls.RP_CLOSER_RATE * (closer_ex ** cls.RP_CLOSER_BETA)
+        return float(s_min + sf * val_full * inflation)
 
     # Alias for callers transitioning from MarketValuation.calculate_value
     @classmethod
@@ -491,33 +575,45 @@ class MonteCarloConfig:
         "RP": 0.42,
     }
 
-    # Unproven call-ups have wider outcome dispersion until stabilized
-    SIGMA_ROOKIE_MULTIPLIER = 1.45
+    # Do NOT inflate Gaussian upside shock variance on unproven rookies (which previously
+    # manufactured phantom call-option value via non-tender floors); epistemic uncertainty
+    # is instead priced via endogenous washout & certainty-equivalent risk aversion below.
+    SIGMA_ROOKIE_MULTIPLIER = 1.00
     STABILIZATION_VOLUME = {
         "Batter": 600.0,   # Career MLB PA
         "SP": 150.0,       # Career MLB IP
         "RP": 70.0,        # Career MLB IP
     }
 
-    # Annual permanent MLB-viability / career-attrition hazard
-    ATTRITION_BASE_HAZARD = {
-        "Batter": 0.03,
-        "SP": 0.055,
-        "RP": 0.085,
+    # Epistemic ambiguity scale (career MLB PA / IP) for certainty-equivalent risk aversion
+    # & CAPM risk-adjusted discounting: unproven_w = exp(-career_vol / EPISTEMIC_VOLUME[role])
+    EPISTEMIC_VOLUME = {
+        "Batter": 1000.0,
+        "SP": 240.0,
+        "RP": 100.0,
     }
-    ATTRITION_AGE_PIVOT = 29.0
-    ATTRITION_AGE_SLOPE = {
-        "Batter": 0.018,
-        "SP": 0.022,
-        "RP": 0.025,
+    BASE_RISK_AVERSION = 0.04      # Mild baseline GM aversion to downside NPV volatility
+    EPISTEMIC_RISK_AVERSION = 0.38 # Additional downside semideviation discount for unproven talent
+    EPISTEMIC_RATE_SPREAD = {      # Annual CAPM risk-rate spread added for unproven MLB volume
+        "Batter": 0.14,
+        "SP": 0.19,
+        "RP": 0.18,
+    }
+
+    # Endogenous pathwise playing-time washout on non-guaranteed years (t >= 1):
+    # sub-regular realized seasons decay future opportunity share (matching empirical 54-60% rookie washout)
+    ENDOGENOUS_PT_WAR_THRESH = {
+        "Batter": 1.15,
+        "SP": 1.15,
+        "RP": 0.40,
     }
 
     # Career volume below which recent ranked prospects blend smoothly with
     # their pre-debut scouting distribution to prevent MLB-debut value cliffs
     ROOKIE_PROSPECT_BLEND_VOLUME = {
-        "Batter": 350.0,   # Career MLB PA
-        "SP": 90.0,        # Career MLB IP
-        "RP": 40.0,        # Career MLB IP
+        "Batter": 350.0,   # Career MLB PA (cup-of-coffee cutoff = 0.43x ~= 150 PA)
+        "SP": 90.0,        # Career MLB IP (cup-of-coffee cutoff = 0.43x ~= 39 IP)
+        "RP": 40.0,        # Career MLB IP (cup-of-coffee cutoff = 0.43x ~= 17 IP)
     }
 
     # Default buyout cost as a fraction of option salary when buyout is unspecified

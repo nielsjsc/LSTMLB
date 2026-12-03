@@ -272,6 +272,31 @@ def test_v3_low_end_two_way_and_mariners_invariants():
         assert p_tv <= 1_500_000, f"Jhonny Pereda trade_value still inflated: ${p_tv/1e6:.2f}M"
 
 
+def test_v4_hedonic_super2_and_reliever_invariants():
+    """Verify Super-2 sequential Arb numbering, decomposed batter/RP pricing, and veteran aging."""
+    pv_path = Config.Paths.OUTPUT_DIR / "player_values_complete.csv"
+    pv = pd.read_csv(pv_path, low_memory=False)
+
+    # 1. Super-2 Arb progression must never repeat 'Arb-1 (Super 2)' in 2028-2029
+    for pname in ("Brice Turang", "Mason Miller"):
+        p = pv[(pv["player_name"] == pname) & (pv["year"].between(2027, 2030))].sort_values("year")
+        assert list(p["status"]) == ["Arb-2", "Arb-3", "Arb-4", "Free Agent"], (
+            f"Unexpected Super-2 timeline for {pname}: {list(zip(p['year'], p['status']))}"
+        )
+
+    cur = pv[pv["year"] == 2026].set_index("player_name")
+    # 2. Elite setup reliever Matt Brash strictly outvalues middle-relief Carlos Vargas
+    brash_tv = float(cur.loc["Matt Brash", "trade_value"])
+    vargas_tv = float(cur.loc["Carlos Vargas", "trade_value"])
+    assert brash_tv > vargas_tv + 2_000_000, f"Expected Brash (${brash_tv/1e6:.1f}M) >> Vargas (${vargas_tv/1e6:.1f}M)"
+
+    # 3. Decomposed DH bat Yordan Alvarez & veteran 2B Ketel Marte retain strong positive surplus
+    yordan_tv = float(cur.loc["Yordan Alvarez", "trade_value"])
+    marte_tv = float(cur.loc["Ketel Marte", "trade_value"])
+    assert yordan_tv >= 40_000_000, f"Expected Yordan Alvarez >= $40M, got ${yordan_tv/1e6:.1f}M"
+    assert marte_tv >= 20_000_000, f"Expected Ketel Marte >= $20M, got ${marte_tv/1e6:.1f}M"
+
+
 class TestV2ValuationSuite(unittest.TestCase):
     def test_01_player_option_never_increases_club_value(self):
         test_player_option_never_increases_club_value()
@@ -296,6 +321,9 @@ class TestV2ValuationSuite(unittest.TestCase):
 
     def test_08_v3_low_end_two_way_and_mariners_invariants(self):
         test_v3_low_end_two_way_and_mariners_invariants()
+
+    def test_09_v4_hedonic_super2_and_reliever_invariants(self):
+        test_v4_hedonic_super2_and_reliever_invariants()
 
 
 if __name__ == "__main__":

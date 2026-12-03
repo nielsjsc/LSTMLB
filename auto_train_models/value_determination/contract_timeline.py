@@ -43,22 +43,69 @@ def normalize_contract_status(df: pd.DataFrame) -> pd.DataFrame:
     def _is_guaranteed_contract_year(row, group: pd.DataFrame) -> bool:
         if pd.isna(row.get("Payroll")) or not _is_roster_status(row.get("Status")):
             return False
-        paid_rows = group[group["Payroll"].notna()]
-        if paid_rows.empty:
+
+        row_status = _status_text(row.get("Status"))
+        # Pure amateur signing bonuses / minor-league buried / pre-arb bonus pools are never
+        # guaranteed multi-year MLB free-agent/extension contracts on their own
+        if "SIGNING BONUS" in row_status or row_status in ("RESERVE", "BURIED", "RESERVE / BURIED", "RESERVE / MINOR-BURIED"):
             return False
 
-        arb_mask = group["Status"].map(_status_text).str.contains(r"\bARB\b", regex=True, na=False)
+        yos_val = pd.to_numeric(row.get("Years_of_Service"), errors="coerce")
+        if pd.notna(yos_val) and float(yos_val) >= 6.0:
+            return True
+
+        arb_mask = group["Status"].map(_status_text).str.contains(r"\bARB\b|AVOIDED|BYPASSED|FILED|SETTLED", regex=True, na=False)
+        row_yr = pd.to_numeric(row.get("Year"), errors="coerce")
         if arb_mask.any():
             last_arb_year = pd.to_numeric(group.loc[arb_mask, "Year"], errors="coerce").max()
-            return pd.notna(last_arb_year) and pd.to_numeric(row.get("Year"), errors="coerce") > last_arb_year
+            if pd.notna(last_arb_year) and pd.notna(row_yr) and row_yr > last_arb_year:
+                return True
 
-        paid_years = pd.to_numeric(paid_rows["Year"], errors="coerce").dropna().unique()
-        return len(paid_years) > 1
+        # Genuine pre-FA extensions or multi-year MLB contracts always carry explicit future
+        # contract years (or options / UFA after non-bonus paid years) beyond the latest season
+        non_bonus_paid = group[
+            group["Payroll"].notna()
+            & ~group["Status"].map(_status_text).str.contains("SIGNING BONUS|PRE-ARB|BONUS POOL|RESERVE|BURIED", regex=True, na=False)
+        ]
+        ref_yr = max(float(CURRENT_YEAR), float(row_yr if pd.notna(row_yr) else CURRENT_YEAR))
+        future_contract_rows = non_bonus_paid[pd.to_numeric(non_bonus_paid["Year"], errors="coerce") > ref_yr]
+        if not future_contract_rows.empty:
+            return True
+
+        has_future_option_or_ufa = group[
+            (pd.to_numeric(group["Year"], errors="coerce") > float(row_yr if pd.notna(row_yr) else CURRENT_YEAR))
+            & group["Status"].map(_status_text).str.contains("CLUB|PLAYER|MUTUAL|VESTING|OPT-OUT|OPT OUT|UFA|FA", regex=True, na=False)
+        ]
+        return not has_future_option_or_ufa.empty
 
     def _prep_group(group: pd.DataFrame) -> pd.DataFrame:
-        g = group.copy()
+        g = group.copy().sort_values("Year")
         g["Next_Status"] = g["Status"].shift(-1)
         g["Guaranteed_Contract_Year"] = g.apply(lambda r: _is_guaranteed_contract_year(r, g), axis=1)
+
+        # Track prior Arb/Avoided rows and Super-2 trigger within each player so
+        # `Active / Arb Avoided` and `ARB * (S2)` never regress or repeat `Arb-1 (Super 2)`
+        statuses_u = g["Status"].map(_status_text).tolist()
+        yos_vals = pd.to_numeric(g.get("Years_of_Service"), errors="coerce").tolist()
+        arb_seen = 0
+        s2_triggered = any("S2" in s for s in statuses_u)
+        arb_index_col = []
+        s2_col = []
+        for s_u, y_v in zip(statuses_u, yos_vals):
+            is_arb_row = bool(
+                ("PRE" not in s_u and "ARB" in s_u)
+                or any(tok in s_u for tok in ("AVOIDED", "BYPASSED", "FILED", "SETTLED"))
+            )
+            if is_arb_row:
+                arb_seen += 1
+                if pd.notna(y_v) and 1.8 <= float(y_v) < 2.95 and arb_seen == 1:
+                    s2_triggered = True
+                arb_index_col.append(arb_seen)
+            else:
+                arb_index_col.append(0)
+            s2_col.append(s2_triggered)
+        g["_Arb_Ordinal"] = arb_index_col
+        g["_Player_Super2"] = s2_col
         return g
 
     def _status_from_service_time(row) -> str | None:
@@ -124,29 +171,55 @@ def normalize_contract_status(df: pd.DataFrame) -> pd.DataFrame:
 
         if any(tok in status for tok in ("AVOIDED", "BYPASSED", "FILED", "SETTLED")):
             next_status = str(row["Next_Status"]).upper().strip() if pd.notna(row["Next_Status"]) else ""
+            is_s2_p = bool(row.get("_Player_Super2", False))
             if "ARB 2" in next_status:
-                return "Arb-1"
+                return "Arb-1 (Super 2)" if is_s2_p else "Arb-1"
             if "ARB 3" in next_status:
                 return "Arb-2"
-            if "ARB 4" in next_status or "UFA" in next_status:
+            if "ARB 4" in next_status:
                 return "Arb-3"
-            if pd.isna(row["Next_Status"]):
+            if "UFA" in next_status:
+                return "Arb-4" if is_s2_p else "Arb-3"
+
+            arb_ord = int(row.get("_Arb_Ordinal", 0) or 0)
+            yos_v = pd.to_numeric(row.get("Years_of_Service"), errors="coerce")
+            if pd.notna(yos_v) and float(yos_v) >= 6.0 and arb_ord == 0:
                 return "Signed"
-            return "Arb-1"
+            if arb_ord == 1:
+                if is_s2_p or (pd.notna(yos_v) and 1.8 <= float(yos_v) < 2.95):
+                    return "Arb-1 (Super 2)"
+                return "Arb-1"
+            if arb_ord in (2, 3, 4):
+                return f"Arb-{arb_ord}"
+            if pd.notna(yos_v):
+                if float(yos_v) < 3.0:
+                    return "Arb-1 (Super 2)"
+                if float(yos_v) < 4.0:
+                    return "Arb-2" if is_s2_p else "Arb-1"
+                if float(yos_v) < 5.0:
+                    return "Arb-3" if is_s2_p else "Arb-2"
+                if float(yos_v) < 6.0:
+                    return "Arb-4" if is_s2_p else "Arb-3"
+            return "Signed"
 
         if "PRE" in status and "ARB" in status:
             return "Pre-Arb"
 
         if "ARB" in status:
-            if "S2" in status:
-                return "Arb-1 (Super 2)"
+            # Always check explicit Arb tier digits (ARB 4 / ARB 3 / ARB 2) BEFORE S2,
+            # because Spotrac labels later Super-2 years as "ARB 2 (S2)", "ARB 3 (S2)", etc.
             if "ARB 4" in status:
                 return "Arb-4"
             if "ARB 3" in status:
                 return "Arb-3"
             if "ARB 2" in status:
                 return "Arb-2"
-            return "Arb-1"
+            if "S2" in status:
+                return "Arb-1 (Super 2)"
+            arb_ord = int(row.get("_Arb_Ordinal", 0) or 0)
+            if arb_ord >= 2:
+                return f"Arb-{min(4, arb_ord)}"
+            return "Arb-1 (Super 2)" if bool(row.get("_Player_Super2", False)) else "Arb-1"
 
         if any(x in status for x in ("UFA", "RFA", "FA", "FREE AGENT")):
             return "Free Agent"
@@ -173,7 +246,10 @@ def normalize_contract_status(df: pd.DataFrame) -> pd.DataFrame:
         groups.append(processed)
     result_df = pd.concat(groups, ignore_index=True)
     result_df["Normalized_Status"] = result_df.apply(_normalize_single_status, axis=1)
-    return result_df.drop(columns=["Next_Status", "Guaranteed_Contract_Year"], errors="ignore")
+    return result_df.drop(
+        columns=["Next_Status", "Guaranteed_Contract_Year", "_Arb_Ordinal", "_Player_Super2"],
+        errors="ignore",
+    )
 
 
 def check_none_statuses(contract_data: pd.DataFrame) -> list[dict]:

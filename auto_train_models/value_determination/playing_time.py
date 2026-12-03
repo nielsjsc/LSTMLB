@@ -192,22 +192,41 @@ def _load_historical_ip() -> pd.DataFrame:
     global _hist_pit_cache, _hist_pit_by_fg
     if _hist_pit_cache is not None:
         return _hist_pit_cache
-    if not _HIST_PITCHING.exists():
+
+    from .config import CURRENT_YEAR
+    frames = []
+    if _HIST_PITCHING.exists():
+        frames.append(pd.read_csv(
+            _HIST_PITCHING,
+            low_memory=False,
+            usecols=["IDfg", "Season", "Age", "IP", "GS", "G"],
+        ))
+    else:
         logger.warning("Historical pitching file not found: %s", _HIST_PITCHING)
+
+    cur_pit_file = _ROOT / "data" / "current_season" / f"mlb_pitching_data_{CURRENT_YEAR}_{CURRENT_YEAR}.csv"
+    if cur_pit_file.exists():
+        cur_p = pd.read_csv(cur_pit_file, low_memory=False)
+        req = [c for c in ("IDfg", "Season", "Age", "IP", "GS", "G") if c in cur_p.columns]
+        if {"IDfg", "Season", "IP", "GS", "G"}.issubset(req):
+            frames.append(cur_p[req])
+
+    if not frames:
         _hist_pit_cache = pd.DataFrame()
         _hist_pit_by_fg = {}
         return _hist_pit_cache
 
-    df = pd.read_csv(
-        _HIST_PITCHING,
-        low_memory=False,
-        usecols=["IDfg", "Season", "Age", "IP", "GS", "G"],
-    )
+    df = pd.concat(frames, ignore_index=True)
     df = df.rename(columns={"IDfg": "fg_id", "Season": "season"})
-    df = df.dropna(subset=["fg_id", "IP"])
     df["fg_id"] = pd.to_numeric(df["fg_id"], errors="coerce")
-    df = df.dropna(subset=["fg_id"])
+    df["season"] = pd.to_numeric(df["season"], errors="coerce")
+    df["IP"] = pd.to_numeric(df["IP"], errors="coerce")
+    df["GS"] = pd.to_numeric(df["GS"], errors="coerce").fillna(0)
+    df["G"] = pd.to_numeric(df["G"], errors="coerce").fillna(1)
+    df = df.dropna(subset=["fg_id", "season", "IP"]).copy()
     df["fg_id"] = df["fg_id"].astype(int)
+    df["season"] = df["season"].astype(int)
+    df = df.drop_duplicates(subset=["fg_id", "season"], keep="last")
     df["gs_rate"] = df["GS"] / df["G"].clip(lower=1)
     df = df.sort_values(["fg_id", "season"], ascending=[True, False])
     _hist_pit_cache = df
@@ -225,23 +244,40 @@ def _load_historical_pa() -> pd.DataFrame:
     global _hist_bat_cache, _hist_bat_by_fg
     if _hist_bat_cache is not None:
         return _hist_bat_cache
-    if not _HIST_BATTING.exists():
+
+    from .config import CURRENT_YEAR
+    frames = []
+    if _HIST_BATTING.exists():
+        frames.append(pd.read_csv(
+            _HIST_BATTING,
+            low_memory=False,
+            usecols=["IDfg", "Season", "Age", "PA", "G"],
+        ))
+    else:
         logger.warning("Historical batting file not found: %s", _HIST_BATTING)
+
+    cur_bat_file = _ROOT / "data" / "current_season" / f"mlb_batting_data_{CURRENT_YEAR}_{CURRENT_YEAR}.csv"
+    if cur_bat_file.exists():
+        cur_b = pd.read_csv(cur_bat_file, low_memory=False)
+        req = [c for c in ("IDfg", "Season", "Age", "PA", "G") if c in cur_b.columns]
+        if {"IDfg", "Season", "PA", "G"}.issubset(req):
+            frames.append(cur_b[req])
+
+    if not frames:
         _hist_bat_cache = pd.DataFrame()
         _hist_bat_by_fg = {}
         return _hist_bat_cache
 
-    df = pd.read_csv(
-        _HIST_BATTING,
-        low_memory=False,
-        usecols=["IDfg", "Season", "Age", "PA", "G"],
-    )
+    df = pd.concat(frames, ignore_index=True)
     df = df.rename(columns={"IDfg": "fg_id", "Season": "season"})
     df["fg_id"] = pd.to_numeric(df["fg_id"], errors="coerce")
+    df["season"] = pd.to_numeric(df["season"], errors="coerce")
     df["PA"] = pd.to_numeric(df["PA"], errors="coerce")
     df["G"] = pd.to_numeric(df["G"], errors="coerce")
-    df = df.dropna(subset=["fg_id", "PA"])
+    df = df.dropna(subset=["fg_id", "season", "PA"]).copy()
     df["fg_id"] = df["fg_id"].astype(int)
+    df["season"] = df["season"].astype(int)
+    df = df.drop_duplicates(subset=["fg_id", "season"], keep="last")
     df = df.sort_values(["fg_id", "season"], ascending=[True, False])
     _hist_bat_cache = df
     _hist_bat_by_fg = {int(k): grp for k, grp in df.groupby("fg_id", sort=False)}
@@ -402,13 +438,19 @@ def _estimate_ip_ceiling(
 
     # Relief pitcher: modulate appearances by trailing MLB workload, leverage, & projected FIP
     trailing_rp_ip = 0.0
+    recent_min_rp_ip = 0.0
     if not pitcher_all.empty:
         rec_rp = pitcher_all.head(2).copy()
         rec_rp["IP"] = rec_rp["IP"] * rec_rp["season"].map(_get_season_pace_mult)
-        trailing_rp_ip = float(rec_rp["IP"].mean())
+        if len(rec_rp) >= 2:
+            trailing_rp_ip = float(0.65 * rec_rp.iloc[0]["IP"] + 0.35 * rec_rp.iloc[1]["IP"])
+            recent_min_rp_ip = float(rec_rp["IP"].min())
+        else:
+            trailing_rp_ip = float(rec_rp.iloc[0]["IP"])
+            recent_min_rp_ip = trailing_rp_ip
 
     if pitcher.empty:
-        base_apps = 56 if (has_pedigree or proj_fip <= 3.90 or proj_gmli >= 1.15) else 34
+        base_apps = 56 if (has_pedigree or proj_fip <= 3.70 or proj_gmli >= 1.20) else 34
         return float(np.clip(LG_IP_PER_G_RP * base_apps, MIN_RP_CEILING, MAX_RP_CEILING))
 
     recent = pitcher.head(TRAILING_YEARS)
@@ -433,14 +475,16 @@ def _estimate_ip_ceiling(
     if age > 28:
         ip_per_g *= max(0.70, 1.0 - RP_IP_PER_G_DECLINE * (age - 28))
 
-    # High-leverage / proven relievers earn ~60-64 appearances; low-leverage / fringe
-    # shuttle arms (FIP > 4.15, gmLI < 0.90, low career IP) earn ~30-45 appearances
-    if proj_gmli >= 1.20 or proj_fip <= 3.85 or trailing_rp_ip >= 50.0 or has_pedigree:
+    # High-leverage / proven relievers earn ~60-64 appearances; middle-relief / low-sample
+    # shuttle arms (FIP > 3.60 with <35 recent IP or low leverage) earn ~38-52 appearances
+    is_elite_or_leveraged = (proj_fip <= 3.55 and (trailing_rp_ip >= 28.0 or has_pedigree)) or proj_gmli >= 1.25
+    is_proven_workhorse = (proj_fip <= 3.85) and (trailing_rp_ip >= 45.0) and (recent_min_rp_ip >= 35.0)
+    if is_elite_or_leveraged or is_proven_workhorse:
         target_apps = FULL_SEASON_APPEARANCES_RP
     else:
-        skill_factor = float(np.clip(1.0 - (proj_fip - 3.95) * 0.70, 0.45, 0.95))
-        usage_factor = float(np.clip(trailing_rp_ip / 50.0, 0.45, 1.0))
-        target_apps = FULL_SEASON_APPEARANCES_RP * (0.55 * skill_factor + 0.45 * usage_factor)
+        skill_factor = float(np.clip(1.0 - max(0.0, proj_fip - 3.55) * 0.55, 0.45, 0.92))
+        usage_factor = float(np.clip(trailing_rp_ip / 52.0, 0.40, 0.95))
+        target_apps = FULL_SEASON_APPEARANCES_RP * (0.50 * skill_factor + 0.50 * usage_factor)
 
     ceiling = ip_per_g * target_apps
     return float(np.clip(ceiling, MIN_RP_CEILING, MAX_RP_CEILING))
@@ -782,18 +826,21 @@ def _skill_earned_batter_pa(
     """
     wrc_approx = 100.0 + ((proj_woba - 0.313) / 1.232) / 0.117 * 100.0
     pos_bonus = _POS_PT_BONUS.get(primary_pos, 0.0)
+    # Taper negative DH/1B/corner-OF playing-time penalty to 0 for middle-of-order bats (wRC+ >= 120)
+    if pos_bonus < 0.0 and wrc_approx > 100.0:
+        pos_bonus *= float(np.clip((120.0 - wrc_approx) / 20.0, 0.0, 1.0))
     eff_wrc = wrc_approx + pos_bonus
 
     # Piecewise-linear skill curve:
-    #   eff_wrc <= 78 -> 105 PA (up-and-down bench / waiver depth)
-    #   eff_wrc == 88 -> 235 PA (backup / utility / weak platoon)
-    #   eff_wrc == 97 -> 430 PA (strong platoon / low-end regular)
-    #   eff_wrc == 106 -> 565 PA (everyday starter)
-    #   eff_wrc >= 118 -> 625 PA (lineup anchor)
+    #   eff_wrc <= 76 -> 100 PA (up-and-down bench / waiver depth)
+    #   eff_wrc == 86 -> 215 PA (backup / utility / weak platoon)
+    #   eff_wrc == 96 -> 420 PA (strong platoon / low-end regular)
+    #   eff_wrc == 105 -> 565 PA (everyday starter)
+    #   eff_wrc >= 118 -> 635 PA (everyday lineup anchor)
     skill_pa = float(np.interp(
         eff_wrc,
         [76.0, 86.0, 96.0, 105.0, 118.0],
-        [100.0, 215.0, 420.0, 560.0, 625.0],
+        [100.0, 215.0, 420.0, 565.0, 635.0],
     ))
 
     if fv is not None and fv >= 45.0 and age <= 26.0:
@@ -845,6 +892,14 @@ def _estimate_single_batter_pa(
                 pas.append(pa_val)
                 weights.append(TRAILING_WEIGHTS[idx_w] if idx_w < len(TRAILING_WEIGHTS) else 0.10)
 
+            # Downweight a single isolated IL-shortened year (<490 PA) when the batter
+            # has healthy >=540 PA seasons in the window and everyday-bat skill
+            if len(pas) >= 2 and skill_pa >= 550.0 and sum(1 for p in pas if p < 490.0) == 1 and max(pas) >= 540.0:
+                weights = [
+                    w * float(np.clip(p / 500.0, 0.30, 1.0)) if p < 490.0 else w
+                    for p, w in zip(pas, weights)
+                ]
+
             total_w = sum(weights)
             trailing_pa = sum(p * (w / total_w) for p, w in zip(pas, weights))
             n_seasons = len(pas)
@@ -861,7 +916,9 @@ def _estimate_single_batter_pa(
             elif n_seasons == 2:
                 base_pa = 0.60 * trailing_pa + 0.40 * skill_pa
             else:
-                base_pa = 0.72 * trailing_pa + 0.28 * skill_pa
+                # For everyday-plus bats (>=560 skill PA), don't let minor missing time depress healthy PA below 55% skill weight
+                w_hist = 0.60 if skill_pa >= 560.0 else 0.72
+                base_pa = w_hist * trailing_pa + (1.0 - w_hist) * skill_pa
 
     # Sub-regular non-prospects gradually lose MLB playing time to roster competition
     wrc_approx = 100.0 + ((proj_woba - 0.313) / 1.232) / 0.117 * 100.0 + _POS_PT_BONUS.get(primary_pos, 0.0)
@@ -959,7 +1016,7 @@ def estimate_batter_playing_time(
         ratio = (pa_est / old_pa) if old_pa > 0 else 1.0
 
         new_pa[i] = round(pa_est)
-        new_g[i] = 0 if pa_est <= 0 else max(1, min(162, round(pa_est * (150.0 / FULL_SEASON_PA))))
+        new_g[i] = 0 if pa_est <= 0 else max(1, min(162, round(pa_est / 4.25)))
         scale_ratios[i] = ratio
 
     out["PA"] = new_pa

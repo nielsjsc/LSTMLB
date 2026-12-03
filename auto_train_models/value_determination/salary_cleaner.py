@@ -268,17 +268,21 @@ def clean_salary_data(df: pd.DataFrame) -> pd.DataFrame:
 
     cleaned = cleaned.drop(columns=["_has_fa_marker"], errors="ignore")
 
-    # Project Years_of_Service forward within each spotrac_id
+    # Project Years_of_Service ONLY forward from the latest explicit MLB row
+    # (never backward onto pre-debut Draft/Signing-Bonus rows, which would stamp
+    # 0.000 onto draft year 2018 and corrupt later forward extrapolation).
     for sp_id, grp in cleaned.groupby("spotrac_id"):
         grp_sorted = grp.sort_values("Year")
         valid_yos = grp_sorted[grp_sorted["Years_of_Service"].notna()]
         if not valid_yos.empty:
-            base_yr = int(valid_yos.iloc[0]["Year"])
-            base_yos = float(valid_yos.iloc[0]["Years_of_Service"])
-            missing_idx = grp_sorted.index[grp_sorted["Years_of_Service"].isna()]
-            if len(missing_idx):
-                cleaned.loc[missing_idx, "Years_of_Service"] = (
-                    base_yos + (cleaned.loc[missing_idx, "Year"] - base_yr)
+            last_yr = int(valid_yos.iloc[-1]["Year"])
+            last_yos = float(valid_yos.iloc[-1]["Years_of_Service"])
+            fwd_missing = grp_sorted.index[
+                grp_sorted["Years_of_Service"].isna() & (grp_sorted["Year"] > last_yr)
+            ]
+            if len(fwd_missing):
+                cleaned.loc[fwd_missing, "Years_of_Service"] = (
+                    last_yos + (cleaned.loc[fwd_missing, "Year"] - last_yr)
                 ).clip(lower=0.0)
 
     logger.info(
@@ -532,7 +536,9 @@ def complete_years_of_service(
         valid = group.dropna(subset=["Years_of_Service", "Year"])
 
         if not valid.empty:
-            anchor = valid.iloc[0]
+            # Always anchor on the LATEST valid Spotrac service-time row so early
+            # draft/minor-league or partial pre-arb years never undercount future YoS.
+            anchor = valid.iloc[-1]
             anchor_year = float(anchor["Year"])
             anchor_yos = float(anchor["Years_of_Service"])
             missing_indices = group.index[group["Years_of_Service"].isna()]

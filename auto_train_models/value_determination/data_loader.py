@@ -129,7 +129,7 @@ def merge_prediction_data(
     """Combine SP, RP, and Batter prediction DataFrames into one table."""
     required_cols = ["Name", "IDfg", "player_role", "Age", "prediction_year", "WAR", "Position"]
     stat_cols = [
-        "position_group", "BsR", "Def", "Bat", "G", "PA", "BB%", "K%", "AVG", "OBP", "SLG",
+        "position_group", "BsR", "Def", "Fld", "Pos", "Bat", "G", "PA", "BB%", "K%", "AVG", "OBP", "SLG",
         "wOBA", "wRC+", "HR", "2B", "3B", "RBI", "R", "SB", "CS", "HBP", "SF",
         "ERA", "FIP", "SIERA", "IP", "GS", "Role", "gmLI",
     ]

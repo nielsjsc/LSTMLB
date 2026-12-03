@@ -226,7 +226,7 @@ def assemble_player_timeline(
     prediction_data["Two_Way"] = prediction_data["IDfg"].isin(two_way_players)
 
     # Batter stat line
-    batter_stat_cols = ["IDfg", "prediction_year", "WAR", "Position"] + [
+    batter_stat_cols = ["IDfg", "prediction_year", "WAR", "Position", "Fld", "Pos"] + [
         c for c in HITTER_COLUMNS if c not in ("Name", "IDfg", "WAR", "Position")
     ] + ["xBA", "xSLG", "xwOBA", "sc_est_ba", "sc_est_slg", "sc_est_woba", "sc_ba", "sc_slg", "sc_woba"]
     avail_bat = [c for c in dict.fromkeys(batter_stat_cols) if c in batter_data.columns]
