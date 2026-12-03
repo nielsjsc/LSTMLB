@@ -545,9 +545,13 @@ def calculate_trade_values(
                 stab_limit = 0.43 * float(mc_cfg.ROOKIE_PROSPECT_BLEND_VOLUME[role]) if signed_any else 0.0
 
             if stab_limit > 0.0 and c_vol < stab_limit:
-                fv_prime_war = 1.1 + 4.3 * float(np.clip((eff_fv - 45.0) / 25.0, 0.0, 1.0)) ** 1.15
+                # Calibrated to empirical unconditional mean prime WAR by FV tier
+                # (FV 45: 0.9, FV 50: 1.5, FV 55: 2.1, FV 60: 2.8, FV 65: 3.5, FV 70: 4.2)
+                # so MLB graduates stay continuous with pre-debut prospect_values.csv (~$105M for 70 FV #1)
+                # rather than treating upside ceiling as expected mean.
+                fv_prime_war = 0.9 + 3.25 * float(np.clip((eff_fv - 45.0) / 25.0, 0.0, 1.0)) ** 1.12
                 if pd.notna(t100) and float(t100) <= 25.0:
-                    fv_prime_war += 0.45 * (1.0 - (float(t100) - 1.0) / 25.0)
+                    fv_prime_war += 0.25 * (1.0 - (float(t100) - 1.0) / 25.0)
                 if role == "RP":
                     fv_prime_war *= 0.42
                 elif role == "SP":
