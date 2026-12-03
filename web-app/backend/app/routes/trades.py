@@ -366,29 +366,114 @@ _SALARY_BY_YEAR_DIR = (
 
 _past_trades_cache: Optional[List[Dict[str, Any]]] = None
 
-# ── Surplus projection data ──────────────────────────────────────────────────
+# ── Surplus projection data (live V2 player_values_complete.csv) ─────────────
 
+_LIVE_VALUES_FILE = (
+    Path(__file__).resolve().parents[4] / "data" / "generated" / "value_by_year" / "player_values_complete.csv"
+)
 _SURPLUS_FILE = (
-    Path(__file__).resolve().parents[4] / "data" / "generated" / "historical_values" / "surplus" / f"surplus_{CURRENT_YEAR - 1}.csv"
+    Path(__file__).resolve().parents[4] / "data" / "generated" / "historical_values" / "surplus" / f"surplus_{CURRENT_YEAR}.csv"
 )
 
-_PROJECTION_CUTOFF = f"{CURRENT_YEAR - 2}-10-01"  # trades after this may not have actual WAR yet
+_PROJECTION_CUTOFF = f"{CURRENT_YEAR - 1}-10-01"  # trades after this may not have actual WAR yet
 
 _DOLLAR_PER_WAR = {
-    2025: 8_500_000, 2026: 8_500_000, 2027: 8_500_000, 2028: 8_500_000,
-    2029: 8_500_000, 2030: 8_500_000, 2031: 8_500_000, 2032: 8_500_000,
-    2033: 8_500_000, 2034: 8_500_000, 2035: 8_500_000, 2036: 8_500_000,
-    2037: 8_500_000, 2038: 8_500_000, 2039: 8_500_000,
+    2025: 8_500_000, 2026: 8_800_000, 2027: 9_200_000, 2028: 9_600_000,
+    2029: 10_000_000, 2030: 10_400_000, 2031: 10_800_000, 2032: 11_200_000,
+    2033: 11_600_000, 2034: 12_100_000, 2035: 12_600_000, 2036: 13_100_000,
+    2037: 13_600_000, 2038: 14_100_000, 2039: 14_700_000,
 }
 
 
 def _load_surplus_projections() -> Dict[int, Dict[str, Any]]:
-    """Load surplus_2025.csv → {mlbam_id: projection_dict}."""
+    """
+    Load live future control projections from `player_values_complete.csv`
+    -> `{mlbam_id: projection_dict}` (falling back to `surplus_{CURRENT_YEAR}.csv`).
+
+    Only emits genuinely future control seasons (`year > CURRENT_YEAR`, or
+    `year == CURRENT_YEAR` when remaining in-season WAR is non-zero) so completed
+    seasons like 2025/2026 never appear as `2025p`/`2026p` on offseason trades.
+    """
+    if _LIVE_VALUES_FILE.exists():
+        by_mlbam: Dict[int, Dict[str, Any]] = {}
+        with open(_LIVE_VALUES_FILE, "r", encoding="utf-8") as f:
+            reader = csv.DictReader(f)
+            for row in reader:
+                try:
+                    mlbam_raw = row.get("mlbam_id", "")
+                    if not mlbam_raw or mlbam_raw == "nan":
+                        continue
+                    mlbam_id = int(float(mlbam_raw))
+                    yr = int(float(row.get("year", 0) or 0))
+                except (ValueError, TypeError):
+                    continue
+
+                if yr < CURRENT_YEAR:
+                    continue
+
+                entry = by_mlbam.setdefault(mlbam_id, {
+                    "name": row.get("player_name", ""),
+                    "control_war": 0.0,
+                    "control_production_value": 0.0,
+                    "control_salary_cost": 0.0,
+                    "trade_value": 0.0,
+                    "years_control": 0,
+                    "control_through": None,
+                    "yearly_rows": [],
+                })
+
+                if yr == CURRENT_YEAR:
+                    try:
+                        entry["control_war"] = float(row.get("control_war") or 0.0)
+                        entry["control_production_value"] = float(row.get("control_production_value") or 0.0)
+                        entry["control_salary_cost"] = float(row.get("control_salary_cost") or 0.0)
+                        tv_raw = row.get("trade_value", "")
+                        entry["trade_value"] = float(tv_raw) if (tv_raw and tv_raw != "nan") else 0.0
+                        entry["years_control"] = int(round(float(row.get("years_control") or 0)))
+                        ct_raw = row.get("control_through", "")
+                        entry["control_through"] = int(float(ct_raw)) if (ct_raw and ct_raw != "nan") else None
+                    except (ValueError, TypeError):
+                        pass
+
+                war_raw = row.get("war", "")
+                status_str = str(row.get("status", "") or "").strip()
+                if war_raw and war_raw != "nan" and status_str != "Free Agent":
+                    try:
+                        w_val = float(war_raw)
+                        # In offseason (when CURRENT_YEAR remaining WAR == 0.0), skip CURRENT_YEAR
+                        if yr == CURRENT_YEAR and abs(w_val) < 0.05:
+                            continue
+                        entry["yearly_rows"].append({"year": yr, "war": round(w_val, 1)})
+                    except ValueError:
+                        pass
+
+        projections: Dict[int, Dict[str, Any]] = {}
+        for mlbam_id, entry in by_mlbam.items():
+            ct = entry["control_through"]
+            yearly = sorted(
+                [yw for yw in entry["yearly_rows"] if ct is None or yw["year"] <= ct],
+                key=lambda x: x["year"],
+            )
+            # Keep displayed projected_war consistent with the sum of yearly_war chips
+            sum_war = round(sum(yw["war"] for yw in yearly), 1) if yearly else round(entry["control_war"], 1)
+            projections[mlbam_id] = {
+                "name": entry["name"],
+                "projected_war": sum_war,
+                "projected_war_value": int(round(entry["control_production_value"])),
+                "projected_salary": int(round(entry["control_salary_cost"])),
+                "projected_surplus": int(round(entry["trade_value"])),
+                "projected_yearly_war": yearly,
+                "years_control": entry["years_control"],
+                "control_through": ct,
+            }
+        logger.info(f"Loaded {len(projections)} live projections from {_LIVE_VALUES_FILE.name} for trade augmentation")
+        return projections
+
     if not _SURPLUS_FILE.exists():
         logger.warning(f"Surplus file not found: {_SURPLUS_FILE}")
         return {}
 
-    projections: Dict[int, Dict[str, Any]] = {}
+    projections = {}
     with open(_SURPLUS_FILE, "r", encoding="utf-8") as f:
         reader = csv.DictReader(f)
         for row in reader:
@@ -400,9 +485,8 @@ def _load_surplus_projections() -> Dict[int, Dict[str, Any]]:
             except (ValueError, TypeError):
                 continue
 
-            # Extract year-by-year projected WAR
             yearly_war = []
-            for yr in range(2025, 2040):
+            for yr in range(CURRENT_YEAR, 2041):
                 col = f"WAR_{yr}"
                 val = row.get(col, "")
                 if val and val != "nan":
@@ -411,14 +495,13 @@ def _load_surplus_projections() -> Dict[int, Dict[str, Any]]:
                     except ValueError:
                         pass
 
-            # Total future values (canonical V2 surplus_*.csv columns)
             try:
                 total_war = float(row.get("control_war", row.get("total_future_WAR", 0)) or 0)
                 total_war_value = float(row.get("control_production_value", row.get("total_future_WAR_value", 0)) or 0)
                 total_salary = float(row.get("control_salary_cost", row.get("total_future_salary", 0)) or 0)
                 surplus = float(row.get("trade_value", row.get("surplus", 0)) or 0)
                 years_control = int(round(float(row.get("years_control", 0) or 0)))
-                snap_yr = int(float(row.get("snapshot_year", CURRENT_YEAR - 1) or (CURRENT_YEAR - 1)))
+                snap_yr = int(float(row.get("snapshot_year", CURRENT_YEAR) or CURRENT_YEAR))
                 control_through = (snap_yr + years_control - 1) if years_control > 0 else 0
             except (ValueError, TypeError):
                 total_war = total_war_value = total_salary = surplus = 0.0
@@ -464,30 +547,38 @@ def _augment_with_projections(trades: List[Dict[str, Any]]) -> None:
             trade["evaluation_type"] = "actual"
             continue  # no augmentation needed
 
+        # Determine earliest valid projected season for this trade
+        trade_year = int(trade.get("year") or CURRENT_YEAR)
+        try:
+            trade_month = int(trade_date.split("-")[1]) if "-" in trade_date else 0
+        except (IndexError, ValueError):
+            trade_month = 0
+        min_proj_yr = trade_year + 1 if trade_month >= 10 else trade_year
+
         # Augment each side with projected values
         for side in trade.get("sides", []):
             side_proj_war = 0.0
             side_proj_war_value = 0.0
             side_proj_salary = 0.0
             side_proj_surplus = 0.0
-            has_any_projection = False
 
             for player in side.get("players_received", []):
                 mlb_id = player.get("mlb_id")
                 proj = projections.get(mlb_id) if mlb_id else None
 
                 if proj:
-                    has_any_projection = True
-                    player["projected_war"] = proj["projected_war"]
+                    filt_yearly = [yw for yw in proj["projected_yearly_war"] if yw["year"] >= min_proj_yr]
+                    p_war = round(sum(yw["war"] for yw in filt_yearly), 1) if filt_yearly else proj["projected_war"]
+                    player["projected_war"] = p_war
                     player["projected_war_value"] = proj["projected_war_value"]
                     player["projected_salary"] = proj["projected_salary"]
                     player["projected_surplus"] = proj["projected_surplus"]
-                    player["projected_yearly_war"] = proj["projected_yearly_war"]
+                    player["projected_yearly_war"] = filt_yearly
                     player["years_control"] = proj.get("years_control")
                     player["control_through"] = proj.get("control_through")
                     player["has_projection"] = True
 
-                    side_proj_war += proj["projected_war"]
+                    side_proj_war += p_war
                     side_proj_war_value += proj["projected_war_value"]
                     side_proj_salary += proj["projected_salary"]
                     side_proj_surplus += proj["projected_surplus"]

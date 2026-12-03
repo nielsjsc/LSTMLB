@@ -585,7 +585,9 @@ function SidePanel({
             {side.players_received.length}{' '}
             {side.players_received.length === 1 ? 'player' : 'players'}
             {receivedCash ? ' + cash' : ''}
-            {sideSalary > 0 ? ` · ${fmtDollars(sideSalary)} paid` : ''}
+            {sideSalary > 0
+              ? ` · ${fmtDollars(sideSalary)} ${isProjectedTrade ? 'proj. salary' : 'paid'}`
+              : ''}
           </p>
         </div>
 
