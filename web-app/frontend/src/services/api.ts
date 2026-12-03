@@ -1009,6 +1009,7 @@ export interface TradePlayerSummary {
   from_team_name: string;
   // Prospect linking
   prospect_id?: number | null;
+  prospect_value?: number | null;
   has_data?: boolean;
   // Projected fields (present for "projected" evaluation_type trades)
   projected_war?: number | null;

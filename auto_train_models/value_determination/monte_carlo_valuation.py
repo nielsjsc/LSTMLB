@@ -387,6 +387,8 @@ def calculate_trade_values(
     pt_share_list = []
     econ_delta_list = []
     fip_gap_list = []
+    sigma_boost_list = []
+    epistemic_credit_list = []
 
     rpw = float(Config.WAR.RPW)
 
@@ -516,34 +518,57 @@ def calculate_trade_values(
         if (st_codes == _ST_FA).all():
             continue
 
-        # Smooth cup-of-coffee (<150 PA / <39 IP / <17 IP) scouting prior blend ONLY for
-        # freshly debuted pre-FA extension signees (e.g. Konnor Griffin / Roman Anthony
-        # before accumulating 150 MLB PA). Players with >=150 PA / >=39 IP rely strictly on
-        # their Causal Kalman projections (zero duplicate FV override).
+        # Pedigree-scaled Bayesian scouting prior carry-over on `mu_war`:
+        # - Elite prospects (`FV >= 55` or Top-50, age <= 25.5) retain a smooth scouting prior
+        #   over a pedigree-scaled stabilization sample (`FV 55: 600 PA -> FV 70: 1050 PA`;
+        #   `SP: 140-245 IP`) so 80-game graduates (e.g. Konnor Griffin, Colt Emerson, Max Clark)
+        #   do not fall off a cliff at 150 PA.
+        # - Lower-tier `FV 45-50` prospects only receive cup-of-coffee (<150 PA) smoothing.
         pinfo_up = recent_prospects.get(int(pid))
-        cup_vol_limit = 0.43 * float(mc_cfg.ROOKIE_PROSPECT_BLEND_VOLUME[role])
-        if pinfo_up is not None and base_age <= 25.0 and c_vol < cup_vol_limit and signed_any:
+        elite_sigma_boost = 1.0
+        elite_epistemic_credit = 0.0
+        if pinfo_up is not None and base_age <= 25.5:
             fv_num = float(pinfo_up.get("fv") or 0.0)
             t100 = pinfo_up.get("top_100")
-            if (fv_num >= 50.0) or pd.notna(t100):
-                eff_fv = fv_num if fv_num >= 45.0 else 50.0
-                fv_prime_war = 1.0 + 3.8 * float(np.clip((eff_fv - 45.0) / 25.0, 0.0, 1.0)) ** 1.15
+            is_elite_pedigree = (fv_num >= 55.0) or (pd.notna(t100) and float(t100) <= 50.0)
+            eff_fv = fv_num if fv_num >= 45.0 else (55.0 if is_elite_pedigree else 50.0)
+
+            if is_elite_pedigree:
+                fv_steps = float(np.clip((eff_fv - 55.0) / 5.0, 0.0, 3.0))  # 0 at 55, 1 at 60, 3 at 70
+                if role == "Batter":
+                    stab_limit = 600.0 + 150.0 * fv_steps
+                elif role == "SP":
+                    stab_limit = 140.0 + 35.0 * fv_steps
+                else:
+                    stab_limit = 60.0
+            else:
+                stab_limit = 0.43 * float(mc_cfg.ROOKIE_PROSPECT_BLEND_VOLUME[role]) if signed_any else 0.0
+
+            if stab_limit > 0.0 and c_vol < stab_limit:
+                fv_prime_war = 1.1 + 4.3 * float(np.clip((eff_fv - 45.0) / 25.0, 0.0, 1.0)) ** 1.15
                 if pd.notna(t100) and float(t100) <= 25.0:
-                    fv_prime_war += 0.30 * (1.0 - (float(t100) - 1.0) / 25.0)
+                    fv_prime_war += 0.45 * (1.0 - (float(t100) - 1.0) / 25.0)
                 if role == "RP":
                     fv_prime_war *= 0.42
                 elif role == "SP":
                     fv_prime_war *= 0.90
-                w_mlb_up = float(np.clip(c_vol / max(cup_vol_limit, 1.0), 0.15, 1.0))
+                w_mlb_up = float(np.clip(c_vol / max(stab_limit, 1.0), 0.12, 1.0))
                 for t_idx in range(T):
                     if st_codes[t_idx] == _ST_FA:
                         continue
                     age_t = ages[t_idx]
-                    age_mult = min(1.0, 0.82 + 0.09 * max(0.0, age_t - 20.0)) if age_t < 22.0 else max(0.25, 1.0 - 0.075 * max(0.0, age_t - 28.5))
+                    age_mult = min(1.0, 0.84 + 0.08 * max(0.0, age_t - 20.0)) if age_t < 22.0 else max(0.25, 1.0 - 0.075 * max(0.0, age_t - 28.5))
                     scout_w = fv_prime_war * age_mult * (r_frac if t_idx == 0 else 1.0)
                     mu_w[t_idx] = w_mlb_up * mu_w[t_idx] + (1.0 - w_mlb_up) * scout_w
                     if t_idx >= 1:
-                        pt_sh[t_idx] = max(pt_sh[t_idx], w_mlb_up * pt_sh[t_idx] + (1.0 - w_mlb_up) * 0.85)
+                        pt_sh[t_idx] = max(pt_sh[t_idx], w_mlb_up * pt_sh[t_idx] + (1.0 - w_mlb_up) * 0.92)
+
+                # Pedigree-gated right-tail superstar upside dispersion (P90 reflects Soto/Julio ceiling)
+                if is_elite_pedigree:
+                    rem_scout = 1.0 - w_mlb_up
+                    fv_upside_scale = float(np.clip((eff_fv - 50.0) / 20.0, 0.0, 1.0))  # 0.25 at 55, 0.50 at 60, 1.0 at 70
+                    elite_sigma_boost = 1.0 + 0.45 * fv_upside_scale * rem_scout
+                    elite_epistemic_credit = 0.45 * fv_upside_scale * rem_scout
 
         player_ids.append(int(pid))
         player_roles.append(role)
@@ -558,6 +583,8 @@ def calculate_trade_values(
         pt_share_list.append(pt_sh)
         econ_delta_list.append(econ_d)
         fip_gap_list.append(fip_g)
+        sigma_boost_list.append(elite_sigma_boost)
+        epistemic_credit_list.append(elite_epistemic_credit)
 
     N = len(player_ids)
     if N == 0:
@@ -578,11 +605,13 @@ def calculate_trade_values(
     # Vectorized role parameters (N,)
     role_codes = np.array([0 if r == "Batter" else (1 if r == "SP" else 2) for r in player_roles], dtype=int)
     base_sigmas = np.array([mc_cfg.SIGMA_ESTABLISHED[r] for r in player_roles], dtype=float)
-    player_sigma = base_sigmas * float(mc_cfg.SIGMA_ROOKIE_MULTIPLIER)  # (N,), 1.0x (no rookie variance inflation)
+    sigma_boost = np.array(sigma_boost_list, dtype=float)
+    player_sigma = base_sigmas * float(mc_cfg.SIGMA_ROOKIE_MULTIPLIER) * sigma_boost  # (N,)
 
-    # Epistemic unprovenness weight in (0, 1] for certainty-equivalent risk aversion & endogenous PT washout
+    # Epistemic unprovenness weight in (0, 1] (softened by elite FV>=55 scouting signal)
     epistemic_vols = np.array([mc_cfg.EPISTEMIC_VOLUME[r] for r in player_roles], dtype=float)
-    unproven_w = np.exp(-np.array(career_vols, dtype=float) / np.maximum(epistemic_vols, 1.0))  # (N,)
+    epistemic_credit = np.array(epistemic_credit_list, dtype=float)
+    unproven_w = np.exp(-np.array(career_vols, dtype=float) / np.maximum(epistemic_vols, 1.0)) * (1.0 - epistemic_credit)  # (N,)
     pt_war_thresh = np.array([mc_cfg.ENDOGENOUS_PT_WAR_THRESH[r] for r in player_roles], dtype=float)  # (N,)
 
     # Pre-compute year-level inflation, WORP minimum salary, & epistemic-risk-adjusted discount matrix
