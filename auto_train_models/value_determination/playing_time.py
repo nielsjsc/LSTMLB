@@ -843,15 +843,18 @@ def _skill_earned_batter_pa(
         [100.0, 215.0, 420.0, 565.0, 635.0],
     ))
 
-    if fv is not None and fv >= 45.0 and age <= 26.0:
-        if fv >= 60.0:
-            # Elite 60-70 FV prospects are everyday lineup fixtures (~590-635 PA)
+    current_age = age - float(yr_offset)
+    if fv is not None and fv >= 45.0 and current_age <= 25.5:
+        if fv >= 60.0 and age <= 29.0:
+            # Elite 60-70 FV prospects are everyday lineup fixtures (~590-635 PA) through prime
             pedigree_floor = 585.0 + 4.5 * (fv - 60.0) + 15.0 * yr_offset
-        elif fv >= 55.0:
+            skill_pa = max(skill_pa, min(635.0, pedigree_floor))
+        elif fv >= 55.0 and age <= 28.5:
             pedigree_floor = 510.0 + 15.0 * (fv - 55.0) + 30.0 * yr_offset
-        else:
+            skill_pa = max(skill_pa, min(635.0, pedigree_floor))
+        elif fv < 55.0 and age <= 26.5:
             pedigree_floor = 290.0 + 11.0 * (fv - 45.0) + (38.0 * yr_offset if fv >= 50.0 else 18.0 * yr_offset)
-        skill_pa = max(skill_pa, min(635.0, pedigree_floor))
+            skill_pa = max(skill_pa, min(635.0, pedigree_floor))
 
     return skill_pa
 
@@ -910,14 +913,15 @@ def _estimate_single_batter_pa(
             trailing_pa = sum(p * (w / total_w) for p, w in zip(pas, weights))
             n_seasons = len(pas)
 
+            current_age = age - float(yr_offset)
             if n_seasons == 1:
-                if fv is not None and float(fv) >= 60.0 and age <= 25.0 and trailing_pa < skill_pa:
+                if fv is not None and float(fv) >= 60.0 and current_age <= 25.0 and trailing_pa < skill_pa:
                     # Partial mid-season debut (e.g. 80 G / 339 PA for a 60-70 FV call-up)
-                    # should not drag down healthy full-season Year-2 playing time.
+                    # should not drag down healthy full-season playing time in future years.
                     base_pa = 0.12 * trailing_pa + 0.88 * skill_pa
-                elif fv is not None and float(fv) >= 55.0 and age <= 25.0 and trailing_pa < skill_pa:
+                elif fv is not None and float(fv) >= 55.0 and current_age <= 25.0 and trailing_pa < skill_pa:
                     base_pa = 0.22 * trailing_pa + 0.78 * skill_pa
-                elif has_pedigree and age <= 25.0 and trailing_pa < skill_pa:
+                elif has_pedigree and current_age <= 25.0 and trailing_pa < skill_pa:
                     base_pa = 0.35 * trailing_pa + 0.65 * skill_pa
                 else:
                     base_pa = 0.50 * trailing_pa + 0.50 * skill_pa
@@ -926,7 +930,7 @@ def _estimate_single_batter_pa(
                     rookie_cap = 390.0 + 0.45 * career_pa + 45.0 * yr_offset
                     base_pa = min(base_pa, rookie_cap)
             elif n_seasons == 2:
-                if fv is not None and float(fv) >= 60.0 and age <= 25.0 and career_pa < 600.0 and trailing_pa < skill_pa:
+                if fv is not None and float(fv) >= 60.0 and current_age <= 25.0 and career_pa < 600.0 and trailing_pa < skill_pa:
                     # Sept cup-of-coffee + partial/injured sophomore year on a 60-70 FV regular
                     base_pa = 0.25 * trailing_pa + 0.75 * skill_pa
                 else:
