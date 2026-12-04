@@ -529,10 +529,10 @@ def _run_kalman_panel(
             if valid.any():
                 # Season-level transitory noise floor + PA-scaled sampling noise
                 R_base = season_var_vec[valid] + sigma_obs2_vec[valid] / n_k
-                if is_established_step or has_informative_prior:
+                if is_established_step:
                     # Student-t robust update (Masreliez 1975 / Roth et al. 2013):
-                    # downweights 1-year outlier slumps/surges without damping a veteran's
-                    # initial season against a 0.00 league-average prior (e.g. Aaron Judge).
+                    # downweights 1-year outlier slumps/surges ONLY against an established MLB
+                    # state, never censoring a rookie's debut breakout against a generic prior.
                     z2 = ((obs[valid] - m[valid]) ** 2) / np.maximum(P[valid] + R_base, 1e-12)
                     R = R_base * (robust_nu + z2) / (robust_nu + 1.0)
                 else:

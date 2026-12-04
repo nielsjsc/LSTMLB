@@ -375,7 +375,7 @@ class MarketValuation:
     WORP_HURDLE_FULL = {
         "Batter": 1.15,
         "SP": 0.80,
-        "RP": 0.58,
+        "RP": 0.60,
     }
 
     _calibration_loaded = False

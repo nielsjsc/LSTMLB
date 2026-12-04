@@ -617,16 +617,18 @@ def _history_injury_discount(
     role: str,
     projection_year: int,
     anchor_year: int,
+    include_anchor_season: bool = False,
 ) -> float:
     _load_all_injury_data()
     p_inj = _pit_inj_by_fg.get(int(fg_id)) if _pit_inj_by_fg else None
+    max_hist_yr = int(anchor_year) if (include_anchor_season and int(projection_year) > int(anchor_year)) else int(anchor_year) - 1
     base_rate = BASE_INJURY_RATE_SP if role == "SP" else BASE_INJURY_RATE_RP
     if age > INJURY_AGE_PIVOT:
         base_rate += INJURY_AGE_SLOPE * (age - INJURY_AGE_PIVOT)
     base_rate = min(base_rate, 0.75)
 
     if p_inj is not None and not p_inj.empty:
-        prior = p_inj[p_inj["season"].isin([anchor_year - 1, anchor_year - 2])]
+        prior = p_inj[p_inj["season"].isin([max_hist_yr, max_hist_yr - 1])]
         seasons_injured = prior["season"].nunique()
         if seasons_injured >= 2:
             base_rate += RECURRENCE_ADD_2YR
@@ -641,7 +643,7 @@ def _history_injury_discount(
     if p_hist is not None and not p_hist.empty:
         threshold = DURABILITY_THRESHOLD_SP if role == "SP" else DURABILITY_THRESHOLD_RP
         recent_hist = p_hist[
-            p_hist["season"].between(anchor_year - 3, anchor_year - 1)
+            p_hist["season"].between(max_hist_yr - 2, max_hist_yr)
             & (p_hist["season"] != 2020)
         ]
         durable_count = int((recent_hist["IP"] >= threshold).sum())
@@ -649,11 +651,14 @@ def _history_injury_discount(
         expected_days_lost *= durability_factor
 
         most_recent = p_hist[
-            (p_hist["season"] < anchor_year)
+            (p_hist["season"] <= max_hist_yr)
             & (p_hist["season"] != 2020)
         ]
         if not most_recent.empty:
-            ceiling = _estimate_ip_ceiling(int(fg_id), age, role, anchor_year, anchor_year)
+            ceiling = _estimate_ip_ceiling(
+                int(fg_id), age, role, anchor_year, anchor_year,
+                include_anchor_season=include_anchor_season,
+            )
             if ceiling > 0:
                 achievement = min(1.0, most_recent.iloc[0]["IP"] / ceiling)
                 recent_health_mult = max(
@@ -788,7 +793,8 @@ def estimate_playing_time(
             continue
 
         hist_days_lost = _history_injury_discount(
-            fg_id, age, role, int(projection_year), int(anchor_year)
+            fg_id, age, role, int(projection_year), int(anchor_year),
+            include_anchor_season=include_anchor_season,
         )
         il_fraction = max(0.0, 1.0 - il_days / FULL_SEASON_DAYS) if il_days > 0 else 1.0
         hist_fraction = max(0.20, 1.0 - hist_days_lost / FULL_SEASON_DAYS)
