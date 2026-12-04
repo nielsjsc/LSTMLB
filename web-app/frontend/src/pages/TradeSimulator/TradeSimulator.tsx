@@ -292,56 +292,6 @@ const TradeAnalyzer = () => {
     }
   };
 
-  // Build 3 realistic quick-start trade templates from live data when empty
-  const quickScenarios = useMemo(() => {
-    if (initialLoading || players.length === 0 || prospects.length === 0) return [];
-
-    const buildTemplate = (tA: string, tB: string, label: string) => {
-      const topMlbFromB = players
-        .filter((p) => p.team?.toLowerCase() === tB && (p.trade_value ?? 0) > 15e6 && (p.trade_value ?? 0) < 95e6)
-        .sort((a, b) => (b.trade_value ?? 0) - (a.trade_value ?? 0))[0];
-      if (!topMlbFromB) return null;
-
-      const targetVal = topMlbFromB.trade_value ?? 30e6;
-      const orgProspectsA = prospects
-        .filter((pr) => pr.org?.toLowerCase() === tA && (pr.trade_value ?? 0) > 3e6)
-        .sort((a, b) => (b.trade_value ?? 0) - (a.trade_value ?? 0));
-
-      const pkg: Prospect[] = [];
-      let sum = 0;
-      for (const pr of orgProspectsA) {
-        if (pkg.length >= 2) break;
-        if (sum + (pr.trade_value ?? 0) <= targetVal * 1.35 || pkg.length === 0) {
-          pkg.push(pr);
-          sum += pr.trade_value ?? 0;
-        }
-      }
-      if (pkg.length === 0) return null;
-
-      return {
-        label,
-        teamA: tA,
-        teamB: tB,
-        headline: `${tA.toUpperCase()} acquires ${topMlbFromB.name} (${formatCurrency(topMlbFromB.trade_value)})`,
-        subline: `${tB.toUpperCase()} acquires ${pkg.map((p) => p.name).join(' + ')}`,
-        apply: () =>
-          writeTradeToUrl(
-            tA,
-            tB,
-            [{ asset: topMlbFromB, isProspect: false }],
-            pkg.map((p) => ({ asset: p, isProspect: true })),
-            false
-          ),
-      };
-    };
-
-    return [
-      buildTemplate('bos', 'sea', 'MLB Starter / Prospect Package'),
-      buildTemplate('lad', 'chw', 'Contender Upgrade'),
-      buildTemplate('nym', 'mia', 'Division Deal'),
-    ].filter((x): x is NonNullable<typeof x> => x !== null);
-  }, [initialLoading, players, prospects]);
-
   const renderTeamSelector = (
     side: 'A' | 'B',
     team: string | null,
@@ -579,40 +529,12 @@ const TradeAnalyzer = () => {
               </div>
             </div>
           ) : (
-            /* Clean Quick-Start Templates when 0 or 1 club is chosen */
-            <div className="bg-white rounded-md border border-gray-200 shadow-card p-5">
-              <div className="flex items-center justify-between mb-3">
-                <div>
-                  <h2 className="text-xs font-bold uppercase tracking-wider text-gray-700 font-display">
-                    {teamA || teamB
-                      ? 'Select a second club above to begin adding players'
-                      : 'Select two clubs above — or load an example framework'}
-                  </h2>
-                </div>
-              </div>
-
-              {!teamA && !teamB && quickScenarios.length > 0 && (
-                <div className="grid sm:grid-cols-3 gap-3 mt-2">
-                  {quickScenarios.map((sc, i) => (
-                    <button
-                      key={i}
-                      onClick={sc.apply}
-                      className="text-left p-3.5 rounded border border-gray-200 bg-[#FAF9F6] hover:bg-amber-50/40 hover:border-gray-300 transition-colors"
-                    >
-                      <div className="flex items-center justify-between mb-1.5">
-                        <span className="text-[10px] font-bold uppercase tracking-wider text-gray-400">
-                          {sc.label}
-                        </span>
-                        <span className="text-[11px] font-mono font-bold text-accent-blue">
-                          {sc.teamA.toUpperCase()} &harr; {sc.teamB.toUpperCase()}
-                        </span>
-                      </div>
-                      <p className="text-xs font-semibold text-gray-900 truncate">{sc.headline}</p>
-                      <p className="text-[11px] text-gray-500 truncate mt-0.5">{sc.subline}</p>
-                    </button>
-                  ))}
-                </div>
-              )}
+            <div className="bg-white rounded-md border border-gray-200 shadow-card px-5 py-8 text-center">
+              <p className="text-xs font-medium text-gray-500">
+                {teamA || teamB
+                  ? 'Select a second team above (or search a player) to start building your trade.'
+                  : 'Select two teams above — or search any MLB player or prospect to start building a trade.'}
+              </p>
             </div>
           )}
         </>

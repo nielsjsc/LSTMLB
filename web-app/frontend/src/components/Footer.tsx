@@ -12,7 +12,7 @@ const Footer = () => (
         <Link to="/tradevalues" className="hover:text-gray-800 transition-colors">Trade Values</Link>
         <Link to="/projections" className="hover:text-gray-800 transition-colors">Projections</Link>
         <Link to="/prospects" className="hover:text-gray-800 transition-colors">Prospects</Link>
-        <Link to="/teams" className="hover:text-gray-800 transition-colors">Clubs</Link>
+        <Link to="/teams" className="hover:text-gray-800 transition-colors">Teams</Link>
         <Link to="/tradesimulator" className="hover:text-gray-800 transition-colors">Trade Simulator</Link>
         <Link to="/trades" className="hover:text-gray-800 transition-colors">Past Trades</Link>
         <Link to="/about" className="hover:text-gray-800 transition-colors">Methodology &amp; Contact</Link>

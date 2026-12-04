@@ -23,21 +23,21 @@ const fmtDate = (d: string) => {
 };
 
 /**
- * 30-Club Directory (/teams)
+ * 30-Team Directory (/teams)
  */
 const TeamsDirectory = () => {
   useEffect(() => {
-    document.title = 'MLB Club Hubs | BaseballValues';
+    document.title = 'MLB Teams | BaseballValues';
   }, []);
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 py-7 space-y-5">
       <div>
         <h1 className="text-2xl font-bold text-gray-900 tracking-tight font-display">
-          MLB Club Hubs
+          MLB Teams
         </h1>
         <p className="text-xs text-gray-500 mt-1">
-          Select an organization to inspect MLB surplus value, controlled payroll, top farm assets, and recent trades.
+          Select a team to view its MLB trade assets, payroll commitments, farm system, and recent trades.
         </p>
       </div>
 
@@ -91,15 +91,10 @@ const TeamsDirectory = () => {
 };
 
 /**
- * Single Organization Hub (/teams/:teamCode)
+ * Single Team Page (/teams/:teamCode)
  */
-const TeamHub = () => {
-  const { teamCode } = useParams<{ teamCode?: string }>();
+const TeamDetail = ({ teamCode }: { teamCode: string }) => {
   const [activeTab, setActiveTab] = useState<'mlb' | 'prospects' | 'trades'>('mlb');
-
-  if (!teamCode) {
-    return <TeamsDirectory />;
-  }
 
   const codeLower = teamCode.toLowerCase();
   const codeUpper = teamCode.toUpperCase();
@@ -143,7 +138,7 @@ const TeamHub = () => {
   });
 
   useEffect(() => {
-    document.title = `${teamMeta ? teamMeta.name : codeUpper} Club Hub | BaseballValues`;
+    document.title = `${teamMeta ? teamMeta.name : codeUpper} | BaseballValues`;
   }, [teamMeta, codeUpper]);
 
   const mlbPlayers = mlbData?.players ?? [];
@@ -166,10 +161,10 @@ const TeamHub = () => {
     return (
       <div className="max-w-3xl mx-auto px-4 py-12 text-center">
         <h1 className="text-xl font-bold text-gray-900 font-display mb-2">
-          Club &ldquo;{codeUpper}&rdquo; not found
+          Team &ldquo;{codeUpper}&rdquo; not found
         </h1>
         <Link to="/teams" className="text-xs font-semibold text-accent-blue hover:underline">
-          &larr; Browse all 30 MLB clubs
+          &larr; Browse all 30 MLB teams
         </Link>
       </div>
     );
@@ -183,7 +178,7 @@ const TeamHub = () => {
           to="/teams"
           className="inline-flex items-center gap-1.5 text-xs font-medium text-gray-500 hover:text-gray-900 transition-colors"
         >
-          &larr; All 30 Clubs
+          &larr; All 30 Teams
         </Link>
         <div className="flex items-center gap-2">
           <Link
@@ -479,6 +474,12 @@ const TeamHub = () => {
         ))}
     </div>
   );
+};
+
+const TeamHub = () => {
+  const { teamCode } = useParams<{ teamCode?: string }>();
+  if (!teamCode) return <TeamsDirectory />;
+  return <TeamDetail key={teamCode.toUpperCase()} teamCode={teamCode} />;
 };
 
 export default TeamHub;

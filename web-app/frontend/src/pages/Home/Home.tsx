@@ -19,8 +19,6 @@ const fmtMillions = (v: number | null | undefined, signed = false) => {
   return `$${abs}M`;
 };
 
-const fmtWar = (w: number) => (w >= 0 ? `+${w.toFixed(1)}` : w.toFixed(1));
-
 const fmtDate = (d: string) => {
   const date = new Date(d + 'T12:00:00');
   return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
@@ -86,14 +84,14 @@ const Home = () => {
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2 mb-1">
             <h1 className="text-lg sm:text-xl font-extrabold font-display text-gray-900 tracking-tight">
-              MLB Surplus Valuations &amp; Multi-Year Projections
+              MLB Trade Values, Projections &amp; Trade Simulator
             </h1>
             <span className="text-[10px] font-mono font-semibold uppercase tracking-wider px-2 py-0.5 rounded bg-navy-50 text-navy-700 border border-navy-100">
-              {CURRENT_YEAR} Actuals &middot; {CURRENT_YEAR + 1}&ndash;{CURRENT_YEAR + 14} Forecasts
+              {CURRENT_YEAR} &ndash; {CURRENT_YEAR + 14}
             </span>
           </div>
           <p className="text-xs text-gray-500 max-w-2xl leading-relaxed">
-            Causal Kalman true-talent projections paired with Sattinger-Rosen scarcity pricing and Monte Carlo contract/option simulations across all 30 clubs.
+            Look up contract surplus values, 15-year player projections, and prospect rankings for every MLB player — or build and grade your own trades.
           </p>
         </div>
 
@@ -102,19 +100,13 @@ const Home = () => {
             to="/tradesimulator"
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded bg-navy-700 hover:bg-navy-800 text-white text-xs font-semibold shadow-sm transition-colors"
           >
-            Simulate a Trade &rarr;
+            Trade Simulator &rarr;
           </Link>
           <Link
             to="/teams"
             className="inline-flex items-center gap-1.5 px-3 py-2 rounded border border-gray-300 bg-white hover:bg-gray-50 text-gray-800 text-xs font-semibold transition-colors"
           >
-            30 Club Hubs
-          </Link>
-          <Link
-            to="/about"
-            className="inline-flex items-center px-2.5 py-2 text-xs font-medium text-gray-500 hover:text-gray-900 transition-colors"
-          >
-            Methodology
+            Browse Teams
           </Link>
         </div>
       </div>
@@ -287,9 +279,6 @@ const Home = () => {
                 </div>
                 <div className="flex-1 min-w-0">
                   <div className="text-xs font-medium text-gray-900 truncate">{t.description}</div>
-                </div>
-                <div className="hidden sm:block text-xs text-gray-500 tabular-nums shrink-0">
-                  {fmtWar(t.total_trade_war)} WAR
                 </div>
                 {t.winner && (
                   <div className="text-xs shrink-0 w-20 text-right">
