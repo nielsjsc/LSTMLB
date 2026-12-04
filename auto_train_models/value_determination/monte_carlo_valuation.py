@@ -320,52 +320,6 @@ def _load_career_volume_lookup(as_of_year: int) -> dict[int, dict[str, float]]:
     return vol
 
 
-def _load_recent_xwoba_gap_lookup(as_of_year: int) -> dict[int, float]:
-    """
-    Return PA-weighted recent (last 2 seasons through `as_of_year`) `xwOBA - wOBA`
-    per batter (`IDfg`) for small-sample luck regression. Positive values indicate
-    unlucky actuals (e.g. Samuel Basallo); negative values indicate lucky actuals
-    (e.g. Hao-Yu Lee).
-    """
-    gaps: dict[int, float] = {}
-    frames = []
-    sc_path = Config.Paths.HISTORIC_BATTING_FILE
-    cur_sc = Config.Paths.DATA_DIR / "current_season" / f"mlb_batting_data_{as_of_year}_{as_of_year}_with_statcast.csv"
-    for path in (sc_path, cur_sc):
-        if not path.exists():
-            continue
-        try:
-            cols = pd.read_csv(path, nrows=0).columns
-            if not {"IDfg", "Season", "PA", "wOBA", "xwOBA"}.issubset(cols):
-                continue
-            d = pd.read_csv(path, usecols=["IDfg", "Season", "PA", "wOBA", "xwOBA"], low_memory=False)
-            d["IDfg"] = pd.to_numeric(d["IDfg"], errors="coerce")
-            d["Season"] = pd.to_numeric(d["Season"], errors="coerce")
-            d["PA"] = pd.to_numeric(d["PA"], errors="coerce").fillna(0.0)
-            d["wOBA"] = pd.to_numeric(d["wOBA"], errors="coerce")
-            d["xwOBA"] = pd.to_numeric(d["xwOBA"], errors="coerce")
-            d = d.dropna(subset=["IDfg", "Season", "wOBA", "xwOBA"])
-            d = d[(d["Season"] >= as_of_year - 1) & (d["Season"] <= as_of_year) & (d["PA"] > 0)]
-            if not d.empty:
-                frames.append(d)
-        except Exception:
-            continue
-
-    if not frames:
-        return gaps
-
-    comb = pd.concat(frames, ignore_index=True)
-    comb["IDfg"] = comb["IDfg"].astype(int)
-    comb["Season"] = comb["Season"].astype(int)
-    comb = comb.drop_duplicates(subset=["IDfg", "Season"], keep="last")
-    comb["weighted_gap"] = (comb["xwOBA"] - comb["wOBA"]) * comb["PA"]
-    agg = comb.groupby("IDfg").agg(pa=("PA", "sum"), wgap=("weighted_gap", "sum"))
-    agg = agg[agg["pa"] >= 50.0]
-    for fg, row in agg.iterrows():
-        gaps[int(fg)] = float(np.clip(row["wgap"] / row["pa"], -0.060, 0.060))
-    return gaps
-
-
 def calculate_trade_values(
     df: pd.DataFrame,
     current_year: Optional[int] = None,
@@ -405,7 +359,6 @@ def calculate_trade_values(
             games_map = {}
 
     career_vol_map = _load_career_volume_lookup(current_year)
-    xwoba_gap_map = _load_recent_xwoba_gap_lookup(current_year)
     recent_prospects = load_recent_prospect_info(
         as_of_year=current_year,
         recency_years=Config.Prospects.RECENCY_YEARS,
@@ -565,25 +518,11 @@ def calculate_trade_values(
         if (st_codes == _ST_FA).all():
             continue
 
-        # Empirical Statcast xwOBA - wOBA luck regression for low-sample batters (< 900 career PA):
-        # corrects small-sample BABIP/contact luck before blending with scouting priors
-        # (e.g. Hao-Yu Lee +21 pts lucky -> regressed down; Samuel Basallo -23 pts unlucky -> regressed up).
-        if role == "Batter" and c_vol < 900.0:
-            xgap = xwoba_gap_map.get(int(pid))
-            if xgap is not None and abs(xgap) > 1e-4:
-                luck_w = 0.50 * (1.0 - c_vol / 900.0)
-                war_adj_600 = (xgap / 1.232) * 600.0 / rpw
-                for t_idx in range(T):
-                    if st_codes[t_idx] == _ST_FA:
-                        continue
-                    mu_w[t_idx] += luck_w * war_adj_600 * pt_sh[t_idx] * (r_frac if t_idx == 0 else 1.0)
-
-        # Pedigree- & age-scaled Bayesian scouting prior carry-over on `mu_war`:
-        # - Elite prospects (`FV >= 55` or Top-50, age <= 25.5) retain a smooth scouting prior
-        #   over an age- and pedigree-scaled stabilization sample (younger age 20-21 debuts
-        #   require more PA before early MLB struggles override elite scouting grades).
-        # - Lower-tier `FV 45-50` rookies receive modest stabilization regression (`450 PA`)
-        #   toward their FV-tier expected mean so lucky single-season debuts don't overshoot.
+        # Upstream Causal Kalman (with Fay-Herriot Empirical Bayes FV x Youth priors)
+        # is the single source of truth for expected talent `mu_w`.
+        # Monte Carlo only prices posterior uncertainty (Jovanovic employer learning /
+        # Prasad-Rao small-sample variance): low-sample elite prospects carry wider
+        # upside dispersion (`elite_sigma_boost`) and softer epistemic risk discounting.
         pinfo_up = recent_prospects.get(int(pid))
         elite_sigma_boost = 1.0
         elite_epistemic_credit = 0.0
@@ -591,54 +530,13 @@ def calculate_trade_values(
             fv_num = float(pinfo_up.get("fv") or 0.0)
             t100 = pinfo_up.get("top_100")
             is_elite_pedigree = (fv_num >= 55.0) or (pd.notna(t100) and float(t100) <= 50.0)
-            eff_fv = fv_num if fv_num >= 45.0 else (55.0 if is_elite_pedigree else 50.0)
-
-            age_stab_mult = float(np.clip(1.0 + 0.20 * max(0.0, 23.5 - base_age), 1.0, 1.70))
             if is_elite_pedigree:
-                fv_steps = float(np.clip((eff_fv - 55.0) / 5.0, 0.0, 3.0))  # 0 at 55, 1 at 60, 3 at 70
-                if role == "Batter":
-                    stab_limit = (600.0 + 150.0 * fv_steps) * age_stab_mult
-                elif role == "SP":
-                    stab_limit = (140.0 + 35.0 * fv_steps) * age_stab_mult
-                else:
-                    stab_limit = 60.0 * age_stab_mult
-            else:
-                stab_limit = 450.0 if role == "Batter" else (110.0 if role == "SP" else 45.0)
-
-            if stab_limit > 0.0 and c_vol < stab_limit:
-                # Calibrated to empirical unconditional mean prime WAR by FV tier
-                # (FV 45: 0.9, FV 50: 1.45, FV 55: 2.1, FV 60: 2.8, FV 65: 3.5, FV 70: 4.2)
-                # plus an age-relative-to-MLB premium for age 20-22 `60+ FV` debuts.
-                fv_prime_war = 0.9 + 3.25 * float(np.clip((eff_fv - 45.0) / 25.0, 0.0, 1.0)) ** 1.12
-                if pd.notna(t100) and float(t100) <= 25.0:
-                    fv_prime_war += 0.25 * (1.0 - (float(t100) - 1.0) / 25.0)
-                if eff_fv >= 60.0 and base_age < 23.0:
-                    fv_prime_war = min(4.55, fv_prime_war + 0.18 * (23.0 - base_age))
-                if role == "RP":
-                    fv_prime_war *= 0.42
-                elif role == "SP":
-                    fv_prime_war *= 0.90
-                w_mlb_up = float(np.clip(c_vol / max(stab_limit, 1.0), 0.12, 1.0))
-                for t_idx in range(T):
-                    if st_codes[t_idx] == _ST_FA:
-                        continue
-                    age_t = ages[t_idx]
-                    age_mult = min(1.0, 0.84 + 0.08 * max(0.0, age_t - 20.0)) if age_t < 22.0 else max(0.25, 1.0 - 0.075 * max(0.0, age_t - 28.5))
-                    scout_w = fv_prime_war * age_mult * (r_frac if t_idx == 0 else 1.0)
-                    blended_w = w_mlb_up * mu_w[t_idx] + (1.0 - w_mlb_up) * scout_w
-                    if is_elite_pedigree or signed_any:
-                        mu_w[t_idx] = blended_w
-                    else:
-                        # Non-elite 45-50 FV unsigned rookies: only regress small-sample overshoots downward
-                        # (do not lift sub-replacement <=0.45 WAR players up to 0.9+ WAR).
-                        mu_w[t_idx] = min(mu_w[t_idx], blended_w)
-                    if t_idx >= 1 and is_elite_pedigree:
-                        pt_sh[t_idx] = max(pt_sh[t_idx], w_mlb_up * pt_sh[t_idx] + (1.0 - w_mlb_up) * 0.92)
-
-                # Pedigree-gated right-tail superstar upside dispersion (P90 reflects Soto/Julio ceiling)
-                if is_elite_pedigree:
-                    rem_scout = 1.0 - w_mlb_up
-                    fv_upside_scale = float(np.clip((eff_fv - 50.0) / 20.0, 0.0, 1.0))  # 0.25 at 55, 0.50 at 60, 1.0 at 70
+                eff_fv = fv_num if fv_num >= 55.0 else 55.0
+                fv_steps = float(np.clip((eff_fv - 55.0) / 5.0, 0.0, 3.0))
+                stab_limit = (600.0 + 150.0 * fv_steps) if role == "Batter" else ((140.0 + 35.0 * fv_steps) if role == "SP" else 60.0)
+                if c_vol < stab_limit:
+                    rem_scout = 1.0 - float(np.clip(c_vol / max(stab_limit, 1.0), 0.12, 1.0))
+                    fv_upside_scale = float(np.clip((eff_fv - 50.0) / 20.0, 0.0, 1.0))
                     elite_sigma_boost = 1.0 + 0.45 * fv_upside_scale * rem_scout
                     elite_epistemic_credit = 0.45 * fv_upside_scale * rem_scout
 
