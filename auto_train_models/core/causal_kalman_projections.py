@@ -735,6 +735,19 @@ def causal_kalman_batter_projections(
         return None
 
     env_anchor = _get_target_env_anchor(bat_env, BATTER_COMPONENTS, cutoff_year=cutoff_year)
+    # Dynamically calibrate env_anchor["BABIP"] so a literal 0.000 league-average hitter
+    # composes to LG_WOBA (100.0 wRC+) under compose_all(), eliminating IFFB/SF/IBB drift.
+    from core.stat_composition import LG_WOBA as _LG_WOBA
+    for _ in range(4):
+        _anc_comp = compose_all(
+            k_pct=env_anchor["K%"], bb_pct=env_anchor["BB%"], hbp_pct=env_anchor["HBP%"],
+            iso=env_anchor["ISO"], babip=env_anchor["BABIP"], hr_fb=env_anchor["HR/FB"],
+            gb_pct=env_anchor["GB%"], ld_pct=env_anchor["LD%"], triple_share=DEFAULT_TRIPLE_SHARE,
+        )
+        _woba_err = _anc_comp["wOBA"] - _LG_WOBA
+        if abs(_woba_err) < 1e-5:
+            break
+        env_anchor["BABIP"] = float(np.clip(env_anchor["BABIP"] - _woba_err / 0.56, 0.240, 0.340))
     age_step_comp = _build_aging_step_table(BATTER_COMPONENTS, batting_curves, BATTER_GOOD_SIGN)
     zero_step = np.zeros(len(BATTER_COMPONENTS), dtype=float)
 
@@ -782,9 +795,6 @@ def causal_kalman_batter_projections(
             projected = {}
             for j, stat in enumerate(BATTER_COMPONENTS):
                 val = env_anchor[stat] + float(d_cur[j])
-                # Apply tiny -0.004 BABIP calibration to remove +0.006 compose_all wOBA offset
-                if stat == "BABIP":
-                    val -= 0.0045
                 if stat in BATTER_BOUNDS:
                     lo, hi = BATTER_BOUNDS[stat]
                     val = float(np.clip(val, lo, hi))

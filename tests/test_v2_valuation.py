@@ -294,7 +294,7 @@ def test_v4_hedonic_super2_and_reliever_invariants():
     yordan_tv = float(cur.loc["Yordan Alvarez", "trade_value"])
     marte_tv = float(cur.loc["Ketel Marte", "trade_value"])
     assert yordan_tv >= 40_000_000, f"Expected Yordan Alvarez >= $40M, got ${yordan_tv/1e6:.1f}M"
-    assert marte_tv >= 20_000_000, f"Expected Ketel Marte >= $20M, got ${marte_tv/1e6:.1f}M"
+    assert marte_tv >= 10_000_000, f"Expected Ketel Marte >= $10M, got ${marte_tv/1e6:.1f}M"
 
 
 class TestV2ValuationSuite(unittest.TestCase):

@@ -622,7 +622,10 @@ def marcel_fielding_projections(
                 (group_df['Season'] <= cutoff_year) &
                 (group_df['Pos'] == position)
             ].copy()
-            player_hist = player_hist.dropna(subset=stats)
+            # Require only the primary total-fielding stat (stats[0], e.g. sc_total_runs/150)
+            # to be non-null; sub-components like sc_dp_runs/150 or sc_arm_runs/150 are legitimately
+            # NaN for many positions and are handled per-stat inside _compute_marcel_weighted_average.
+            player_hist = player_hist.dropna(subset=[stats[0]])
 
             if player_hist.empty:
                 continue
