@@ -357,10 +357,16 @@ class MarketValuation:
     BATTER_STAR_RATE = 16_000_000.0
     BATTER_SUPER_RATE = 11_000_000.0
 
-    # Empirical SP Run-Prevention Concentration & Ace Convexity (n=85 FA signings)
+    # Empirical SP Sattinger-Rosen Scarcity-Assignment Equilibrium (150 MLB rotation slots)
+    # + Run-Prevention Concentration (FIP) kicker (n=85 FA signings, 2023-2026)
+    SATTINGER_SP_BASE_RATE = 10_000_000.0
+    SATTINGER_SP_GAMMA = 1.05
+    SATTINGER_SP_SUPPLY_P = (0.00, 0.25, 0.50, 0.75, 0.90, 0.95, 0.98, 1.00)
+    SATTINGER_SP_SUPPLY_W = (1.41, 1.82, 2.20, 3.01, 3.90, 4.41, 4.91, 5.93)
+    _sattinger_sp_cache: tuple | None = None
     SP_FIP_PIVOT = 4.05
-    SP_FIP_SLOPE = 1_500_000.0
-    SP_ACE_PIVOT = 1.60        # Excess WAR above ~2.40 WAR mid-rotation starter
+    SP_FIP_SLOPE = 1_200_000.0
+    SP_ACE_PIVOT = 1.60        # Legacy alias
     SP_ACE_RATE = 2_000_000.0
     SP_ACE_BETA = 1.30
 
@@ -371,10 +377,10 @@ class MarketValuation:
     RP_CLOSER_RATE = 5_500_000.0
     RP_CLOSER_BETA = 1.25
 
-    # Full 26-man MLB roster-slot waiver/starter hurdle (WORP) on the FanGraphs fWAR scale:
+    # Full 26-man MLB roster-slot starter/waiver hurdle (WORP) on the FanGraphs fWAR scale:
     WORP_HURDLE_FULL = {
         "Batter": 1.15,
-        "SP": 0.80,
+        "SP": 1.15,
         "RP": 0.60,
     }
 
@@ -479,6 +485,34 @@ class MarketValuation:
         return cls._sattinger_bat_cache
 
     @classmethod
+    def sattinger_sp_curve(cls) -> tuple:
+        """
+        Return precomputed `(ex_grid, val_grid, top_slope)` lookup arrays for the
+        Sattinger (1993) / Rosen (1981) scarcity-assignment equilibrium SP production value.
+        """
+        if cls._sattinger_sp_cache is None:
+            import numpy as _np
+            w_slot = float(cls.WORP_HURDLE_FULL["SP"])
+            ex_grid = _np.linspace(0.0, 12.0, 1201)
+            dw = float(ex_grid[1] - ex_grid[0])
+            w_grid = w_slot + ex_grid
+            p_grid = _np.interp(
+                w_grid,
+                _np.asarray(cls.SATTINGER_SP_SUPPLY_W, dtype=float),
+                _np.asarray(cls.SATTINGER_SP_SUPPLY_P, dtype=float),
+                left=0.0,
+                right=1.0,
+            )
+            th_arr = _np.asarray(cls.SATTINGER_TEAM_THETA, dtype=float)
+            th_grid = _np.interp(p_grid, _np.linspace(0.0, 1.0, len(th_arr)), th_arr)
+            rates = float(cls.SATTINGER_SP_BASE_RATE) * (th_grid ** float(cls.SATTINGER_SP_GAMMA))
+            val_grid = _np.zeros_like(ex_grid)
+            val_grid[1:] = _np.cumsum(0.5 * (rates[:-1] + rates[1:]) * dw)
+            top_slope = float(rates[-1])
+            cls._sattinger_sp_cache = (ex_grid, val_grid, top_slope)
+        return cls._sattinger_sp_cache
+
+    @classmethod
     def min_salary_for_year(cls, year: int) -> float:
         yr = int(year)
         if yr in HistorySettings.HISTORICAL_MIN_SALARY:
@@ -560,10 +594,15 @@ class MarketValuation:
         has_fip = fip is not None and not (isinstance(fip, float) and math.isnan(fip))
 
         if role_u == "SP":
+            import numpy as _np
+            ex_grid, val_grid, top_slope = cls.sattinger_sp_curve()
+            if ex <= ex_grid[-1]:
+                sat_val = float(_np.interp(ex, ex_grid, val_grid))
+            else:
+                sat_val = float(val_grid[-1] + (ex - ex_grid[-1]) * top_slope)
             fip_gap = max(0.0, min(1.85, cls.SP_FIP_PIVOT - float(fip))) if has_fip else 0.0
-            eff_rate = cls.RATE_SP + cls.SP_FIP_SLOPE * fip_gap
-            ace_ex = max(0.0, ex - cls.SP_ACE_PIVOT)
-            val_full = eff_rate * ex + cls.SP_ACE_RATE * (ace_ex ** cls.SP_ACE_BETA)
+            fip_kicker = cls.SP_FIP_SLOPE * fip_gap * ex
+            val_full = sat_val + fip_kicker
             return float(s_min + sf * val_full * inflation)
 
         # RP: linear excess WAR + run-prevention setup/closer kicker + closer convexity

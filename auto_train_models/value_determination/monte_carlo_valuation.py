@@ -116,12 +116,13 @@ def _hedonic_prod_val(
     ex_clipped = np.minimum(ex, ex_grid[-1])
     val_bat = np.interp(ex_clipped, ex_grid, val_grid) + np.maximum(ex - ex_grid[-1], 0.0) * top_slope
 
-    # SP curve: base rate + Run-Prevention Concentration (FIP) slope + ace convexity
+    # SP curve: Sattinger-Rosen Scarcity-Assignment Equilibrium + Run-Prevention (FIP) kicker
     dz = eff_war - ref_war * sf_safe
+    sp_ex_grid, sp_val_grid, sp_top_slope = mkt_cfg.sattinger_sp_curve()
+    sp_ex_clipped = np.minimum(ex, sp_ex_grid[-1])
+    sp_sat_val = np.interp(sp_ex_clipped, sp_ex_grid, sp_val_grid) + np.maximum(ex - sp_ex_grid[-1], 0.0) * sp_top_slope
     sp_fip_gap = np.clip(fip_gap_0 + 0.15 * dz, 0.0, 1.85)
-    sp_rate = mkt_cfg.RATE_SP + mkt_cfg.SP_FIP_SLOPE * sp_fip_gap
-    sp_ace_ex = np.maximum(ex - mkt_cfg.SP_ACE_PIVOT, 0.0)
-    val_sp = sp_rate * ex + mkt_cfg.SP_ACE_RATE * (sp_ace_ex ** mkt_cfg.SP_ACE_BETA)
+    val_sp = sp_sat_val + mkt_cfg.SP_FIP_SLOPE * sp_fip_gap * ex
 
     # RP curve: sag-free linear base + setup/closer FIP kicker + closer convexity
     # Keep FIP-kicker centered on projected FIP (only modulating when already below pivot)
