@@ -490,14 +490,25 @@ def _run_kalman_panel(
         has_informative_prior = False
         if fh_betas is not None:
             # Fay-Herriot Empirical Bayes linking prior initialized at career start
-            # (NO double-fade: Kalman gain K = P/(P+R) fades prior naturally as volume grows)
-            if c_vol <= 2.0 * stab_vol or (prospect_lookup and pid in prospect_lookup):
+            # (NO double-fade when FV is known: Kalman gain K = P/(P+R) fades prior naturally).
+            # When FV is missing (international stars or draft picks absent from prospect CSVs),
+            # fade the negative unpedigreed AAAA prior smoothly to 0.0 once the player earns
+            # everyday MLB volume (0.45x -> 1.0x stab_vol) so established regulars/internationals
+            # are never permanently penalized as AAAA depth.
+            if fv_val is not None:
                 xv = _fh_covariate_vec(fv_val, first_age)
                 prior_m = np.array([
                     float(np.dot(xv, fh_betas[c])) if c in fh_betas else 0.0
                     for c in active_cols
                 ], dtype=float)
                 has_informative_prior = True
+            elif c_vol < stab_vol:
+                unped_fade = float(np.clip((stab_vol - c_vol) / max(0.55 * stab_vol, 1.0), 0.0, 1.0))
+                xv = _fh_covariate_vec(None, first_age)
+                prior_m = np.array([
+                    float(np.dot(xv, fh_betas[c])) * unped_fade if c in fh_betas else 0.0
+                    for c in active_cols
+                ], dtype=float)
             else:
                 prior_m = np.zeros(len(active_cols), dtype=float)
             z0 = 0.0
