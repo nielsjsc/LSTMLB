@@ -320,10 +320,10 @@ class MarketValuation:
     INFLATION_RATE = 0.04
     DISCOUNT_RATE = 0.13       # Annual GM contention-window + roster/health risk discount rate
 
-    # Sag-free base linear $/excess-WAR rates (2026$)
+    # Sag-free base linear $/excess-WAR rates (2026$, calibrated to 2023-2026 FA market)
     RATE_BATTER = 6_400_000.0
     RATE_SP = 8_600_000.0
-    RATE_RP = 10_000_000.0
+    RATE_RP = 13_500_000.0
     WAR_BETA = 1.38            # Superstar / ace convexity exponent above starter/closer pivot
     PACKAGE_GAMMA = 1.35       # Sub-additive multi-piece package norm exponent
 
@@ -332,8 +332,8 @@ class MarketValuation:
     BATTER_POS_WEIGHT = 0.60
     BATTER_FLD_WEIGHT = 0.35
     BATTER_DEF_FALLBACK_WEIGHT = 0.48
-    BATTER_STAR_PIVOT = 1.00   # Convexity begins above ~1.60 W_econ everyday starter baseline
-    BATTER_STAR_RATE = 4_000_000.0
+    BATTER_STAR_PIVOT = 1.00   # Convexity begins above ~1.80 W_econ everyday starter baseline
+    BATTER_STAR_RATE = 5_500_000.0
 
     # Empirical SP Run-Prevention Concentration & Ace Convexity (n=85 FA signings)
     SP_FIP_PIVOT = 4.05
@@ -342,18 +342,18 @@ class MarketValuation:
     SP_ACE_RATE = 2_000_000.0
     SP_ACE_BETA = 1.30
 
-    # Empirical RP Setup/Closer Run-Prevention Quality & Closer Convexity (n=112 FA signings)
+    # Empirical RP Setup/Closer Run-Prevention Quality & Closer Convexity (n=116 FA signings, 2023-2026)
     RP_FIP_PIVOT = 3.68
-    RP_FIP_BONUS = 9_000_000.0
+    RP_FIP_BONUS = 11_500_000.0
     RP_CLOSER_PIVOT = 0.85     # Excess WAR above ~1.35 WAR elite closer tier
-    RP_CLOSER_RATE = 4_200_000.0
+    RP_CLOSER_RATE = 5_500_000.0
     RP_CLOSER_BETA = 1.25
 
     # Full 26-man MLB roster-slot waiver hurdle (WORP) on the FanGraphs fWAR scale:
     WORP_HURDLE_FULL = {
-        "Batter": 0.60,
+        "Batter": 0.80,
         "SP": 0.80,
-        "RP": 0.50,
+        "RP": 0.58,
     }
 
     _calibration_loaded = False

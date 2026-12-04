@@ -71,7 +71,7 @@ RP_IP_PER_G_BASE = 1.45
 RP_IP_PER_G_DECLINE = 0.015
 
 # ── Batter PA parameters ─────────────────────────────────────────────────────
-FULL_SEASON_PA = 650.0
+FULL_SEASON_PA = 685.0
 CATCHER_MAX_PA = 560.0
 MIN_BENCH_BATTER_PA = 75.0
 MIN_PA_THRESHOLD = 5.0
@@ -839,8 +839,8 @@ def _skill_earned_batter_pa(
     #   eff_wrc >= 118 -> 635 PA (everyday lineup anchor)
     skill_pa = float(np.interp(
         eff_wrc,
-        [76.0, 86.0, 96.0, 105.0, 118.0],
-        [100.0, 215.0, 420.0, 565.0, 635.0],
+        [76.0, 86.0, 96.0, 105.0, 118.0, 140.0],
+        [100.0, 215.0, 420.0, 565.0, 635.0, 675.0],
     ))
 
     current_age = age - float(yr_offset)
