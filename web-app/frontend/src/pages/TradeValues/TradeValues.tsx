@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useTradeValues } from '../../hooks/useApi';
 import TradeValuesTable from '../../components/Tables/TradeValues/TradeValuesTable';
+import TableSkeleton from '../../components/TableSkeleton';
 
 const TEAMS = [
   'ARI', 'ATL', 'ATH', 'BAL', 'BOS', 'CHC', 'CHW', 'CIN', 'CLE', 'COL',
@@ -196,6 +197,8 @@ const TradeValues = () => {
           {error instanceof Error ? error.message : 'Failed to fetch trade values'}
         </div>
       )}
+
+      {!data && loading && <TableSkeleton rows={15} cols={10} />}
 
       {data && (
         <TradeValuesTable

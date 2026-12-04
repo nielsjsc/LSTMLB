@@ -6,6 +6,7 @@ import { getTeamColors } from '../../../../utils/teamColors';
 import { formatCurrency, formatRange, getPositionBadgeClasses } from '../../../../utils/tradeValue';
 import TradeMeter from '../TradeMeter/TradeMeter';
 import ControlYears from '../ControlYears/ControlYears';
+import InfoTooltip from '../../../../components/InfoTooltip';
 
 interface ValueDisplayProps {
   analysis: TradeAnalysis;
@@ -96,6 +97,7 @@ const ValueDisplay: React.FC<ValueDisplayProps> = ({ analysis, team1Name, team2N
 
   const renderTeamTable = (side: TradeSideAnalysis, teamName: string) => {
     const hasConsolidationAdj = Math.abs(side.consolidation_penalty) >= 50_000;
+    const hasCash = Boolean(side.cash_received && Math.abs(side.cash_received) >= 50_000);
     const sideRange = formatRange(side.surplus_p10, side.surplus_p90);
 
     return (
@@ -106,10 +108,11 @@ const ValueDisplay: React.FC<ValueDisplayProps> = ({ analysis, team1Name, team2N
           </h3>
           <span className="text-[11px] text-gray-500 tabular-nums">
             {side.assets.length} {side.assets.length === 1 ? 'asset' : 'assets'}
+            {hasCash ? ' + cash' : ''}
           </span>
         </div>
 
-        {side.assets.length === 0 ? (
+        {side.assets.length === 0 && !hasCash ? (
           <div className="px-4 py-8 text-center text-xs text-gray-400">
             No assets added to {teamName}&apos;s return yet.
           </div>
@@ -125,12 +128,32 @@ const ValueDisplay: React.FC<ValueDisplayProps> = ({ analysis, team1Name, team2N
                   <th className="text-right font-semibold px-3.5 py-2">Surplus</th>
                 </tr>
               </thead>
-              <tbody>{side.assets.map(renderRow)}</tbody>
+              <tbody>
+                {side.assets.map(renderRow)}
+                {hasCash && (
+                  <tr className="border-b border-gray-100 last:border-0 bg-emerald-50/30">
+                    <td colSpan={3} className="px-3.5 py-2 text-xs font-medium text-gray-800">
+                      Cash Considerations / Salary Retention Received
+                    </td>
+                    <td className="px-2 py-2 text-right tabular-nums text-xs text-emerald-700">
+                      -{formatCurrency(side.cash_received)}
+                    </td>
+                    <td className="px-3.5 py-2 text-right tabular-nums text-xs font-bold text-emerald-700">
+                      +{formatCurrency(side.cash_received)}
+                    </td>
+                  </tr>
+                )}
+              </tbody>
               <tfoot>
                 {hasConsolidationAdj && (
                   <tr className="bg-amber-50/50 border-t border-gray-100 text-[11px] text-gray-600">
                     <td colSpan={4} className="px-3.5 py-2 font-medium">
-                      Roster Consolidation Discount (Raw Sum: {formatCurrency(side.raw_surplus_sum)})
+                      <InfoTooltip term="consolidation">
+                        Roster Consolidation Discount
+                      </InfoTooltip>{' '}
+                      <span className="text-gray-400">
+                        (Raw Sum: {formatCurrency(side.raw_surplus_sum)})
+                      </span>
                     </td>
                     <td className="px-3.5 py-2 text-right tabular-nums font-semibold text-amber-800">
                       {formatCurrency(side.consolidation_penalty)}

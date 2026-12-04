@@ -7,6 +7,7 @@ const navLinks = [
   { to: '/tradevalues', label: 'Trade Values', matchPrefix: '/tradevalues' },
   { to: '/projections', label: 'Projections', matchPrefix: '/projections' },
   { to: '/prospects', label: 'Prospects', matchPrefix: '/prospects' },
+  { to: '/teams', label: 'Clubs', matchPrefix: '/teams' },
   { to: '/tradesimulator', label: 'Trade Simulator', matchPrefix: '/tradesimulator' },
   { to: '/trades', label: 'Past Trades', matchPrefix: '/trades' },
   { to: '/about', label: 'Methodology', matchPrefix: '/about' },

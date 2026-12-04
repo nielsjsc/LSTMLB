@@ -162,17 +162,17 @@ const About = () => {
 
       <SectionCard title="1. Causal Kalman State-Space Projections" defaultOpen>
         <p>
-          Rather than relying solely on fixed 3-year weighted averages, BaseballValues models each player&apos;s underlying true talent using a state-space <strong>Causal Kalman Filter</strong> over component skill rates and Statcast process indicators.
+          Rather than relying solely on fixed 3-year weighted averages, BaseballValues models each player&apos;s underlying true talent using a state-space <strong>Causal Kalman Filter</strong> over an 8-stat offensive DAG and Statcast process indicators.
         </p>
         <ul className="list-disc pl-5 space-y-1.5 text-xs text-gray-600">
           <li>
-            <strong>Skill-specific signal-to-noise:</strong> High-stabilization skills (strikeout rate, exit velocity, barrel rate, pitch velocity/movement, swinging-strike rate) update rapidly, while noisy surface outcomes (BABIP, HR/FB, ERA) shrink toward Statcast-informed priors (`xwOBA`, `xERA`, batted-ball quality).
+            <strong>Skill-specific signal-to-noise:</strong> High-stabilization skills (strikeout rate, walk rate, exit velocity, barrel rate, pitch velocity/movement, swinging-strike rate) update rapidly, while noisy surface outcomes (BABIP, HR/FB, ERA) shrink toward Statcast-informed priors (<code>xwOBA</code>, <code>xERA</code>, batted-ball quality).
           </li>
           <li>
-            <strong>Role &amp; workload modeling:</strong> Playing time and starter/reliever roles account for durability track records, age-related attrition, and empirical role survival curves across a 15-year horizon.
+            <strong>Role &amp; workload modeling:</strong> Playing time and starter/reliever roles account for durability track records, single-injury recovery protection, catcher workload caps, and empirical role survival curves across a 15-year horizon.
           </li>
           <li>
-            <strong>Park &amp; defensive context:</strong> Hitting, baserunning, and Statcast fielding run values (`OAA`, framing, arm value) are park-neutralized and aged along position-specific curves.
+            <strong>Park &amp; defensive context:</strong> Hitting, baserunning, and Statcast fielding run values (<code>OAA</code>, framing, arm value) are park-neutralized and aged along position-specific curves.
           </li>
         </ul>
       </SectionCard>
@@ -183,10 +183,10 @@ const About = () => {
         </p>
         <ul className="list-disc pl-5 space-y-1.5 text-xs text-gray-600">
           <li>
-            <strong>Convex WORP pricing:</strong> Roster spots are scarce, so marginal wins above a starter/roster hurdle carry nonlinearly higher front-office value than replacement-level depth. Future $/WAR inflates annually alongside league revenue growth and is discounted to present value.
+            <strong>Sattinger-Rosen scarcity pricing:</strong> Roster spots are scarce, so elite regulars and frontline starters carry strictly convex marginal value above a roster hurdle. Both batters and starting pitchers are priced via a Sattinger-Rosen scarcity-assignment equilibrium anchored to 30-club payrolls, with future $/WAR inflating alongside league revenue growth and discounted to present value.
           </li>
           <li>
-            <strong>Path-dependent Monte Carlo simulation:</strong> Every controlled player is simulated across thousands of correlated career trajectories (`P10`–`P90` bands). Along each path, arbitration raises scale dynamically with cumulative performance, non-profitable arb years are non-tendered, club options are exercised only when positive-EV, and player opt-outs trigger when open-market value exceeds remaining guaranteed money.
+            <strong>Path-dependent Monte Carlo simulation:</strong> Every controlled player is simulated across thousands of correlated career trajectories (<code>P10</code>&ndash;<code>P90</code> bands). Along each path, arbitration raises scale dynamically with cumulative performance, non-profitable arb years are non-tendered, club options are exercised only when positive-EV, and player opt-outs trigger when open-market value exceeds remaining guaranteed money.
           </li>
           <li>
             <strong>Deferrals &amp; CBT accounting:</strong> Heavily deferred contracts are valued at their CBA Article XVI present-value luxury-tax escrow obligation rather than nominal cash payout dates.
@@ -196,13 +196,13 @@ const About = () => {
 
       <SectionCard title="3. Prospect Valuations & Rookie Blending">
         <p>
-          Pre-debut prospects combine consensus scouting Future Value (`20–80 FV`) and tool grades with age-relative Minor League production across `AAA` through `Complex` levels. As rookies accumulate MLB plate appearances or innings, their valuation transitions smoothly from scouting priors into the MLB Kalman state-space filter.
+          Pre-debut prospects combine consensus scouting Future Value (<code>20&ndash;80 FV</code>) and tool grades with age-relative Minor League production across <code>AAA</code> through <code>Complex</code> levels. As rookies accumulate MLB plate appearances or innings, their valuation transitions smoothly from scouting priors into the MLB Kalman state-space filter.
         </p>
       </SectionCard>
 
       <SectionCard title="4. Trade Package Consolidation">
         <p>
-          In the Trade Simulator, trading one elite star for four mid-tier assets applies a 40-man roster consolidation adjustment (`Package Gamma`). Because an acquiring club must clear roster spots and absorb opportunity cost at those positions, multi-asset packages are evaluated on consolidated net impact rather than naive linear sums alone.
+          In the Trade Simulator, trading one elite star for four mid-tier assets applies a 40-man roster consolidation adjustment (<code>Package Gamma</code>). Because an acquiring club must clear roster spots and absorb opportunity cost at those positions, multi-asset packages are evaluated on consolidated net impact rather than naive linear sums alone. Cash considerations and salary retention shift net surplus 1:1.
         </p>
       </SectionCard>
 

@@ -4,30 +4,53 @@ import { Player, Prospect } from '../../../../services/api';
 import { formatCurrency, getPositionBadgeClasses } from '../../../../utils/tradeValue';
 
 interface TeamPlayerListProps {
+  /** The club whose roster is shown here and who is SENDING these assets */
   team: string;
+  /** The partner club RECEIVING these assets */
+  otherTeam: string;
   availablePlayers: Player[];
   availableProspects: Prospect[];
-  receivingAssets: Array<{ asset: Player | Prospect; isProspect: boolean }>;
+  sendingAssets: Array<{ asset: Player | Prospect; isProspect: boolean }>;
   onAssetSelect: (asset: Player | Prospect, isProspect: boolean) => void;
   onAssetRemove: (asset: Player | Prospect, isProspect: boolean) => void;
-  otherTeam: string;
+  cashSentM: number;
+  onCashSentChange: (cashM: number) => void;
 }
+
+const POS_FILTERS = ['ALL', 'SP', 'RP', 'C', 'IF', 'OF'] as const;
+type PosFilter = (typeof POS_FILTERS)[number];
+type SortMode = 'value' | 'control' | 'salary';
+
+const matchesPosFilter = (pos: string | null | undefined, filter: PosFilter): boolean => {
+  if (filter === 'ALL') return true;
+  const p = (pos || '').toUpperCase();
+  if (filter === 'SP') return p.includes('SP') || p === 'P' || p.includes('RHP') || p.includes('LHP');
+  if (filter === 'RP') return p.includes('RP') || p.includes('CL');
+  if (filter === 'C') return p === 'C' || p.startsWith('C/') || p.endsWith('/C');
+  if (filter === 'IF') return ['1B', '2B', '3B', 'SS', 'IF', 'DH'].some((k) => p.includes(k));
+  if (filter === 'OF') return ['OF', 'LF', 'CF', 'RF'].some((k) => p.includes(k));
+  return true;
+};
 
 const TeamPlayerList: React.FC<TeamPlayerListProps> = ({
   team,
+  otherTeam,
   availablePlayers,
   availableProspects,
-  receivingAssets,
+  sendingAssets,
   onAssetSelect,
   onAssetRemove,
-  otherTeam,
+  cashSentM,
+  onCashSentChange,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [activeTab, setActiveTab] = useState<'mlb' | 'prospects'>('mlb');
+  const [posFilter, setPosFilter] = useState<PosFilter>('ALL');
+  const [sortMode, setSortMode] = useState<SortMode>('value');
   const inputRef = useRef<HTMLInputElement>(null);
 
   const isSelected = (candidate: Player | Prospect, isProspect: boolean) =>
-    receivingAssets.some((a) => {
+    sendingAssets.some((a) => {
       if (a.isProspect !== isProspect) return false;
       if (isProspect) return (a.asset as Prospect).id === (candidate as Prospect).id;
       const pA = a.asset as Player;
@@ -37,18 +60,23 @@ const TeamPlayerList: React.FC<TeamPlayerListProps> = ({
 
   const filteredPlayers = availablePlayers
     .filter((p) => !isSelected(p, false))
+    .filter((p) => matchesPosFilter(p.position, posFilter))
     .filter((p) => p.name.toLowerCase().includes(searchQuery.toLowerCase()))
-    .sort((a, b) => (b.trade_value ?? -999e6) - (a.trade_value ?? -999e6));
+    .sort((a, b) => {
+      if (sortMode === 'control') return (b.years_control ?? 0) - (a.years_control ?? 0);
+      if (sortMode === 'salary') return (b.salary_cost ?? 0) - (a.salary_cost ?? 0);
+      return (b.trade_value ?? -999e6) - (a.trade_value ?? -999e6);
+    });
 
   const filteredProspects = availableProspects
     .filter((p) => !isSelected(p, true))
+    .filter((p) => matchesPosFilter(p.position, posFilter))
     .filter((p) => p.name.toLowerCase().includes(searchQuery.toLowerCase()))
     .sort((a, b) => (b.trade_value || 0) - (a.trade_value || 0));
 
-  const packageSum = receivingAssets.reduce(
-    (sum, { asset }) => sum + (asset.trade_value ?? 0),
-    0
-  );
+  const packageSum =
+    sendingAssets.reduce((sum, { asset }) => sum + (asset.trade_value ?? 0), 0) +
+    cashSentM * 1_000_000;
 
   return (
     <div className="bg-white rounded-md border border-gray-200 shadow-card flex flex-col overflow-hidden">
@@ -56,33 +84,34 @@ const TeamPlayerList: React.FC<TeamPlayerListProps> = ({
       <div className="px-4 py-3 bg-gray-50 border-b border-gray-200 flex items-center justify-between">
         <div>
           <h3 className="font-display font-bold text-gray-900 text-sm uppercase tracking-wide">
-            {team.toUpperCase()} Acquires
+            {team.toUpperCase()} Sends
           </h3>
           <p className="text-[11px] text-gray-500">
-            From {otherTeam.toUpperCase()} organization
+            Going to {otherTeam.toUpperCase()}
           </p>
         </div>
         <div className="text-right tabular-nums">
           <div className="text-xs font-bold text-gray-900">
-            {receivingAssets.length > 0 ? formatCurrency(packageSum) : '$0.0M'}
+            {sendingAssets.length > 0 || cashSentM > 0 ? formatCurrency(packageSum) : '$0.0M'}
           </div>
           <div className="text-[10px] text-gray-400">
-            {receivingAssets.length} {receivingAssets.length === 1 ? 'asset' : 'assets'}
+            {sendingAssets.length} {sendingAssets.length === 1 ? 'asset' : 'assets'}
+            {cashSentM > 0 ? ` + $${cashSentM.toFixed(1)}M cash` : ''}
           </div>
         </div>
       </div>
 
       <div className="p-4 flex flex-col gap-3 flex-1">
-        {/* Selected Assets */}
+        {/* Selected Outgoing Assets */}
         <div className="space-y-1.5 min-h-[52px]">
-          {receivingAssets.length === 0 ? (
+          {sendingAssets.length === 0 ? (
             <div className="flex items-center justify-center h-[52px] rounded border border-dashed border-gray-200 bg-[#FAF9F6] px-3">
               <p className="text-gray-400 text-xs">
-                Select MLB players or prospects from {otherTeam.toUpperCase()} below
+                Select {team.toUpperCase()} players or prospects below to send to {otherTeam.toUpperCase()}
               </p>
             </div>
           ) : (
-            receivingAssets.map(({ asset, isProspect }) => {
+            sendingAssets.map(({ asset, isProspect }) => {
               const tv = asset.trade_value ?? 0;
               const isPos = tv >= 0;
               const linkId = isProspect
@@ -160,6 +189,44 @@ const TeamPlayerList: React.FC<TeamPlayerListProps> = ({
           )}
         </div>
 
+        {/* Cash / Salary Retention Control */}
+        <div className="flex items-center justify-between gap-2 px-3 py-2 rounded border border-gray-200 bg-gray-50/70">
+          <label
+            htmlFor={`cash-${team}`}
+            className="text-[11px] font-medium text-gray-600"
+            title="Cash considerations or salary retained by this club (shifts surplus 1:1)"
+          >
+            Cash / Salary Retained ($M)
+          </label>
+          <div className="flex items-center gap-1.5">
+            <span className="text-xs text-gray-400 font-mono">$</span>
+            <input
+              id={`cash-${team}`}
+              type="number"
+              min="0"
+              max="200"
+              step="1"
+              value={cashSentM || ''}
+              onChange={(e) => {
+                const v = parseFloat(e.target.value);
+                onCashSentChange(isNaN(v) || v < 0 ? 0 : Math.min(v, 200));
+              }}
+              placeholder="0"
+              className="w-16 bg-white border border-gray-200 rounded px-2 py-1 text-xs text-right font-mono text-gray-900 focus:outline-none focus:border-gray-400 tabular-nums"
+            />
+            <span className="text-[11px] text-gray-400">M</span>
+            {cashSentM > 0 && (
+              <button
+                onClick={() => onCashSentChange(0)}
+                className="text-[10px] text-gray-400 hover:text-red-600 ml-0.5"
+                title="Clear cash"
+              >
+                &times;
+              </button>
+            )}
+          </div>
+        </div>
+
         {/* Roster Picker */}
         <div className="pt-2 border-t border-gray-100">
           <div className="flex mb-2 bg-gray-100 rounded p-0.5 border border-gray-200">
@@ -174,7 +241,7 @@ const TeamPlayerList: React.FC<TeamPlayerListProps> = ({
                   : 'text-gray-500 hover:text-gray-800'
               }`}
             >
-              MLB Roster ({filteredPlayers.length})
+              {team.toUpperCase()} MLB ({filteredPlayers.length})
             </button>
             <button
               onClick={() => {
@@ -187,8 +254,38 @@ const TeamPlayerList: React.FC<TeamPlayerListProps> = ({
                   : 'text-gray-500 hover:text-gray-800'
               }`}
             >
-              Prospects ({filteredProspects.length})
+              {team.toUpperCase()} Prospects ({filteredProspects.length})
             </button>
+          </div>
+
+          {/* Position pills + Sort toggle */}
+          <div className="flex flex-wrap items-center justify-between gap-1.5 mb-2">
+            <div className="flex items-center gap-1">
+              {POS_FILTERS.map((pf) => (
+                <button
+                  key={pf}
+                  onClick={() => setPosFilter(pf)}
+                  className={`px-2 py-0.5 rounded text-[10px] font-semibold transition-colors ${
+                    posFilter === pf
+                      ? 'bg-navy-700 text-white'
+                      : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+                  }`}
+                >
+                  {pf}
+                </button>
+              ))}
+            </div>
+            {activeTab === 'mlb' && (
+              <select
+                value={sortMode}
+                onChange={(e) => setSortMode(e.target.value as SortMode)}
+                className="text-[11px] bg-white border border-gray-200 rounded px-1.5 py-0.5 text-gray-600 focus:outline-none focus:border-gray-400"
+              >
+                <option value="value">Sort: Surplus</option>
+                <option value="control">Sort: Control</option>
+                <option value="salary">Sort: Salary</option>
+              </select>
+            )}
           </div>
 
           <div className="relative mb-2">
@@ -206,8 +303,8 @@ const TeamPlayerList: React.FC<TeamPlayerListProps> = ({
               type="text"
               placeholder={
                 activeTab === 'mlb'
-                  ? `Search ${otherTeam.toUpperCase()} MLB players...`
-                  : `Search ${otherTeam.toUpperCase()} prospects...`
+                  ? `Search ${team.toUpperCase()} MLB players...`
+                  : `Search ${team.toUpperCase()} prospects...`
               }
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}

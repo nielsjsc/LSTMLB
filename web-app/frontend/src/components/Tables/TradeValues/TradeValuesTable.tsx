@@ -1,6 +1,7 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
 import { TradeValueRankingsResponse } from '../../../services/api';
+import { METRIC_GLOSSARY } from '../../InfoTooltip';
 
 interface TradeValuesTableProps {
   data: TradeValueRankingsResponse;
@@ -110,17 +111,20 @@ const TradeValuesTable: React.FC<TradeValuesTableProps> = ({
               </th>
               {HEADERS.map((h) => {
                 const active = sortBy === h.key;
+                const isSticky = h.key === 'name';
+                const tip = METRIC_GLOSSARY[h.key];
                 return (
                   <th
                     key={h.key}
                     onClick={() => h.sortable && onSort(h.key)}
+                    title={tip}
                     className={`px-3 py-2.5 text-[11px] font-semibold uppercase tracking-wider select-none whitespace-nowrap transition-colors ${
                       h.align === 'right' ? 'text-right' : 'text-left'
-                    } ${h.sortable ? 'cursor-pointer hover:text-gray-900 hover:bg-gray-100/70' : ''} ${
-                      active ? 'text-gray-900 bg-gray-100/60' : 'text-gray-500'
-                    }`}
+                    } ${isSticky ? 'sticky left-0 z-10 bg-gray-50 shadow-[1px_0_0_rgba(0,0,0,0.06)]' : ''} ${
+                      h.sortable ? 'cursor-pointer hover:text-gray-900 hover:bg-gray-100/70' : ''
+                    } ${active ? 'text-gray-900 bg-gray-100/60' : 'text-gray-500'}`}
                   >
-                    <span className="inline-flex items-center gap-1">
+                    <span className={`inline-flex items-center gap-1 ${tip ? 'border-b border-dotted border-gray-300' : ''}`}>
                       {h.align === 'right' && active && (
                         <span className="text-brand-500">{sortDirection === 'asc' ? '↑' : '↓'}</span>
                       )}
@@ -138,15 +142,22 @@ const TradeValuesTable: React.FC<TradeValuesTableProps> = ({
             {data.players.map((p, i) => {
               const rank = rankOffset + i + 1;
               const isNeg = p.trade_value < 0;
+              const isEven = i % 2 === 1;
               return (
                 <tr
                   key={p.fg_id || i}
-                  className="hover:bg-gray-50 even:bg-[#FAF9F6] transition-colors text-[13px]"
+                  className={`group hover:bg-gray-50 transition-colors text-[13px] ${
+                    isEven ? 'bg-[#FAF9F6]' : 'bg-white'
+                  }`}
                 >
                   <td className="pl-4 pr-2 py-2 text-right font-mono text-xs text-gray-400 tabular-nums">
                     {rank}
                   </td>
-                  <td className="px-3 py-2 whitespace-nowrap font-medium">
+                  <td
+                    className={`px-3 py-2 whitespace-nowrap font-medium sticky left-0 z-[1] shadow-[1px_0_0_rgba(0,0,0,0.06)] transition-colors ${
+                      isEven ? 'bg-[#FAF9F6]' : 'bg-white'
+                    } group-hover:bg-gray-50`}
+                  >
                     <Link
                       to={`/players/${p.mlbam_id || p.fg_id}`}
                       className="text-accent-blue hover:underline font-semibold"
@@ -155,7 +166,13 @@ const TradeValuesTable: React.FC<TradeValuesTableProps> = ({
                     </Link>
                   </td>
                   <td className="px-3 py-2 whitespace-nowrap text-xs font-medium text-gray-600">
-                    {p.team}
+                    {p.team && p.team !== 'FA' ? (
+                      <Link to={`/teams/${p.team.toUpperCase()}`} className="hover:text-accent-blue hover:underline">
+                        {p.team}
+                      </Link>
+                    ) : (
+                      p.team
+                    )}
                   </td>
                   <td className="px-3 py-2 whitespace-nowrap text-xs text-gray-600">{p.position}</td>
                   <td className="px-3 py-2 whitespace-nowrap text-right tabular-nums text-gray-600">

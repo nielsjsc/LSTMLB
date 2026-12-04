@@ -73,6 +73,10 @@ export interface PlayerResponse {
   players: Array<
     Player & {
       is_historical?: boolean;
+      is_prospect?: boolean;
+      prospect_id?: number;
+      fv?: string | null;
+      level?: string | null;
       career_war?: number;
       first_year?: number;
       last_year?: number;
@@ -138,6 +142,7 @@ export interface TradeSideAnalysis {
   consolidated_surplus: number;
   raw_surplus_sum: number;
   consolidation_penalty: number;
+  cash_received?: number;
   surplus_p10: number;
   surplus_p90: number;
   control_salary_cost: number;
@@ -163,11 +168,15 @@ export interface TradeAssetRequest {
 export interface TradeRequest {
   side_a_assets: TradeAssetRequest[];
   side_b_assets: TradeAssetRequest[];
+  side_a_cash?: number;
+  side_b_cash?: number;
 }
 
 export const analyzeTrade = async (
   sideAAssets: TradeAssetRequest[],
-  sideBAssets: TradeAssetRequest[]
+  sideBAssets: TradeAssetRequest[],
+  sideACash: number = 0,
+  sideBCash: number = 0
 ): Promise<TradeAnalysis> => {
   const response = await fetch(`${API_BASE}/trades/analyze`, {
     method: 'POST',
@@ -175,6 +184,8 @@ export const analyzeTrade = async (
     body: JSON.stringify({
       side_a_assets: sideAAssets,
       side_b_assets: sideBAssets,
+      side_a_cash: sideACash,
+      side_b_cash: sideBCash,
     }),
   });
 
@@ -234,6 +245,9 @@ export interface PlayerStats {
   isHistorical?: boolean;
   isProspectOnly?: boolean;
   headshot_url?: string;
+  trade_value_rank?: number | null;
+  position_rank?: number | null;
+  primary_position?: string | null;
   prospectData?: {
     prospect_id: number;
     fg_id: string | null;

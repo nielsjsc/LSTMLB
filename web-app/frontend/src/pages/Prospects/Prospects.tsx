@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useProspects } from '../../hooks/useApi';
 import ProspectsTable from '../../components/Tables/Prospects/ProspectTable';
+import TableSkeleton from '../../components/TableSkeleton';
 import { PROSPECT_YEARS, PROSPECT_DEFAULT_YEAR } from '../../config';
 
 type ViewMode = 'grades' | 'stats' | 'all_stats';
@@ -298,6 +299,8 @@ const ProspectsPage = () => {
           {error instanceof Error ? error.message : 'Failed to fetch prospects'}
         </div>
       )}
+
+      {!data && loading && <TableSkeleton rows={15} cols={10} />}
 
       {data && (
         <ProspectsTable

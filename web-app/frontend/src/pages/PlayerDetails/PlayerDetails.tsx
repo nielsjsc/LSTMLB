@@ -31,6 +31,8 @@ import TradeValueChart from '../../components/TradeValueChart';
 import TransactionHistory from '../../components/TransactionHistory';
 import PlayerBioSection from '../../components/PlayerBioSection';
 import PlayerTradeHistory from '../../components/PlayerTradeHistory';
+import PlayerCompareModal from '../../components/PlayerCompareModal';
+import InfoTooltip from '../../components/InfoTooltip';
 import MiLBStatsTable from '../../components/MiLBStatsTable';
 
 // ─── Formatters ──────────────────────────────────────────────
@@ -382,6 +384,7 @@ const PlayerDetails: React.FC = () => {
   const [pastTrades, setPastTrades] = useState<PastTradeDetail[]>([]);
   const [milbStats, setMilbStats] = useState<MiLBStatsResponse | null>(null);
   const [fieldingStats, setFieldingStats] = useState<FieldingStat[]>([]);
+  const [compareOpen, setCompareOpen] = useState(false);
 
   useEffect(() => {
     const fetchPlayer = async () => {
@@ -640,8 +643,8 @@ const PlayerDetails: React.FC = () => {
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-5">
-      {/* Top Back Breadcrumb + Simulate Action */}
-      <div className="flex items-center justify-between gap-3">
+      {/* Top Back Breadcrumb + Compare & Simulate Actions */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <button
           onClick={() => (window.history.length > 1 ? navigate(-1) : navigate('/tradevalues'))}
           className="inline-flex items-center gap-1.5 text-xs font-medium text-gray-500 hover:text-gray-900 transition-colors"
@@ -649,14 +652,24 @@ const PlayerDetails: React.FC = () => {
           <span>&larr;</span> Back
         </button>
 
-        {simHref && (
-          <Link
-            to={simHref}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded border border-gray-300 bg-white hover:bg-gray-50 text-xs font-semibold text-gray-800 shadow-sm transition-colors"
-          >
-            Simulate Trade with {team.toUpperCase()} &rarr;
-          </Link>
-        )}
+        <div className="flex items-center gap-2">
+          {!isHistorical && !player.isProspectOnly && (
+            <button
+              onClick={() => setCompareOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded border border-gray-200 bg-white hover:bg-gray-50 text-xs font-semibold text-gray-700 shadow-sm transition-colors"
+            >
+              Compare Player
+            </button>
+          )}
+          {simHref && (
+            <Link
+              to={simHref}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded border border-gray-300 bg-white hover:bg-gray-50 text-xs font-semibold text-gray-800 shadow-sm transition-colors"
+            >
+              Simulate Trade with {team.toUpperCase()} &rarr;
+            </Link>
+          )}
+        </div>
       </div>
 
       {/* ════════════════════════════════════════════════════
@@ -670,9 +683,18 @@ const PlayerDetails: React.FC = () => {
             <div className="flex-1 min-w-0 w-full">
               {/* Club & Meta Strip */}
               <div className="flex flex-wrap items-center gap-2 mb-1">
-                <span className="text-xs font-bold uppercase tracking-wider text-gray-700">
-                  {isHistorical ? histMeta?.teams?.join(' · ') ?? teamName : teamName}
-                </span>
+                {!isHistorical && Boolean(teamDivisions[teamLower]) ? (
+                  <Link
+                    to={`/teams/${team.toUpperCase()}`}
+                    className="text-xs font-bold uppercase tracking-wider text-accent-blue hover:underline"
+                  >
+                    {teamName}
+                  </Link>
+                ) : (
+                  <span className="text-xs font-bold uppercase tracking-wider text-gray-700">
+                    {isHistorical ? histMeta?.teams?.join(' · ') ?? teamName : teamName}
+                  </span>
+                )}
                 <span className="text-gray-300">&middot;</span>
                 <span className="text-xs font-semibold text-gray-700">{player.position}</span>
                 {!isHistorical && (cur?.age || player.prospectData?.age) && (
@@ -690,6 +712,14 @@ const PlayerDetails: React.FC = () => {
                       {cur.status}
                     </span>
                   </>
+                )}
+                {!isHistorical && player.trade_value_rank != null && (
+                  <span className="text-[11px] font-mono font-semibold px-2 py-0.5 rounded bg-navy-50 text-navy-700 border border-navy-100 tabular-nums">
+                    #{player.trade_value_rank} Overall
+                    {player.position_rank != null && player.primary_position
+                      ? ` · #${player.position_rank} ${player.primary_position}`
+                      : ''}
+                  </span>
                 )}
                 {player.isProspectOnly && (
                   <span className="text-[11px] font-semibold px-2 py-0.5 rounded bg-indigo-50 text-indigo-800 border border-indigo-200">
@@ -712,7 +742,7 @@ const PlayerDetails: React.FC = () => {
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-3 border-t border-gray-100">
                   <div>
                     <span className="text-[10px] font-semibold uppercase tracking-wider text-gray-400 block">
-                      Trade Surplus Value
+                      <InfoTooltip term="trade_value">Trade Surplus Value</InfoTooltip>
                     </span>
                     <span
                       className={`text-xl sm:text-2xl font-bold tabular-nums ${
@@ -727,7 +757,8 @@ const PlayerDetails: React.FC = () => {
                     </span>
                     {displayTradeP10 != null && displayTradeP90 != null && (
                       <span className="text-[11px] text-gray-400 block tabular-nums mt-0.5">
-                        P10–P90: {fmt.dollar(displayTradeP10)} to {fmt.dollar(displayTradeP90)}
+                        <InfoTooltip term="p10_p90">P10–P90</InfoTooltip>:{' '}
+                        {fmt.dollar(displayTradeP10)} to {fmt.dollar(displayTradeP90)}
                       </span>
                     )}
                   </div>
@@ -736,7 +767,7 @@ const PlayerDetails: React.FC = () => {
                     <>
                       <div>
                         <span className="text-[10px] font-semibold uppercase tracking-wider text-gray-400 block">
-                          Control WAR
+                          <InfoTooltip term="control_war">Control WAR</InfoTooltip>
                         </span>
                         <span className="text-xl sm:text-2xl font-bold text-gray-900 tabular-nums">
                           {fmt.war(projWar)}
@@ -748,7 +779,7 @@ const PlayerDetails: React.FC = () => {
 
                       <div>
                         <span className="text-[10px] font-semibold uppercase tracking-wider text-gray-400 block">
-                          Projected Production
+                          <InfoTooltip term="control_production_value">Projected Production</InfoTooltip>
                         </span>
                         <span className="text-xl sm:text-2xl font-bold text-gray-900 tabular-nums">
                           {fmt.dollar(v?.control_production_value)}
@@ -760,7 +791,7 @@ const PlayerDetails: React.FC = () => {
 
                       <div>
                         <span className="text-[10px] font-semibold uppercase tracking-wider text-gray-400 block">
-                          Contract Cost
+                          <InfoTooltip term="control_salary_cost">Contract Cost</InfoTooltip>
                         </span>
                         <span className="text-xl sm:text-2xl font-bold text-gray-800 tabular-nums">
                           {fmt.dollar(v?.control_salary_cost)}
@@ -841,11 +872,51 @@ const PlayerDetails: React.FC = () => {
         </div>
       </div>
 
+      {/* Sticky Section Jump Nav */}
+      <div className="sticky top-[52px] z-20 -mx-4 sm:-mx-6 px-4 sm:px-6 py-2 bg-[#F5F3EE]/95 backdrop-blur-sm border-y border-gray-200/80 flex items-center gap-1.5 overflow-x-auto">
+        {[
+          tradeHistory.length > 0 && { id: 'sec-trajectory', label: 'Value Trajectory' },
+          ((hasPitching && historicalPitching.length > 0) || (showHitting && historicalHitting.length > 0)) && {
+            id: 'sec-mlb-stats',
+            label: 'MLB Stats',
+          },
+          !isHistorical &&
+            ((hasPitching && hasCurrentPitching && projectedPitching.length > 0) ||
+              (showHitting && hasCurrentHitting && projectedHitting.length > 0)) && {
+              id: 'sec-projections',
+              label: 'Projections',
+            },
+          hasFielding && (historicalFielding.length > 0 || projectedFielding.length > 0) && {
+            id: 'sec-fielding',
+            label: 'Fielding',
+          },
+          ((milbStats && (milbStats.hitting.length > 0 || milbStats.pitching.length > 0)) ||
+            player.prospectData) && {
+            id: 'sec-milb',
+            label: 'MiLB & Scouting',
+          },
+          (pastTrades.length > 0 || transactions.length > 0) && {
+            id: 'sec-transactions',
+            label: 'Trades & Log',
+          },
+        ]
+          .filter((x): x is { id: string; label: string } => Boolean(x))
+          .map((sec) => (
+            <a
+              key={sec.id}
+              href={`#${sec.id}`}
+              className="px-2.5 py-1 rounded text-[11px] font-semibold text-gray-600 hover:text-gray-900 hover:bg-white border border-transparent hover:border-gray-200 whitespace-nowrap transition-colors"
+            >
+              {sec.label}
+            </a>
+          ))}
+      </div>
+
       {/* ════════════════════════════════════════════════════
        *  TRADE VALUE TIMELINE
        *  ════════════════════════════════════════════════════ */}
       {tradeHistory.length > 0 && (
-        <div className="rounded-md border border-gray-200 bg-white shadow-card p-5 relative">
+        <div id="sec-trajectory" className="scroll-mt-28 rounded-md border border-gray-200 bg-white shadow-card p-5 relative">
           <div className="flex items-center gap-2.5 mb-3">
             <div className="w-1 h-4 rounded-sm" style={{ backgroundColor: colors.primary }} />
             <h2 className="text-xs font-bold uppercase tracking-wider text-gray-900 font-display">
@@ -865,134 +936,148 @@ const PlayerDetails: React.FC = () => {
        *  STATISTICAL & TRANSACTION TABLES
        *  ════════════════════════════════════════════════════ */}
       <div className="space-y-4 pb-8">
-        {hasPitching && historicalPitching.length > 0 && (
-          <CollapsibleSection title="MLB Pitching Statistics" teamColor={colors.primary} defaultOpen>
-            <CombinedPitchingTable
-              data={historicalPitching.sort((a, b) => b.year - a.year)}
-              showCareerTotals
-            />
-          </CollapsibleSection>
-        )}
-
-        {hasPitching && hasCurrentPitching && projectedPitching.length > 0 && !isHistorical && (
-          <CollapsibleSection
-            title="Multi-Year Pitching Projections"
-            teamColor={colors.primary}
-            defaultOpen
-          >
-            <CombinedPitchingTable
-              data={projectedPitching.sort((a, b) => a.year - b.year)}
-              hideXStats
-            />
-          </CollapsibleSection>
-        )}
-
-        {showHitting && historicalHitting.length > 0 && (
-          <CollapsibleSection
-            title="MLB Batting Statistics"
-            teamColor={colors.primary}
-            defaultOpen={hittingDefaultOpen}
-          >
-            <CombinedHittingTable
-              data={historicalHitting.sort((a, b) => b.year - a.year)}
-              showCareerTotals
-            />
-          </CollapsibleSection>
-        )}
-
-        {showHitting && hasCurrentHitting && projectedHitting.length > 0 && !isHistorical && (
-          <CollapsibleSection
-            title="Multi-Year Batting Projections"
-            teamColor={colors.primary}
-            defaultOpen={hittingDefaultOpen}
-          >
-            <CombinedHittingTable
-              data={projectedHitting.sort((a, b) => a.year - b.year)}
-              hideXStats
-            />
-          </CollapsibleSection>
-        )}
-
-        {hasFielding && historicalFielding.length > 0 && (
-          <CollapsibleSection
-            title="Fielding Statistics"
-            teamColor={colors.primary}
-            defaultOpen={false}
-          >
-            <CombinedFieldingTable
-              data={historicalFielding.sort(
-                (a, b) => b.season - a.season || a.pos.localeCompare(b.pos)
-              )}
-              showCareerTotals
-            />
-          </CollapsibleSection>
-        )}
-
-        {hasFielding && projectedFielding.length > 0 && !isHistorical && (
-          <CollapsibleSection
-            title="Fielding Projections"
-            teamColor={colors.primary}
-            defaultOpen={false}
-          >
-            <CombinedFieldingTable
-              data={(() => {
-                const sorted = projectedFielding.sort(
-                  (a, b) => a.season - b.season || a.pos.localeCompare(b.pos)
-                );
-                const yrs = [...new Set(sorted.map((d) => d.season))].slice(0, 5);
-                return sorted.filter((d) => yrs.includes(d.season));
-              })()}
-              hideTraditional
-            />
-          </CollapsibleSection>
-        )}
-
-        {milbStats && (milbStats.hitting.length > 0 || milbStats.pitching.length > 0) && (
-          <CollapsibleSection
-            title="Minor League Statistics"
-            teamColor={colors.primary}
-            defaultOpen={!!player.isProspectOnly}
-          >
-            <div className="p-4">
-              <MiLBStatsTable stats={milbStats} expandLatest />
-            </div>
-          </CollapsibleSection>
-        )}
-
-        {player.prospectData && (
-          <CollapsibleSection
-            title="Prospect Scouting Profile"
-            teamColor={colors.primary}
-            defaultOpen={!!player.isProspectOnly}
-          >
-            <ProspectProfile prospectData={player.prospectData} teamColor={colors.primary} />
-          </CollapsibleSection>
-        )}
-
-        {pastTrades.length > 0 && (
-          <CollapsibleSection title="Past MLB Trades" teamColor={colors.primary} defaultOpen>
-            <div className="p-4">
-              <PlayerTradeHistory
-                trades={pastTrades}
-                playerMlbId={player?.mlbam_id ?? (playerId ? parseInt(playerId) : 0)}
-                teamColor={colors.primary}
+        <div id="sec-mlb-stats" className="scroll-mt-28 space-y-4">
+          {hasPitching && historicalPitching.length > 0 && (
+            <CollapsibleSection title="MLB Pitching Statistics" teamColor={colors.primary} defaultOpen>
+              <CombinedPitchingTable
+                data={historicalPitching.sort((a, b) => b.year - a.year)}
+                showCareerTotals
               />
-            </div>
-          </CollapsibleSection>
-        )}
+            </CollapsibleSection>
+          )}
 
-        {transactions.length > 0 && (
-          <CollapsibleSection
-            title="Transaction Log"
-            teamColor={colors.primary}
-            defaultOpen={false}
-          >
-            <div className="p-4">
-              <TransactionHistory transactions={transactions} teamColor={colors.primary} />
-            </div>
-          </CollapsibleSection>
-        )}
+          {showHitting && historicalHitting.length > 0 && (
+            <CollapsibleSection
+              title="MLB Batting Statistics"
+              teamColor={colors.primary}
+              defaultOpen={hittingDefaultOpen}
+            >
+              <CombinedHittingTable
+                data={historicalHitting.sort((a, b) => b.year - a.year)}
+                showCareerTotals
+              />
+            </CollapsibleSection>
+          )}
+        </div>
+
+        <div id="sec-projections" className="scroll-mt-28 space-y-4">
+          {hasPitching && hasCurrentPitching && projectedPitching.length > 0 && !isHistorical && (
+            <CollapsibleSection
+              title="Multi-Year Pitching Projections"
+              teamColor={colors.primary}
+              defaultOpen
+            >
+              <CombinedPitchingTable
+                data={projectedPitching.sort((a, b) => a.year - b.year)}
+                hideXStats
+              />
+            </CollapsibleSection>
+          )}
+
+          {showHitting && hasCurrentHitting && projectedHitting.length > 0 && !isHistorical && (
+            <CollapsibleSection
+              title="Multi-Year Batting Projections"
+              teamColor={colors.primary}
+              defaultOpen={hittingDefaultOpen}
+            >
+              <CombinedHittingTable
+                data={projectedHitting.sort((a, b) => a.year - b.year)}
+                hideXStats
+              />
+            </CollapsibleSection>
+          )}
+        </div>
+
+        <div id="sec-fielding" className="scroll-mt-28 space-y-4">
+          {hasFielding && historicalFielding.length > 0 && (
+            <CollapsibleSection
+              title="Fielding Statistics"
+              teamColor={colors.primary}
+              defaultOpen={false}
+            >
+              <CombinedFieldingTable
+                data={historicalFielding.sort(
+                  (a, b) => b.season - a.season || a.pos.localeCompare(b.pos)
+                )}
+                showCareerTotals
+              />
+            </CollapsibleSection>
+          )}
+
+          {hasFielding && projectedFielding.length > 0 && !isHistorical && (
+            <CollapsibleSection
+              title="Fielding Projections"
+              teamColor={colors.primary}
+              defaultOpen={false}
+            >
+              <CombinedFieldingTable
+                data={(() => {
+                  const sorted = projectedFielding.sort(
+                    (a, b) => a.season - b.season || a.pos.localeCompare(b.pos)
+                  );
+                  const yrs = [...new Set(sorted.map((d) => d.season))].slice(0, 5);
+                  return sorted.filter((d) => yrs.includes(d.season));
+                })()}
+                hideTraditional
+              />
+            </CollapsibleSection>
+          )}
+        </div>
+
+        <div id="sec-milb" className="scroll-mt-28 space-y-4">
+          {milbStats && (milbStats.hitting.length > 0 || milbStats.pitching.length > 0) && (
+            <CollapsibleSection
+              title="Minor League Statistics"
+              teamColor={colors.primary}
+              defaultOpen={!!player.isProspectOnly}
+            >
+              <div className="p-4">
+                <MiLBStatsTable stats={milbStats} expandLatest />
+              </div>
+            </CollapsibleSection>
+          )}
+
+          {player.prospectData && (
+            <CollapsibleSection
+              title="Prospect Scouting Profile"
+              teamColor={colors.primary}
+              defaultOpen={!!player.isProspectOnly}
+            >
+              <ProspectProfile prospectData={player.prospectData} teamColor={colors.primary} />
+            </CollapsibleSection>
+          )}
+        </div>
+
+        <div id="sec-transactions" className="scroll-mt-28 space-y-4">
+          {pastTrades.length > 0 && (
+            <CollapsibleSection title="Past MLB Trades" teamColor={colors.primary} defaultOpen>
+              <div className="p-4">
+                <PlayerTradeHistory
+                  trades={pastTrades}
+                  playerMlbId={player?.mlbam_id ?? (playerId ? parseInt(playerId) : 0)}
+                  teamColor={colors.primary}
+                />
+              </div>
+            </CollapsibleSection>
+          )}
+
+          {transactions.length > 0 && (
+            <CollapsibleSection
+              title="Transaction Log"
+              teamColor={colors.primary}
+              defaultOpen={false}
+            >
+              <div className="p-4">
+                <TransactionHistory transactions={transactions} teamColor={colors.primary} />
+              </div>
+            </CollapsibleSection>
+          )}
+        </div>
       </div>
+
+      {compareOpen && (
+        <PlayerCompareModal basePlayer={player} onClose={() => setCompareOpen(false)} />
+      )}
     </div>
   );
 };

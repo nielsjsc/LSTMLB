@@ -1,6 +1,7 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
 import { ProjectionResponse } from '../../../services/api';
+import { METRIC_GLOSSARY } from '../../InfoTooltip';
 
 interface ProjectionsTableProps {
   data: ProjectionResponse;
@@ -132,6 +133,15 @@ const ProjectionsTable: React.FC<ProjectionsTableProps> = ({
         </Link>
       );
     }
+    if (key === 'team') {
+      return row.team && row.team !== 'FA' ? (
+        <Link to={`/teams/${String(row.team).toUpperCase()}`} className="hover:text-accent-blue hover:underline font-medium">
+          {row.team}
+        </Link>
+      ) : (
+        <span>{row.team || '—'}</span>
+      );
+    }
     if (val === undefined || val === null) return '—';
 
     switch (key) {
@@ -235,17 +245,19 @@ const ProjectionsTable: React.FC<ProjectionsTableProps> = ({
               {headers.map((h) => {
                 const active = sortBy === h.key;
                 const isSticky = h.key === 'name';
+                const tip = METRIC_GLOSSARY[h.key];
                 return (
                   <th
                     key={h.key}
                     onClick={() => onSort(h.key)}
+                    title={tip}
                     className={`px-2 py-2.5 text-[10px] font-semibold uppercase tracking-wider cursor-pointer select-none whitespace-nowrap transition-colors ${
                       h.align === 'right' ? 'text-right' : 'text-left'
-                    } ${isSticky ? 'sticky left-0 z-10 bg-gray-50' : ''} ${
+                    } ${isSticky ? 'sticky left-0 z-10 bg-gray-50 shadow-[1px_0_0_rgba(0,0,0,0.06)]' : ''} ${
                       active ? 'text-gray-900 bg-gray-100/80' : 'text-gray-500 hover:text-gray-900 hover:bg-gray-100/60'
                     }`}
                   >
-                    <span className="inline-flex items-center gap-0.5">
+                    <span className={`inline-flex items-center gap-0.5 ${tip ? 'border-b border-dotted border-gray-300' : ''}`}>
                       {h.align === 'right' && active && (
                         <span className="text-brand-500">{sortDirection === 'asc' ? '↑' : '↓'}</span>
                       )}

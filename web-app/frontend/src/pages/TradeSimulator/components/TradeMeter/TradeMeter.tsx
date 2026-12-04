@@ -62,7 +62,7 @@ const TradeMeter: React.FC<TradeMeterProps> = ({
         <span className="text-xs font-bold text-gray-800 w-10 text-right shrink-0">{team2Name}</span>
       </div>
 
-      <div className="flex justify-between mt-1 px-13 text-[10px] text-gray-400 tabular-nums">
+      <div className="flex justify-between mt-1 px-[52px] text-[10px] text-gray-400 tabular-nums">
         <span>+{formatCurrency(MAX_DIFFERENTIAL)} {team1Name}</span>
         <span>Even ($0)</span>
         <span>+{formatCurrency(MAX_DIFFERENTIAL)} {team2Name}</span>

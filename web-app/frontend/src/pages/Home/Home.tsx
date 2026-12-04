@@ -8,7 +8,7 @@ import {
   type PastTradeSummary,
   type Prospect,
 } from '../../services/api';
-import { PROSPECT_DEFAULT_YEAR } from '../../config';
+import { CURRENT_YEAR, PROSPECT_DEFAULT_YEAR } from '../../config';
 
 const fmtMillions = (v: number | null | undefined, signed = false) => {
   if (v == null || isNaN(v)) return '—';
@@ -80,7 +80,45 @@ const Home = () => {
   }, []);
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 py-7 space-y-6">
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-5">
+      {/* Compact Editorial Masthead */}
+      <div className="bg-white rounded-md border border-gray-200 shadow-card px-5 py-4 flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2 mb-1">
+            <h1 className="text-lg sm:text-xl font-extrabold font-display text-gray-900 tracking-tight">
+              MLB Surplus Valuations &amp; Multi-Year Projections
+            </h1>
+            <span className="text-[10px] font-mono font-semibold uppercase tracking-wider px-2 py-0.5 rounded bg-navy-50 text-navy-700 border border-navy-100">
+              {CURRENT_YEAR} Actuals &middot; {CURRENT_YEAR + 1}&ndash;{CURRENT_YEAR + 14} Forecasts
+            </span>
+          </div>
+          <p className="text-xs text-gray-500 max-w-2xl leading-relaxed">
+            Causal Kalman true-talent projections paired with Sattinger-Rosen scarcity pricing and Monte Carlo contract/option simulations across all 30 clubs.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <Link
+            to="/tradesimulator"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded bg-navy-700 hover:bg-navy-800 text-white text-xs font-semibold shadow-sm transition-colors"
+          >
+            Simulate a Trade &rarr;
+          </Link>
+          <Link
+            to="/teams"
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded border border-gray-300 bg-white hover:bg-gray-50 text-gray-800 text-xs font-semibold transition-colors"
+          >
+            30 Club Hubs
+          </Link>
+          <Link
+            to="/about"
+            className="inline-flex items-center px-2.5 py-2 text-xs font-medium text-gray-500 hover:text-gray-900 transition-colors"
+          >
+            Methodology
+          </Link>
+        </div>
+      </div>
+
       {/* Main Grid: Top Trade Values + Top Prospects */}
       <div className="grid grid-cols-1 lg:grid-cols-5 gap-5 items-start">
         <div className="lg:col-span-3 bg-white rounded-md border border-gray-200 shadow-card overflow-hidden">
@@ -128,7 +166,16 @@ const Home = () => {
                         >
                           {p.name}
                         </Link>
-                        <span className="text-gray-400 text-[11px] ml-2">{p.team}</span>
+                        {p.team && p.team !== 'FA' ? (
+                          <Link
+                            to={`/teams/${p.team.toUpperCase()}`}
+                            className="text-gray-400 hover:text-accent-blue hover:underline text-[11px] ml-2"
+                          >
+                            {p.team}
+                          </Link>
+                        ) : (
+                          <span className="text-gray-400 text-[11px] ml-2">{p.team}</span>
+                        )}
                       </td>
                       <td className="px-2 py-2 text-gray-600">{p.position}</td>
                       <td className="px-2 py-2 text-right text-gray-600 tabular-nums hidden sm:table-cell">
@@ -164,7 +211,8 @@ const Home = () => {
             <table className="w-full text-xs border-collapse">
               <thead>
                 <tr className="text-[10px] text-gray-500 uppercase tracking-wider border-b border-gray-200 bg-[#FAF9F6]">
-                  <th className="text-left pl-4 pr-2 py-2 font-semibold">Prospect</th>
+                  <th className="text-right pl-3 pr-1.5 py-2 font-semibold w-7">#</th>
+                  <th className="text-left px-2 py-2 font-semibold">Prospect</th>
                   <th className="text-left px-2 py-2 font-semibold">Pos</th>
                   <th className="text-right px-2 py-2 font-semibold">FV</th>
                   <th className="text-right pl-2 pr-4 py-2 font-semibold">Value</th>
@@ -180,11 +228,21 @@ const Home = () => {
                       key={`${pr.id}-${idx}`}
                       className="hover:bg-gray-50 even:bg-[#FAF9F6] transition-colors"
                     >
-                      <td className="pl-4 pr-2 py-2 whitespace-nowrap">
+                      <td className="pl-3 pr-1.5 py-2 text-right font-mono text-[11px] text-gray-400 tabular-nums">
+                        {idx + 1}
+                      </td>
+                      <td className="px-2 py-2 whitespace-nowrap">
                         <Link to={href} className="text-accent-blue hover:underline font-semibold">
                           {pr.name}
                         </Link>
-                        <span className="text-gray-400 text-[11px] ml-1.5">{pr.org}</span>
+                        {pr.org ? (
+                          <Link
+                            to={`/teams/${pr.org.toUpperCase()}`}
+                            className="text-gray-400 hover:text-accent-blue hover:underline text-[11px] ml-1.5"
+                          >
+                            {pr.org}
+                          </Link>
+                        ) : null}
                       </td>
                       <td className="px-2 py-2 text-gray-600">{pr.position}</td>
                       <td className="px-2 py-2 text-right font-mono font-medium text-gray-700 tabular-nums">

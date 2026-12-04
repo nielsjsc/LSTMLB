@@ -69,6 +69,8 @@ class TradeAsset(BaseModel):
 class TradeRequest(BaseModel):
     side_a_assets: List[TradeAsset] = []
     side_b_assets: List[TradeAsset] = []
+    side_a_cash: float = 0.0
+    side_b_cash: float = 0.0
 
     @model_validator(mode="before")
     @classmethod
@@ -186,7 +188,9 @@ def get_prospect_values(asset: TradeAsset, db: Session) -> Dict[str, Any]:
     }
 
 
-def _summarize_trade_side(assets: List[Dict[str, Any]], gamma: float) -> Dict[str, Any]:
+def _summarize_trade_side(
+    assets: List[Dict[str, Any]], gamma: float, cash_received: float = 0.0
+) -> Dict[str, Any]:
     surpluses = [a["trade_value"] or 0.0 for a in assets]
     consolidated, raw_sum, penalty = _consolidate_package(surpluses, gamma)
 
@@ -195,13 +199,17 @@ def _summarize_trade_side(assets: List[Dict[str, Any]], gamma: float) -> Dict[st
     c_p10, _, _ = _consolidate_package(p10_vals, gamma)
     c_p90, _, _ = _consolidate_package(p90_vals, gamma)
 
+    cash = float(cash_received or 0.0)
+    base_salary = sum(a["control_salary_cost"] or 0 for a in assets)
+
     return {
-        "consolidated_surplus": round(consolidated),
-        "raw_surplus_sum": round(raw_sum),
+        "consolidated_surplus": round(consolidated + cash),
+        "raw_surplus_sum": round(raw_sum + cash),
         "consolidation_penalty": round(penalty),
-        "surplus_p10": round(c_p10),
-        "surplus_p90": round(c_p90),
-        "control_salary_cost": round(sum(a["control_salary_cost"] or 0 for a in assets)),
+        "cash_received": round(cash),
+        "surplus_p10": round(c_p10 + cash),
+        "surplus_p90": round(c_p90 + cash),
+        "control_salary_cost": round(base_salary - cash),
         "control_production_value": round(sum(a["control_production_value"] or 0 for a in assets)),
         "assets": assets,
     }
@@ -222,8 +230,8 @@ def analyze_trade(trade: TradeRequest, db: Session = Depends(get_db)):
         ]
 
         return {
-            "side_a": _summarize_trade_side(side_a_assets, gamma),
-            "side_b": _summarize_trade_side(side_b_assets, gamma),
+            "side_a": _summarize_trade_side(side_a_assets, gamma, trade.side_a_cash),
+            "side_b": _summarize_trade_side(side_b_assets, gamma, trade.side_b_cash),
             "package_gamma": gamma,
         }
     except HTTPException:

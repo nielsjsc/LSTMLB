@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useProjections } from '../../hooks/useApi';
 import ProjectionsTable from '../../components/Tables/Projections/ProjectionsTable';
+import TableSkeleton from '../../components/TableSkeleton';
 import { CURRENT_YEAR } from '../../config';
 
 const FIRST_PROJECTION_YEAR = CURRENT_YEAR + 1; // 2027+
@@ -229,6 +230,8 @@ const ProjectionsPage = () => {
           {error instanceof Error ? error.message : 'Failed to fetch projections'}
         </div>
       )}
+
+      {!data && loading && <TableSkeleton rows={15} cols={10} />}
 
       {data && (
         <ProjectionsTable

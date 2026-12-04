@@ -14,6 +14,7 @@ import About from './pages/About/About';
 import TradeValues from './pages/TradeValues/TradeValues';
 import PastTrades from './pages/PastTrades/PastTrades';
 import TradeDetail from './pages/TradeDetail/TradeDetail';
+import TeamHub from './pages/TeamHub/TeamHub';
 import NotFound from './pages/NotFound/NotFound';
 
 /**
@@ -53,6 +54,8 @@ function App() {
               <Route path="/tradevalues" element={<TradeValues />} />
               <Route path="/trades" element={<PastTrades />} />
               <Route path="/trades/:tradeId" element={<TradeDetail />} />
+              <Route path="/teams" element={<TeamHub />} />
+              <Route path="/teams/:teamCode" element={<TeamHub />} />
               <Route path="*" element={<NotFound />} />
             </Routes>
           </main>

@@ -5,12 +5,16 @@ import { CURRENT_YEAR } from '../../config';
 
 interface PlayerResult {
   id: number;
+  prospect_id?: number;
   mlbam_id: number | null;
   name: string;
   team: string;
   position: string;
   war_bat?: number | null;
   war_pit?: number | null;
+  fv?: string | null;
+  level?: string | null;
+  is_prospect?: boolean;
   is_historical?: boolean;
   career_war?: number;
   first_year?: number;
@@ -20,6 +24,8 @@ interface PlayerResult {
 const PlayerSearch: React.FC<{ enableShortcut?: boolean }> = ({ enableShortcut = false }) => {
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<PlayerResult[]>([]);
+  const [searching, setSearching] = useState(false);
+  const [hasSearched, setHasSearched] = useState(false);
   const [focusedIdx, setFocusedIdx] = useState(-1);
   const [isFocused, setIsFocused] = useState(false);
   const navigate = useNavigate();
@@ -37,6 +43,8 @@ const PlayerSearch: React.FC<{ enableShortcut?: boolean }> = ({ enableShortcut =
     const handler = (e: MouseEvent) => {
       if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
         setResults([]);
+        setHasSearched(false);
+        setSearching(false);
       }
     };
     document.addEventListener('mousedown', handler);
@@ -49,7 +57,12 @@ const PlayerSearch: React.FC<{ enableShortcut?: boolean }> = ({ enableShortcut =
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== '/' || e.metaKey || e.ctrlKey || e.altKey) return;
       const tag = (e.target as HTMLElement | null)?.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (e.target as HTMLElement | null)?.isContentEditable) {
+      if (
+        tag === 'INPUT' ||
+        tag === 'TEXTAREA' ||
+        tag === 'SELECT' ||
+        (e.target as HTMLElement | null)?.isContentEditable
+      ) {
         return;
       }
       e.preventDefault();
@@ -65,33 +78,45 @@ const PlayerSearch: React.FC<{ enableShortcut?: boolean }> = ({ enableShortcut =
 
     if (debounceRef.current) clearTimeout(debounceRef.current);
 
-    if (value.length < 2) {
+    if (value.trim().length < 2) {
       setResults([]);
+      setSearching(false);
+      setHasSearched(false);
       return;
     }
 
+    setSearching(true);
     debounceRef.current = setTimeout(async () => {
       try {
-        const response = await filterPlayers({ year: CURRENT_YEAR, search: value });
-        if (!response || !response.players) return;
-
-        setResults(
-          response.players.map((p: any) => ({
-            id: p.fg_id ?? p.id,
-            mlbam_id: p.mlbam_id,
-            name: p.name,
-            team: p.team,
-            position: p.position,
-            war_bat: p.war_bat,
-            war_pit: p.war_pit,
-            is_historical: p.is_historical ?? false,
-            career_war: p.career_war,
-            first_year: p.first_year,
-            last_year: p.last_year,
-          }))
-        );
+        const response = await filterPlayers({ year: CURRENT_YEAR, search: value.trim() });
+        if (!response || !response.players) {
+          setResults([]);
+        } else {
+          setResults(
+            response.players.map((p: any) => ({
+              id: p.fg_id ?? p.id,
+              prospect_id: p.prospect_id,
+              mlbam_id: p.mlbam_id,
+              name: p.name,
+              team: p.team,
+              position: p.position,
+              war_bat: p.war_bat,
+              war_pit: p.war_pit,
+              fv: p.fv,
+              level: p.level,
+              is_prospect: p.is_prospect ?? false,
+              is_historical: p.is_historical ?? false,
+              career_war: p.career_war,
+              first_year: p.first_year,
+              last_year: p.last_year,
+            }))
+          );
+        }
+        setHasSearched(true);
       } catch {
-        // Ignore transient search errors
+        // Ignore aborted / transient search errors
+      } finally {
+        setSearching(false);
       }
     }, 220);
   };
@@ -99,17 +124,26 @@ const PlayerSearch: React.FC<{ enableShortcut?: boolean }> = ({ enableShortcut =
   const handleSelect = (player: PlayerResult) => {
     setQuery('');
     setResults([]);
+    setHasSearched(false);
+    setSearching(false);
     inputRef.current?.blur();
-    navigate(`/players/${player.mlbam_id || player.id}`);
+    if (player.is_prospect) {
+      navigate(player.mlbam_id ? `/players/${player.mlbam_id}` : `/prospects/${player.prospect_id || player.id}`);
+    } else {
+      navigate(`/players/${player.mlbam_id || player.id}`);
+    }
   };
 
-  const activeResults = results.filter((p) => !p.is_historical);
+  const activeResults = results.filter((p) => !p.is_historical && !p.is_prospect);
+  const prospectResults = results.filter((p) => p.is_prospect);
   const historicalResults = results.filter((p) => p.is_historical);
-  const allFlat = [...activeResults, ...historicalResults];
+  const allFlat = [...activeResults, ...prospectResults, ...historicalResults];
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'Escape') {
       setResults([]);
+      setHasSearched(false);
+      setSearching(false);
       inputRef.current?.blur();
       return;
     }
@@ -134,6 +168,9 @@ const PlayerSearch: React.FC<{ enableShortcut?: boolean }> = ({ enableShortcut =
     return player.position || '—';
   };
 
+  const showDropdown =
+    query.trim().length >= 2 && (searching || allFlat.length > 0 || hasSearched);
+
   let flatIdx = -1;
 
   return (
@@ -156,7 +193,7 @@ const PlayerSearch: React.FC<{ enableShortcut?: boolean }> = ({ enableShortcut =
           onBlur={() => setIsFocused(false)}
           onChange={(e) => handleSearch(e.target.value)}
           onKeyDown={handleKeyDown}
-          placeholder="Find player..."
+          placeholder="Find player or prospect..."
           className="w-full pl-8 pr-8 py-1.5 rounded-md text-xs bg-navy-800/80 border border-navy-600 text-white placeholder-navy-200
                      focus:outline-none focus:ring-1 focus:ring-white/30 focus:border-white/40 focus:bg-navy-800 transition-colors"
         />
@@ -167,51 +204,98 @@ const PlayerSearch: React.FC<{ enableShortcut?: boolean }> = ({ enableShortcut =
         )}
       </div>
 
-      {results.length > 0 && (
+      {showDropdown && (
         <div className="absolute right-0 z-50 w-full sm:w-80 mt-1.5 bg-white border border-gray-200 rounded-md shadow-lg overflow-hidden max-h-80 overflow-y-auto">
-          {activeResults.map((player) => {
-            flatIdx++;
-            const idx = flatIdx;
-            return (
-              <button
-                key={`active-${player.id}`}
-                onClick={() => handleSelect(player)}
-                className={`w-full px-3 py-2 text-left flex items-center justify-between gap-2 transition-colors border-b border-gray-100 last:border-b-0 ${
-                  idx === focusedIdx ? 'bg-gray-100' : 'hover:bg-gray-50'
-                }`}
-              >
-                <span className="text-xs font-semibold text-gray-900 truncate">{player.name}</span>
-                <span className="text-[11px] font-mono text-gray-500 shrink-0">
-                  {player.team?.toUpperCase()} · {formatPosition(player)}
-                </span>
-              </button>
-            );
-          })}
-          {historicalResults.length > 0 && (
+          {searching && allFlat.length === 0 ? (
+            <div className="px-3 py-3 text-xs text-gray-500 flex items-center gap-2">
+              <span className="w-3.5 h-3.5 rounded-full border-2 border-gray-200 border-t-navy-700 animate-spin" />
+              Searching…
+            </div>
+          ) : allFlat.length === 0 ? (
+            <div className="px-3 py-3 text-xs text-gray-500">
+              No players or prospects matching &ldquo;{query.trim()}&rdquo;
+            </div>
+          ) : (
             <>
-              {activeResults.length > 0 && (
-                <div className="px-3 py-1 text-[10px] font-semibold text-gray-500 uppercase tracking-wider bg-gray-50 border-y border-gray-200">
-                  Historical Players
-                </div>
-              )}
-              {historicalResults.map((player) => {
+              {activeResults.map((player) => {
                 flatIdx++;
                 const idx = flatIdx;
                 return (
                   <button
-                    key={`hist-${player.id}`}
+                    key={`active-${player.id}-${player.name}`}
                     onClick={() => handleSelect(player)}
                     className={`w-full px-3 py-2 text-left flex items-center justify-between gap-2 transition-colors border-b border-gray-100 last:border-b-0 ${
                       idx === focusedIdx ? 'bg-gray-100' : 'hover:bg-gray-50'
                     }`}
                   >
-                    <span className="text-xs font-medium text-gray-800 truncate">{player.name}</span>
-                    <span className="text-[11px] font-mono text-gray-400 shrink-0">
-                      {formatPosition(player)} · {player.first_year}&ndash;{player.last_year}
+                    <span className="text-xs font-semibold text-gray-900 truncate">{player.name}</span>
+                    <span className="text-[11px] font-mono text-gray-500 shrink-0">
+                      {player.team?.toUpperCase()} · {formatPosition(player)}
                     </span>
                   </button>
                 );
               })}
+
+              {prospectResults.length > 0 && (
+                <>
+                  <div className="px-3 py-1 text-[10px] font-semibold text-indigo-700 uppercase tracking-wider bg-indigo-50/70 border-y border-gray-200">
+                    Prospects
+                  </div>
+                  {prospectResults.map((player) => {
+                    flatIdx++;
+                    const idx = flatIdx;
+                    return (
+                      <button
+                        key={`pros-${player.prospect_id ?? player.id}-${player.name}`}
+                        onClick={() => handleSelect(player)}
+                        className={`w-full px-3 py-2 text-left flex items-center justify-between gap-2 transition-colors border-b border-gray-100 last:border-b-0 ${
+                          idx === focusedIdx ? 'bg-gray-100' : 'hover:bg-gray-50'
+                        }`}
+                      >
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <span className="text-xs font-semibold text-gray-900 truncate">{player.name}</span>
+                          {player.fv && (
+                            <span className="text-[10px] font-mono font-semibold px-1 rounded bg-amber-50 text-amber-800 border border-amber-200 shrink-0">
+                              FV {player.fv}
+                            </span>
+                          )}
+                        </div>
+                        <span className="text-[11px] font-mono text-gray-500 shrink-0">
+                          {player.team} · {formatPosition(player)}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </>
+              )}
+
+              {historicalResults.length > 0 && (
+                <>
+                  {(activeResults.length > 0 || prospectResults.length > 0) && (
+                    <div className="px-3 py-1 text-[10px] font-semibold text-gray-500 uppercase tracking-wider bg-gray-50 border-y border-gray-200">
+                      Historical Players
+                    </div>
+                  )}
+                  {historicalResults.map((player) => {
+                    flatIdx++;
+                    const idx = flatIdx;
+                    return (
+                      <button
+                        key={`hist-${player.id}-${player.name}`}
+                        onClick={() => handleSelect(player)}
+                        className={`w-full px-3 py-2 text-left flex items-center justify-between gap-2 transition-colors border-b border-gray-100 last:border-b-0 ${
+                          idx === focusedIdx ? 'bg-gray-100' : 'hover:bg-gray-50'
+                        }`}
+                      >
+                        <span className="text-xs font-medium text-gray-800 truncate">{player.name}</span>
+                        <span className="text-[11px] font-mono text-gray-400 shrink-0">
+                          {formatPosition(player)} · {player.first_year}&ndash;{player.last_year}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </>
+              )}
             </>
           )}
         </div>

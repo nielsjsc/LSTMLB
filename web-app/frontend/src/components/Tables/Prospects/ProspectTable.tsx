@@ -1,6 +1,7 @@
 import React from 'react';
 import { ProspectResponse } from '../../../services/api';
 import { Link } from 'react-router-dom';
+import { METRIC_GLOSSARY } from '../../InfoTooltip';
 
 type ViewMode = 'grades' | 'stats' | 'all_stats';
 
@@ -143,7 +144,13 @@ const ProspectsTable: React.FC<ProspectsTableProps> = ({
         );
       }
       case 'org':
-        return <span className="text-xs font-medium text-gray-600">{p.org}</span>;
+        return p.org ? (
+          <Link to={`/teams/${p.org.toUpperCase()}`} className="text-xs font-medium text-gray-600 hover:text-accent-blue hover:underline">
+            {p.org}
+          </Link>
+        ) : (
+          <span className="text-xs text-gray-400">—</span>
+        );
       case 'position':
         return <span className="text-gray-600">{p.position}</span>;
       case 'level':
@@ -199,17 +206,19 @@ const ProspectsTable: React.FC<ProspectsTableProps> = ({
               {headers.map((h) => {
                 const active = sortBy === h.key;
                 const isSticky = h.key === 'name';
+                const tip = METRIC_GLOSSARY[h.key];
                 return (
                   <th
                     key={h.key}
                     onClick={() => onSort(h.key)}
+                    title={tip}
                     className={`px-2 py-2.5 text-[10px] font-semibold uppercase tracking-wider cursor-pointer select-none whitespace-nowrap transition-colors ${
                       h.align === 'right' ? 'text-right' : 'text-left'
-                    } ${isSticky ? 'sticky left-0 z-10 bg-gray-50' : ''} ${
+                    } ${isSticky ? 'sticky left-0 z-10 bg-gray-50 shadow-[1px_0_0_rgba(0,0,0,0.06)]' : ''} ${
                       active ? 'text-gray-900 bg-gray-100/80' : 'text-gray-500 hover:text-gray-900 hover:bg-gray-100/60'
                     }`}
                   >
-                    <span className="inline-flex items-center gap-0.5">
+                    <span className={`inline-flex items-center gap-0.5 ${tip ? 'border-b border-dotted border-gray-300' : ''}`}>
                       {h.align === 'right' && active && (
                         <span className="text-brand-500">{sortDirection === 'asc' ? '↑' : '↓'}</span>
                       )}

@@ -1,4 +1,5 @@
 import React, { useState, useMemo } from 'react';
+import { METRIC_GLOSSARY } from '../../InfoTooltip';
 
 interface CombinedHittingTableProps {
   data: Array<{
@@ -254,15 +255,18 @@ const CombinedHittingTable: React.FC<CombinedHittingTableProps> = ({ data, showC
           <tr className="bg-gray-50 border-b border-gray-200">
             {headers.map((header) => {
               const left = isLeftCol(header.key);
+              const isYear = header.key === 'year';
+              const tip = METRIC_GLOSSARY[header.key];
               return (
                 <th
                   key={header.key}
                   onClick={() => handleSort(header.key)}
+                  title={tip}
                   className={`px-1.5 py-2 text-[10px] font-semibold text-gray-500 uppercase tracking-tight cursor-pointer hover:text-gray-900 hover:bg-gray-100/70 select-none transition-colors whitespace-nowrap ${
                     left ? 'text-left' : 'text-right'
-                  }`}
+                  } ${isYear ? 'sticky left-0 z-20 bg-gray-50 shadow-[1px_0_0_rgba(0,0,0,0.06)]' : ''}`}
                 >
-                  <span className="inline-flex items-center gap-0.5">
+                  <span className={`inline-flex items-center gap-0.5 ${tip ? 'border-b border-dotted border-gray-300' : ''}`}>
                     {!left && sortKey === header.key && (
                       <span className="text-brand-500">{sortDirection === 'asc' ? '↑' : '↓'}</span>
                     )}
@@ -280,18 +284,25 @@ const CombinedHittingTable: React.FC<CombinedHittingTableProps> = ({ data, showC
           {sortedData.map((row, i) => (
             <tr
               key={i}
-              className={`text-[11px] hover:bg-gray-50 transition-colors ${
+              className={`group text-[11px] hover:bg-gray-50 transition-colors ${
                 i % 2 === 0 ? 'bg-white' : 'bg-[#FAF9F6]'
               }`}
             >
               {headers.map((header) => {
                 const left = isLeftCol(header.key);
+                const isYear = header.key === 'year';
                 return (
                   <td
                     key={header.key}
                     className={`px-1.5 py-1.5 whitespace-nowrap ${
                       left ? 'text-left' : 'text-right tabular-nums'
-                    } ${header.key === 'year' || header.key === 'war_bat' ? 'font-semibold text-gray-900' : 'text-gray-700'}`}
+                    } ${header.key === 'year' || header.key === 'war_bat' ? 'font-semibold text-gray-900' : 'text-gray-700'} ${
+                      isYear
+                        ? `sticky left-0 z-[1] shadow-[1px_0_0_rgba(0,0,0,0.06)] ${
+                            i % 2 === 0 ? 'bg-white' : 'bg-[#FAF9F6]'
+                          } group-hover:bg-gray-50`
+                        : ''
+                    }`}
                   >
                     {formatCell(header.key, row[header.key])}
                   </td>
@@ -303,12 +314,13 @@ const CombinedHittingTable: React.FC<CombinedHittingTableProps> = ({ data, showC
             <tr className="bg-gray-50 border-t-2 border-gray-300 text-xs font-bold sticky bottom-0">
               {headers.map((header) => {
                 const left = isLeftCol(header.key);
+                const isYear = header.key === 'year';
                 return (
                   <td
                     key={header.key}
                     className={`px-2 py-2 whitespace-nowrap text-gray-900 ${
                       left ? 'text-left' : 'text-right tabular-nums'
-                    }`}
+                    } ${isYear ? 'sticky left-0 z-10 bg-gray-50 shadow-[1px_0_0_rgba(0,0,0,0.06)]' : ''}`}
                   >
                     {formatCell(header.key, careerTotals[header.key])}
                   </td>

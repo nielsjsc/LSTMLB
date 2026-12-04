@@ -31,7 +31,7 @@ from app.models.prospect import Prospect
 from app.models.trade_value_history import TradeValueHistory
 from app.models.statcast_expected import StatcastExpected
 from app.models.spotrac_transaction import SpotracTransaction
-from app.config import CURRENT_YEAR
+from app.config import CURRENT_YEAR, PROSPECT_DEFAULT_YEAR
 import pandas as pd
 import numpy as np
 
@@ -359,13 +359,62 @@ async def get_players(
             for p in players
         ]
 
+        prospect_results = []
         historical_results = []
         if search and len(search) >= 2:
+            active_mlbam_ids = {p.get("mlbam_id") for p in active_results if p.get("mlbam_id")}
+            active_names_lower = {p["name"].lower() for p in active_results}
+
+            # Include pre-debut prospects in global search
+            try:
+                normalized_search = search.lower().replace(".", "").replace(" ", "")
+                norm_p_name = func.replace(
+                    func.replace(func.lower(Prospect.name), ".", ""),
+                    " ", "",
+                )
+                p_rows = (
+                    db.query(Prospect)
+                    .filter(
+                        Prospect.year == PROSPECT_DEFAULT_YEAR,
+                        norm_p_name.like(f"%{normalized_search}%"),
+                    )
+                    .order_by(func.coalesce(Prospect.trade_value, 0).desc())
+                    .limit(20)
+                    .all()
+                )
+                for pr in p_rows:
+                    if pr.mlbam_id and pr.mlbam_id in active_mlbam_ids:
+                        continue
+                    if pr.name.lower() in active_names_lower:
+                        continue
+                    active_names_lower.add(pr.name.lower())
+                    if pr.mlbam_id:
+                        active_mlbam_ids.add(pr.mlbam_id)
+                    prospect_results.append({
+                        "id": pr.mlbam_id or pr.id,
+                        "prospect_id": pr.id,
+                        "fg_id": pr.fg_id,
+                        "mlbam_id": pr.mlbam_id,
+                        "name": pr.name,
+                        "team": (pr.org or "---").upper(),
+                        "position": pr.position or "Pros",
+                        "status": "prospect",
+                        "age": pr.age,
+                        "fv": pr.fv,
+                        "level": pr.level,
+                        "trade_value": pr.trade_value,
+                        "is_prospect": True,
+                        "is_historical": False,
+                        "value": None,
+                    })
+                    if len(prospect_results) >= 10:
+                        break
+            except Exception as pe:
+                logger.warning(f"Prospect search fallback failed: {pe}")
+
             try:
                 from app.models.historical import HistoricalPlayer
                 q_lower = search.strip().lower()
-                active_mlbam_ids = {p.get("mlbam_id") for p in active_results if p.get("mlbam_id")}
-                active_names_lower = {p["name"].lower() for p in active_results}
                 hist_rows = (
                     db.query(HistoricalPlayer)
                     .filter(HistoricalPlayer.name_lower.contains(q_lower))
@@ -402,7 +451,7 @@ async def get_players(
             except Exception as he:
                 logger.warning(f"Historical search fallback failed: {he}")
 
-        all_results = active_results + historical_results
+        all_results = active_results + prospect_results + historical_results
 
         return {
             "count": len(all_results),
@@ -729,6 +778,37 @@ async def get_player_details(player_id: int, db: Session = Depends(get_db)):
             season_stats = _load_current_season_stats(int(idfg), db=db)
             if season_stats:
                 response["currentSeasonStats"] = season_stats
+
+        # Compute overall and positional trade-value rank for dossier context
+        if current_year_data.trade_value is not None:
+            try:
+                tv_val = float(current_year_data.trade_value)
+                base_rank_q = db.query(func.count(Player.id)).filter(
+                    Player.year == CURRENT_YEAR,
+                    Player.projection_type == "ros",
+                    Player.trade_value.isnot(None),
+                )
+                overall_rank = (
+                    base_rank_q.filter(Player.trade_value > tv_val).scalar() or 0
+                ) + 1
+                response["trade_value_rank"] = int(overall_rank)
+
+                primary_pos = (current_year_data.position or "").split("/")[0].strip()
+                if primary_pos:
+                    pos_rank = (
+                        base_rank_q.filter(
+                            or_(
+                                Player.position == primary_pos,
+                                Player.position.like(f"{primary_pos}/%"),
+                            ),
+                            Player.trade_value > tv_val,
+                        ).scalar()
+                        or 0
+                    ) + 1
+                    response["position_rank"] = int(pos_rank)
+                    response["primary_position"] = primary_pos
+            except Exception as re_err:
+                logger.warning(f"Rank computation failed: {re_err}")
 
         return response
 

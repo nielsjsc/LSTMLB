@@ -77,6 +77,7 @@ const TradeAnalyzer = () => {
   const [error, setError] = useState<string | null>(null);
   const [analysis, setAnalysis] = useState<TradeAnalysis | null>(null);
   const [copied, setCopied] = useState(false);
+  const [quickPlayerQuery, setQuickPlayerQuery] = useState('');
 
   useEffect(() => {
     document.title = 'MLB Trade Simulator | BaseballValues';
@@ -94,6 +95,8 @@ const TradeAnalyzer = () => {
 
   const aInParam = searchParams.get('a_in');
   const bInParam = searchParams.get('b_in');
+  const aCashM = Math.max(0, Number(searchParams.get('a_cash') || 0) || 0);
+  const bCashM = Math.max(0, Number(searchParams.get('b_cash') || 0) || 0);
 
   const teamAReceiving = useMemo(
     () => (initialLoading ? [] : parseAssetTokens(aInParam, players, prospects, teamB)),
@@ -110,7 +113,9 @@ const TradeAnalyzer = () => {
     nextB: string | null,
     nextARec: Array<{ asset: Player | Prospect; isProspect: boolean }>,
     nextBRec: Array<{ asset: Player | Prospect; isProspect: boolean }>,
-    replace = true
+    replace = true,
+    nextACashM = aCashM,
+    nextBCashM = bCashM
   ) => {
     const next = new URLSearchParams();
     if (nextA) next.set('a', nextA.toUpperCase());
@@ -121,13 +126,19 @@ const TradeAnalyzer = () => {
     if (nextBRec.length > 0) {
       next.set('b_in', nextBRec.map((x) => encodeAssetToken(x.asset, x.isProspect)).join(','));
     }
+    if (nextACashM > 0) next.set('a_cash', String(nextACashM));
+    if (nextBCashM > 0) next.set('b_cash', String(nextBCashM));
     setSearchParams(next, { replace });
   };
 
-  // Automatically analyze whenever URL trade assets change
+  // Automatically analyze whenever URL trade assets or cash change
   useEffect(() => {
     if (initialLoading) return;
-    if (!teamA || !teamB || (teamAReceiving.length === 0 && teamBReceiving.length === 0)) {
+    if (
+      !teamA ||
+      !teamB ||
+      (teamAReceiving.length === 0 && teamBReceiving.length === 0 && aCashM === 0 && bCashM === 0)
+    ) {
       setAnalysis(null);
       return;
     }
@@ -149,7 +160,12 @@ const TradeAnalyzer = () => {
             prospect_id: a.isProspect ? (a.asset as Prospect).id : undefined,
           }));
 
-        const res = await analyzeTrade(toReq(teamAReceiving), toReq(teamBReceiving));
+        const res = await analyzeTrade(
+          toReq(teamAReceiving),
+          toReq(teamBReceiving),
+          aCashM * 1_000_000,
+          bCashM * 1_000_000
+        );
         if (!cancelled) {
           setAnalysis(res);
           setError(null);
@@ -168,20 +184,65 @@ const TradeAnalyzer = () => {
     return () => {
       cancelled = true;
     };
-  }, [initialLoading, teamA, teamB, teamAReceiving, teamBReceiving]);
+  }, [initialLoading, teamA, teamB, teamAReceiving, teamBReceiving, aCashM, bCashM]);
 
   const handleTeamChange = (side: 'A' | 'B', nextTeam: string | null) => {
     if (side === 'A') {
-      // Changing Team A invalidates Team B's incoming assets (which came from Team A)
-      writeTradeToUrl(nextTeam, teamB, teamAReceiving, []);
+      // Changing Team A invalidates Team B's incoming assets & cash (which came from Team A)
+      writeTradeToUrl(nextTeam, teamB, teamAReceiving, [], true, aCashM, 0);
     } else {
-      // Changing Team B invalidates Team A's incoming assets (which came from Team B)
-      writeTradeToUrl(teamA, nextTeam, [], teamBReceiving);
+      // Changing Team B invalidates Team A's incoming assets & cash (which came from Team B)
+      writeTradeToUrl(teamA, nextTeam, [], teamBReceiving, true, 0, bCashM);
     }
   };
 
   const handleSwapSides = () => {
-    writeTradeToUrl(teamB, teamA, teamBReceiving, teamAReceiving);
+    writeTradeToUrl(teamB, teamA, teamBReceiving, teamAReceiving, true, bCashM, aCashM);
+  };
+
+  // Quick-start: search any MLB player or prospect across all 30 clubs to start a trade
+  const quickPlayerMatches = useMemo(() => {
+    const q = quickPlayerQuery.trim().toLowerCase();
+    if (q.length < 2 || initialLoading) return [];
+    const mlbMatches = players
+      .filter((p) => p.team && teamDivisions[p.team.toLowerCase()] && p.name.toLowerCase().includes(q))
+      .sort((a, b) => (b.trade_value ?? -999e6) - (a.trade_value ?? -999e6))
+      .slice(0, 6)
+      .map((p) => ({ asset: p as Player | Prospect, isProspect: false, teamCode: p.team.toLowerCase() }));
+    const prosMatches = prospects
+      .filter((pr) => pr.org && teamDivisions[pr.org.toLowerCase()] && pr.name.toLowerCase().includes(q))
+      .sort((a, b) => (b.trade_value ?? 0) - (a.trade_value ?? 0))
+      .slice(0, 4)
+      .map((pr) => ({ asset: pr as Player | Prospect, isProspect: true, teamCode: pr.org.toLowerCase() }));
+    return [...mlbMatches, ...prosMatches].slice(0, 8);
+  }, [quickPlayerQuery, initialLoading, players, prospects]);
+
+  const handleQuickPlayerPick = (
+    asset: Player | Prospect,
+    isProspect: boolean,
+    ownerTeam: string
+  ) => {
+    setQuickPlayerQuery('');
+    if (!teamA) {
+      // Place owner as Club 1 sending this player (goes into b_in)
+      writeTradeToUrl(ownerTeam, teamB === ownerTeam ? null : teamB, [], [{ asset, isProspect }], false, 0, 0);
+    } else if (ownerTeam === teamA) {
+      // Add to Club 1's outgoing package (b_in)
+      const tok = encodeAssetToken(asset, isProspect);
+      const already = teamBReceiving.some((x) => encodeAssetToken(x.asset, x.isProspect) === tok);
+      if (!already) {
+        writeTradeToUrl(teamA, teamB, teamAReceiving, [...teamBReceiving, { asset, isProspect }], false);
+      }
+    } else if (!teamB || ownerTeam === teamB) {
+      // Set owner as Club 2 and add to Club 2's outgoing package (a_in)
+      const tok = encodeAssetToken(asset, isProspect);
+      const already = teamAReceiving.some((x) => encodeAssetToken(x.asset, x.isProspect) === tok);
+      const nextARec = ownerTeam === teamB ? (already ? teamAReceiving : [...teamAReceiving, { asset, isProspect }]) : [{ asset, isProspect }];
+      writeTradeToUrl(teamA, ownerTeam, nextARec, teamBReceiving, false);
+    } else {
+      // Both clubs already chosen and this player is from a 3rd club -> replace Club 2
+      writeTradeToUrl(teamA, ownerTeam, [{ asset, isProspect }], teamBReceiving, false, 0, bCashM);
+    }
   };
 
   const handleAssetAdd = (receivingSide: 'A' | 'B', asset: Player | Prospect, isProspect: boolean) => {
@@ -388,6 +449,59 @@ const TradeAnalyzer = () => {
             </div>
           )}
 
+          {/* Quick-Start Player Search Bar */}
+          {(!teamA || !teamB) && (
+            <div className="relative mb-4">
+              <div className="relative">
+                <svg
+                  className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400 pointer-events-none"
+                  fill="none"
+                  viewBox="0 0 24 24"
+                  stroke="currentColor"
+                  strokeWidth={2}
+                >
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+                </svg>
+                <input
+                  type="text"
+                  value={quickPlayerQuery}
+                  onChange={(e) => setQuickPlayerQuery(e.target.value)}
+                  placeholder={
+                    teamA
+                      ? 'Quick start: search any player or prospect from another club to set Club 2...'
+                      : 'Quick start: search any MLB player or prospect (e.g. Tarik Skubal) to begin a trade...'
+                  }
+                  className="w-full pl-9 pr-4 py-2.5 rounded-md border border-gray-300 bg-white shadow-card text-xs text-gray-900 placeholder-gray-400 focus:outline-none focus:border-navy-600 transition-colors"
+                />
+              </div>
+              {quickPlayerMatches.length > 0 && (
+                <div className="absolute left-0 right-0 z-30 mt-1 bg-white border border-gray-200 rounded-md shadow-lg divide-y divide-gray-100 max-h-64 overflow-y-auto">
+                  {quickPlayerMatches.map(({ asset, isProspect, teamCode }) => (
+                    <button
+                      key={`${isProspect ? 'p' : 'm'}-${encodeAssetToken(asset, isProspect)}`}
+                      onClick={() => handleQuickPlayerPick(asset, isProspect, teamCode)}
+                      className="w-full px-3.5 py-2 text-left hover:bg-amber-50/50 flex items-center justify-between gap-2 transition-colors"
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="px-1.5 py-0.5 rounded bg-navy-700 text-white font-mono text-[10px] font-bold shrink-0">
+                          {teamCode.toUpperCase()}
+                        </span>
+                        <span className="text-xs font-semibold text-gray-900 truncate">{asset.name}</span>
+                        <span className="text-[11px] text-gray-400 shrink-0">
+                          {asset.position}
+                          {isProspect ? ' · Prospect' : ''}
+                        </span>
+                      </div>
+                      <span className="text-xs font-semibold text-gray-700 tabular-nums shrink-0">
+                        {formatCurrency(asset.trade_value)}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
           {/* Club Selector Bar */}
           <div className="grid md:grid-cols-[1fr,auto,1fr] gap-3 items-center mb-6">
             {renderTeamSelector('A', teamA, teamB)}
@@ -425,34 +539,42 @@ const TradeAnalyzer = () => {
                 />
               )}
 
-              {/* Roster Pickers */}
+              {/* Roster Pickers — Left = Club A Sends (Club A's roster), Right = Club B Sends (Club B's roster) */}
               <div className="grid md:grid-cols-2 gap-4">
                 <TeamPlayerList
                   team={teamA}
-                  availablePlayers={players.filter(
-                    (p) => p.team?.toLowerCase() === teamB.toLowerCase()
-                  )}
-                  availableProspects={prospects.filter(
-                    (p) => p.org?.toLowerCase() === teamB.toLowerCase()
-                  )}
-                  receivingAssets={teamAReceiving}
-                  onAssetSelect={(asset, isProspect) => handleAssetAdd('A', asset, isProspect)}
-                  onAssetRemove={(asset, isProspect) => handleAssetRemove('A', asset, isProspect)}
                   otherTeam={teamB}
-                />
-
-                <TeamPlayerList
-                  team={teamB}
                   availablePlayers={players.filter(
                     (p) => p.team?.toLowerCase() === teamA.toLowerCase()
                   )}
                   availableProspects={prospects.filter(
                     (p) => p.org?.toLowerCase() === teamA.toLowerCase()
                   )}
-                  receivingAssets={teamBReceiving}
+                  sendingAssets={teamBReceiving}
                   onAssetSelect={(asset, isProspect) => handleAssetAdd('B', asset, isProspect)}
                   onAssetRemove={(asset, isProspect) => handleAssetRemove('B', asset, isProspect)}
+                  cashSentM={bCashM}
+                  onCashSentChange={(nextM) =>
+                    writeTradeToUrl(teamA, teamB, teamAReceiving, teamBReceiving, true, aCashM, nextM)
+                  }
+                />
+
+                <TeamPlayerList
+                  team={teamB}
                   otherTeam={teamA}
+                  availablePlayers={players.filter(
+                    (p) => p.team?.toLowerCase() === teamB.toLowerCase()
+                  )}
+                  availableProspects={prospects.filter(
+                    (p) => p.org?.toLowerCase() === teamB.toLowerCase()
+                  )}
+                  sendingAssets={teamAReceiving}
+                  onAssetSelect={(asset, isProspect) => handleAssetAdd('A', asset, isProspect)}
+                  onAssetRemove={(asset, isProspect) => handleAssetRemove('A', asset, isProspect)}
+                  cashSentM={aCashM}
+                  onCashSentChange={(nextM) =>
+                    writeTradeToUrl(teamA, teamB, teamAReceiving, teamBReceiving, true, nextM, bCashM)
+                  }
                 />
               </div>
             </div>
