@@ -329,18 +329,18 @@ class MarketValuation:
 
     # Empirical Batter Hedonic Decomposition Weights (n=139 FA signings, R²=0.765)
     # + Piecewise 2026 FA S-Curve on W_econ (excess above 0.80 hurdle):
-    #   Band 1 (0.80 -> 1.50 W_econ, ex in [0.00, 0.70]): $5.5M / W_econ (fringe/depth)
-    #   Band 2 (1.50 -> 4.50 W_econ, ex in [0.70, 3.70]): $15.5M / W_econ (starter -> All-Star)
-    #   Band 3 (4.50+ W_econ,       ex > 3.70):          $10.5M / W_econ (MVP linear taper)
+    #   Band 1 (0.80 -> 2.00 W_econ, ex in [0.00, 1.20]): $6.5M / W_econ (fringe/depth -> avg starter)
+    #   Band 2 (2.00 -> 4.50 W_econ, ex in [1.20, 3.70]): $16.0M / W_econ (above-avg starter -> All-Star)
+    #   Band 3 (4.50+ W_econ,       ex > 3.70):          $11.0M / W_econ (MVP linear taper)
     BATTER_OFF_WEIGHT = 1.00
     BATTER_POS_WEIGHT = 0.60
     BATTER_FLD_WEIGHT = 0.35
     BATTER_DEF_FALLBACK_WEIGHT = 0.48
-    BATTER_STAR_PIVOT = 0.70   # Excess WAR where starter/All-Star slope begins (1.50 W_econ)
+    BATTER_STAR_PIVOT = 1.20   # Excess WAR where All-Star slope begins (2.00 W_econ avg starter line)
     BATTER_SUPER_PIVOT = 3.70  # Excess WAR where MVP linear taper begins (4.50 W_econ)
-    BATTER_DEPTH_RATE = 5_500_000.0
-    BATTER_STAR_RATE = 15_500_000.0
-    BATTER_SUPER_RATE = 10_500_000.0
+    BATTER_DEPTH_RATE = 6_500_000.0
+    BATTER_STAR_RATE = 16_000_000.0
+    BATTER_SUPER_RATE = 11_000_000.0
 
     # Empirical SP Run-Prevention Concentration & Ace Convexity (n=85 FA signings)
     SP_FIP_PIVOT = 4.05
