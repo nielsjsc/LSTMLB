@@ -328,12 +328,19 @@ class MarketValuation:
     PACKAGE_GAMMA = 1.35       # Sub-additive multi-piece package norm exponent
 
     # Empirical Batter Hedonic Decomposition Weights (n=139 FA signings, R²=0.765)
+    # + Piecewise 2026 FA S-Curve on W_econ (excess above 0.80 hurdle):
+    #   Band 1 (0.80 -> 1.50 W_econ, ex in [0.00, 0.70]): $5.5M / W_econ (fringe/depth)
+    #   Band 2 (1.50 -> 4.50 W_econ, ex in [0.70, 3.70]): $15.5M / W_econ (starter -> All-Star)
+    #   Band 3 (4.50+ W_econ,       ex > 3.70):          $10.5M / W_econ (MVP linear taper)
     BATTER_OFF_WEIGHT = 1.00
     BATTER_POS_WEIGHT = 0.60
     BATTER_FLD_WEIGHT = 0.35
     BATTER_DEF_FALLBACK_WEIGHT = 0.48
-    BATTER_STAR_PIVOT = 1.00   # Convexity begins above ~1.80 W_econ everyday starter baseline
-    BATTER_STAR_RATE = 5_500_000.0
+    BATTER_STAR_PIVOT = 0.70   # Excess WAR where starter/All-Star slope begins (1.50 W_econ)
+    BATTER_SUPER_PIVOT = 3.70  # Excess WAR where MVP linear taper begins (4.50 W_econ)
+    BATTER_DEPTH_RATE = 5_500_000.0
+    BATTER_STAR_RATE = 15_500_000.0
+    BATTER_SUPER_RATE = 10_500_000.0
 
     # Empirical SP Run-Prevention Concentration & Ace Convexity (n=85 FA signings)
     SP_FIP_PIVOT = 4.05
@@ -483,9 +490,9 @@ class MarketValuation:
             else:
                 w_econ = w
 
-            # Sub-replacement 1B/DH bats (total WAR <= w_slot) never get lifted above replacement
-            # solely by dampening their negative positional adjustment.
-            if w <= w_slot:
+            # Genuinely sub-replacement 1B/DH bats (total WAR <= 0.35) never get lifted above
+            # replacement solely by dampening their negative positional adjustment.
+            if w <= 0.35 * sf:
                 w_econ = min(w_econ, w)
 
             if w_econ <= 0.0:
@@ -493,8 +500,10 @@ class MarketValuation:
             if w_econ <= w_slot:
                 return float(s_min * (w_econ / max(w_slot, 1e-6)))
             ex = (w_econ - w_slot) / sf
-            star_ex = max(0.0, ex - cls.BATTER_STAR_PIVOT)
-            val_full = cls.RATE_BATTER * ex + cls.BATTER_STAR_RATE * (star_ex ** cls.WAR_BETA)
+            b1 = min(ex, cls.BATTER_STAR_PIVOT)
+            b2 = min(max(0.0, ex - cls.BATTER_STAR_PIVOT), cls.BATTER_SUPER_PIVOT - cls.BATTER_STAR_PIVOT)
+            b3 = max(0.0, ex - cls.BATTER_SUPER_PIVOT)
+            val_full = cls.BATTER_DEPTH_RATE * b1 + cls.BATTER_STAR_RATE * b2 + cls.BATTER_SUPER_RATE * b3
             return float(s_min + sf * val_full * inflation)
 
         if w <= 0.0:
@@ -594,10 +603,10 @@ class MonteCarloConfig:
     }
     BASE_RISK_AVERSION = 0.04      # Mild baseline GM aversion to downside NPV volatility
     EPISTEMIC_RISK_AVERSION = 0.38 # Additional downside semideviation discount for unproven talent
-    EPISTEMIC_RATE_SPREAD = {      # Annual CAPM risk-rate spread added for unproven MLB volume
-        "Batter": 0.14,
-        "SP": 0.19,
-        "RP": 0.18,
+    EPISTEMIC_RATE_SPREAD = {      # Modest additional risk spread for unproven MLB volume (MC already prices sigma & attrition)
+        "Batter": 0.04,
+        "SP": 0.06,
+        "RP": 0.06,
     }
 
     # Endogenous pathwise playing-time washout on non-guaranteed years (t >= 1):

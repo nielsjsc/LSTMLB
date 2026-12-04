@@ -102,18 +102,20 @@ def _hedonic_prod_val(
     is_rp = role_code == 2
 
     # Batters: scale defensive/positional decomposition delta smoothly with realized WAR share
-    # without lifting sub-replacement 1B/DH bats (eff_war <= w_slot) above the waiver hurdle.
+    # without lifting genuinely sub-replacement 1B/DH bats (eff_war <= 0.35 * sf) above replacement.
     scale_share = np.clip(eff_war / np.maximum(ref_war, 0.25), 0.0, 1.0)
     w_bat_raw = np.maximum(eff_war + econ_delta * scale_share * sf_safe, 0.0)
-    w_bat = np.where(eff_war <= w_slot, np.minimum(w_bat_raw, np.maximum(eff_war, 0.0)), w_bat_raw)
+    w_bat = np.where(eff_war <= 0.35 * sf_safe, np.minimum(w_bat_raw, np.maximum(eff_war, 0.0)), w_bat_raw)
     w_eff = np.where(is_bat, w_bat, np.maximum(eff_war, 0.0))
 
     sub_val = s_min * np.clip(w_eff / w_s, 0.0, 1.0)
     ex = np.maximum(w_eff - w_slot, 0.0) / sf_safe
 
-    # Batter curve
-    bat_star_ex = np.maximum(ex - mkt_cfg.BATTER_STAR_PIVOT, 0.0)
-    val_bat = mkt_cfg.RATE_BATTER * ex + mkt_cfg.BATTER_STAR_RATE * (bat_star_ex ** mkt_cfg.WAR_BETA)
+    # Batter piecewise 2026 FA S-curve on W_econ
+    b1 = np.minimum(ex, mkt_cfg.BATTER_STAR_PIVOT)
+    b2 = np.minimum(np.maximum(ex - mkt_cfg.BATTER_STAR_PIVOT, 0.0), mkt_cfg.BATTER_SUPER_PIVOT - mkt_cfg.BATTER_STAR_PIVOT)
+    b3 = np.maximum(ex - mkt_cfg.BATTER_SUPER_PIVOT, 0.0)
+    val_bat = mkt_cfg.BATTER_DEPTH_RATE * b1 + mkt_cfg.BATTER_STAR_RATE * b2 + mkt_cfg.BATTER_SUPER_RATE * b3
 
     # SP curve: base rate + Run-Prevention Concentration (FIP) slope + ace convexity
     dz = eff_war - ref_war * sf_safe
