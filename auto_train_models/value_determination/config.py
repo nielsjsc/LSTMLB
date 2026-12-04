@@ -328,16 +328,31 @@ class MarketValuation:
     PACKAGE_GAMMA = 1.35       # Sub-additive multi-piece package norm exponent
 
     # Empirical Batter Hedonic Decomposition Weights (n=139 FA signings, R²=0.765)
-    # + Piecewise 2026 FA S-Curve on W_econ (excess above 0.80 hurdle):
-    #   Band 1 (0.80 -> 2.00 W_econ, ex in [0.00, 1.20]): $6.5M / W_econ (fringe/depth -> avg starter)
-    #   Band 2 (2.00 -> 4.50 W_econ, ex in [1.20, 3.70]): $16.0M / W_econ (above-avg starter -> All-Star)
-    #   Band 3 (4.50+ W_econ,       ex > 3.70):          $11.0M / W_econ (MVP linear taper)
+    # + Sattinger (1993) / Rosen (1981) Scarcity-Assignment Equilibrium on W_econ:
+    #   W(w) = integral_{w_slot}^{w} base_rate * theta(p(x))^gamma dx
+    #   where p(x) is the empirical MLB 270-slot starting-batter W_econ CDF and
+    #   theta(p) is the 30-team MLB payroll willingness-to-pay distribution (mean=1.0).
+    #   Strictly convex in W_econ (no top-end superstar taper); calibrated to 2023-2026 FA deals.
     BATTER_OFF_WEIGHT = 1.00
     BATTER_POS_WEIGHT = 0.60
     BATTER_FLD_WEIGHT = 0.35
     BATTER_DEF_FALLBACK_WEIGHT = 0.48
-    BATTER_STAR_PIVOT = 1.20   # Excess WAR where All-Star slope begins (2.00 W_econ avg starter line)
-    BATTER_SUPER_PIVOT = 3.70  # Excess WAR where MVP linear taper begins (4.50 W_econ)
+    SATTINGER_BAT_BASE_RATE = 11_200_000.0
+    SATTINGER_BAT_GAMMA = 1.15
+    # Empirical 30-team MLB payroll distribution normalized to mean = 1.0 (sorted ascending)
+    SATTINGER_TEAM_THETA = (
+        0.388, 0.417, 0.485, 0.502, 0.525, 0.559, 0.599, 0.639, 0.674, 0.714,
+        0.754, 0.788, 0.828, 0.868, 0.902, 0.942, 0.982, 1.028, 1.073, 1.113,
+        1.170, 1.227, 1.285, 1.359, 1.439, 1.530, 1.627, 1.741, 1.855, 1.998,
+    )
+    # Empirical 270-slot MLB starting-batter W_econ supply quantiles (p -> W_econ)
+    SATTINGER_BAT_SUPPLY_P = (0.00, 0.25, 0.50, 0.75, 0.90, 0.95, 0.98, 1.00)
+    SATTINGER_BAT_SUPPLY_W = (0.79, 1.16, 1.72, 2.53, 3.33, 4.03, 4.65, 8.40)
+    _sattinger_bat_cache: tuple | None = None
+
+    # Legacy alias constants kept for backward compatibility
+    BATTER_STAR_PIVOT = 1.20
+    BATTER_SUPER_PIVOT = 3.70
     BATTER_DEPTH_RATE = 6_500_000.0
     BATTER_STAR_RATE = 16_000_000.0
     BATTER_SUPER_RATE = 11_000_000.0
@@ -356,9 +371,9 @@ class MarketValuation:
     RP_CLOSER_RATE = 5_500_000.0
     RP_CLOSER_BETA = 1.25
 
-    # Full 26-man MLB roster-slot waiver hurdle (WORP) on the FanGraphs fWAR scale:
+    # Full 26-man MLB roster-slot waiver/starter hurdle (WORP) on the FanGraphs fWAR scale:
     WORP_HURDLE_FULL = {
-        "Batter": 0.80,
+        "Batter": 1.15,
         "SP": 0.80,
         "RP": 0.58,
     }
@@ -435,6 +450,35 @@ class MarketValuation:
         return float(cls.WORP_HURDLE_FULL["Batter"])
 
     @classmethod
+    def sattinger_batter_curve(cls) -> tuple:
+        """
+        Return precomputed `(ex_grid, val_grid)` lookup arrays for the Sattinger (1993) /
+        Rosen (1981) scarcity-assignment equilibrium batter production value above `w_slot`.
+        """
+        if cls._sattinger_bat_cache is None:
+            import numpy as _np
+            w_slot = float(cls.WORP_HURDLE_FULL["Batter"])
+            ex_grid = _np.linspace(0.0, 14.0, 1401)
+            dw = float(ex_grid[1] - ex_grid[0])
+            w_grid = w_slot + ex_grid
+            p_grid = _np.interp(
+                w_grid,
+                _np.asarray(cls.SATTINGER_BAT_SUPPLY_W, dtype=float),
+                _np.asarray(cls.SATTINGER_BAT_SUPPLY_P, dtype=float),
+                left=0.0,
+                right=1.0,
+            )
+            th_arr = _np.asarray(cls.SATTINGER_TEAM_THETA, dtype=float)
+            th_grid = _np.interp(p_grid, _np.linspace(0.0, 1.0, len(th_arr)), th_arr)
+            rates = float(cls.SATTINGER_BAT_BASE_RATE) * (th_grid ** float(cls.SATTINGER_BAT_GAMMA))
+            # Trapezoidal cumulative integral anchored at 0 when ex == 0
+            val_grid = _np.zeros_like(ex_grid)
+            val_grid[1:] = _np.cumsum(0.5 * (rates[:-1] + rates[1:]) * dw)
+            top_slope = float(rates[-1])
+            cls._sattinger_bat_cache = (ex_grid, val_grid, top_slope)
+        return cls._sattinger_bat_cache
+
+    @classmethod
     def min_salary_for_year(cls, year: int) -> float:
         yr = int(year)
         if yr in HistorySettings.HISTORICAL_MIN_SALARY:
@@ -500,10 +544,12 @@ class MarketValuation:
             if w_econ <= w_slot:
                 return float(s_min * (w_econ / max(w_slot, 1e-6)))
             ex = (w_econ - w_slot) / sf
-            b1 = min(ex, cls.BATTER_STAR_PIVOT)
-            b2 = min(max(0.0, ex - cls.BATTER_STAR_PIVOT), cls.BATTER_SUPER_PIVOT - cls.BATTER_STAR_PIVOT)
-            b3 = max(0.0, ex - cls.BATTER_SUPER_PIVOT)
-            val_full = cls.BATTER_DEPTH_RATE * b1 + cls.BATTER_STAR_RATE * b2 + cls.BATTER_SUPER_RATE * b3
+            import numpy as _np
+            ex_grid, val_grid, top_slope = cls.sattinger_batter_curve()
+            if ex <= ex_grid[-1]:
+                val_full = float(_np.interp(ex, ex_grid, val_grid))
+            else:
+                val_full = float(val_grid[-1] + (ex - ex_grid[-1]) * top_slope)
             return float(s_min + sf * val_full * inflation)
 
         if w <= 0.0:
@@ -602,9 +648,9 @@ class MonteCarloConfig:
         "RP": 100.0,
     }
     BASE_RISK_AVERSION = 0.04      # Mild baseline GM aversion to downside NPV volatility
-    EPISTEMIC_RISK_AVERSION = 0.38 # Additional downside semideviation discount for unproven talent
-    EPISTEMIC_RATE_SPREAD = {      # Modest additional risk spread for unproven MLB volume (MC already prices sigma & attrition)
-        "Batter": 0.04,
+    EPISTEMIC_RISK_AVERSION = 0.42 # Additional downside semideviation discount for unproven talent
+    EPISTEMIC_RATE_SPREAD = {      # Risk spread for unproven MLB volume (wider uncertainty on <1,000 PA rookies)
+        "Batter": 0.06,
         "SP": 0.06,
         "RP": 0.06,
     }

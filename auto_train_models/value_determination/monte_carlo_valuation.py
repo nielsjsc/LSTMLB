@@ -111,11 +111,10 @@ def _hedonic_prod_val(
     sub_val = s_min * np.clip(w_eff / w_s, 0.0, 1.0)
     ex = np.maximum(w_eff - w_slot, 0.0) / sf_safe
 
-    # Batter piecewise 2026 FA S-curve on W_econ
-    b1 = np.minimum(ex, mkt_cfg.BATTER_STAR_PIVOT)
-    b2 = np.minimum(np.maximum(ex - mkt_cfg.BATTER_STAR_PIVOT, 0.0), mkt_cfg.BATTER_SUPER_PIVOT - mkt_cfg.BATTER_STAR_PIVOT)
-    b3 = np.maximum(ex - mkt_cfg.BATTER_SUPER_PIVOT, 0.0)
-    val_bat = mkt_cfg.BATTER_DEPTH_RATE * b1 + mkt_cfg.BATTER_STAR_RATE * b2 + mkt_cfg.BATTER_SUPER_RATE * b3
+    # Batter Sattinger (1993) / Rosen (1981) Scarcity-Assignment Equilibrium on W_econ
+    ex_grid, val_grid, top_slope = mkt_cfg.sattinger_batter_curve()
+    ex_clipped = np.minimum(ex, ex_grid[-1])
+    val_bat = np.interp(ex_clipped, ex_grid, val_grid) + np.maximum(ex - ex_grid[-1], 0.0) * top_slope
 
     # SP curve: base rate + Run-Prevention Concentration (FIP) slope + ace convexity
     dz = eff_war - ref_war * sf_safe
@@ -306,7 +305,7 @@ def _load_career_volume_lookup(as_of_year: int) -> dict[int, dict[str, float]]:
             entry = vol.setdefault(int(fg), {"pa": 0.0, "ip": 0.0, "peak3_war": 0.0})
             entry["pa"] += float(s)
         if "WAR" in df.columns:
-            rec = df[df["Season"] >= as_of_year - 2]
+            rec = df[df["Season"] >= as_of_year - 3]
             for fg, pw in rec.groupby("IDfg")["WAR"].max().items():
                 entry = vol.setdefault(int(fg), {"pa": 0.0, "ip": 0.0, "peak3_war": 0.0})
                 entry["peak3_war"] = max(entry["peak3_war"], float(pw))
@@ -644,13 +643,13 @@ def calculate_trade_values(
     w_slot_full = np.broadcast_to(hurdle_base, (N, T)).copy()
 
     # Empirical heteroscedastic amplitude moderator (2016-2025 MLB WAR residuals):
-    # Scales smoothly from 0.42 (0-WAR depth) -> 1.00 (2.8 WAR regular) -> up to 1.40x for
+    # Scales smoothly from 0.42 (0-WAR depth) -> 1.00 (2.8 WAR regular) -> up to 1.45x for
     # proven 5.5+ peak-WAR MVPs (Judge, Acuna, JRam, Ohtani, Witt) who exhibit wider healthy/IL spread.
     star_war_scale = np.array([1.4 if r == "RP" else 2.8 for r in player_roles], dtype=float)[:, None]
     peak_arr = np.array(peak3_wars, dtype=float)[:, None]
     mvp_peak_mult = np.where(
         (role_codes == 0)[:, None],
-        1.0 + 0.40 * np.clip((peak_arr - 3.0) / 3.5, 0.0, 1.0),
+        1.0 + 0.45 * np.clip((peak_arr - 3.0) / 3.5, 0.0, 1.0),
         1.0,
     )
     talent_mod = (0.42 + 0.58 * np.clip(np.maximum(ref_war, 0.0) / star_war_scale, 0.0, 1.0)) * mvp_peak_mult
@@ -671,6 +670,18 @@ def calculate_trade_values(
     z[:, :, 0] = sigma_it[:, 0][:, None] * eps[:, :, 0]
     for t in range(1, T):
         z[:, :, t] = rho * z[:, :, t - 1] + sigma_it[:, t][:, None] * innov_scale * eps[:, :, t]
+
+    # Proven-MVP right-tail rebound ceiling (2016-2025 empirical: 5.0+ peak-WAR stars coming off
+    # an injury/down season retain a right-skewed rebound tail toward their demonstrated peak).
+    rebound_gap = np.where(
+        (role_codes == 0)[:, None] & (peak_arr >= 5.0),
+        np.maximum(0.0, np.minimum(peak_arr, 9.0) - np.maximum(ref_war, 0.0)),
+        0.0,
+    )  # (N, T)
+    if (rebound_gap > 0.25).any():
+        # Positive-only persistent rebound draw (zero downside distortion; prices MVP upside via Jensen's inequality)
+        z_norm_unit = z / np.maximum(s_marginal[:, None, :], 1e-6)
+        z = z + np.maximum(z_norm_unit, 0.0) * (0.22 * rebound_gap[:, None, :])
 
     sim_war = m_loc[:, None, :] + z
     s_rem_0 = sigma_it[:, 0] * np.sqrt(np.clip(rem_frac_arr, 0.0, 1.0))

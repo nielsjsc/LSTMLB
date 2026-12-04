@@ -72,11 +72,16 @@ RP_IP_PER_G_DECLINE = 0.015
 
 # ── Batter PA parameters ─────────────────────────────────────────────────────
 FULL_SEASON_PA = 685.0
-CATCHER_MAX_PA = 560.0
+CATCHER_MAX_PA = 505.0
 MIN_BENCH_BATTER_PA = 75.0
 MIN_PA_THRESHOLD = 5.0
-BATTER_AGE_PIVOT = 30.0
+BATTER_AGE_PIVOT = 31.0
 BATTER_AGE_DECLINE_PER_YEAR = 0.018
+BATTER_ELITE_AGE_DECLINE_PER_YEAR = 0.012
+
+# Empirical veteran SP age-availability taper (past age 31)
+SP_AGE_AVAIL_PIVOT = 31.0
+SP_AGE_AVAIL_SLOPE = 0.015
 
 # ── Injury risk parameters ───────────────────────────────────────────────────
 BASE_INJURY_RATE_SP = 0.45
@@ -788,6 +793,9 @@ def estimate_playing_time(
         il_fraction = max(0.0, 1.0 - il_days / FULL_SEASON_DAYS) if il_days > 0 else 1.0
         hist_fraction = max(0.20, 1.0 - hist_days_lost / FULL_SEASON_DAYS)
         ip_final = ceiling * min(il_fraction, hist_fraction)
+        if role == "SP" and age > SP_AGE_AVAIL_PIVOT:
+            sp_age_pen = max(0.75, 1.0 - SP_AGE_AVAIL_SLOPE * (age - SP_AGE_AVAIL_PIVOT))
+            ip_final *= sp_age_pen
 
         gs_rate = _estimate_gs_rate(fg_id, role, int(anchor_year))
         gs, g = _ip_to_gs_g(ip_final, gs_rate, age)
@@ -831,16 +839,17 @@ def _skill_earned_batter_pa(
         pos_bonus *= float(np.clip((120.0 - wrc_approx) / 20.0, 0.0, 1.0))
     eff_wrc = wrc_approx + pos_bonus
 
-    # Piecewise-linear skill curve:
+    # Piecewise-linear skill curve (aligned with Steamer/FGDC healthy-regular PA):
     #   eff_wrc <= 76 -> 100 PA (up-and-down bench / waiver depth)
-    #   eff_wrc == 86 -> 215 PA (backup / utility / weak platoon)
-    #   eff_wrc == 96 -> 420 PA (strong platoon / low-end regular)
+    #   eff_wrc == 86 -> 210 PA (backup / utility / weak platoon)
+    #   eff_wrc == 96 -> 410 PA (strong platoon / low-end regular)
     #   eff_wrc == 105 -> 565 PA (everyday starter)
-    #   eff_wrc >= 118 -> 635 PA (everyday lineup anchor)
+    #   eff_wrc == 118 -> 635 PA (everyday lineup anchor)
+    #   eff_wrc >= 140 -> 680 PA (elite durable superstar)
     skill_pa = float(np.interp(
         eff_wrc,
         [76.0, 86.0, 96.0, 105.0, 118.0, 140.0],
-        [100.0, 215.0, 420.0, 565.0, 635.0, 675.0],
+        [100.0, 210.0, 410.0, 565.0, 635.0, 680.0],
     ))
 
     current_age = age - float(yr_offset)
@@ -895,49 +904,48 @@ def _estimate_single_batter_pa(
         else:
             recent = player.head(TRAILING_YEARS)
             pas, weights = [], []
+            bat_weights = [0.55, 0.30, 0.15]
             for idx_w, (_, r) in enumerate(recent.iterrows()):
                 pa_val = float(r["PA"]) * _get_season_pace_mult(int(r["season"]))
                 pa_val = min(FULL_SEASON_PA, pa_val)
                 pas.append(pa_val)
-                weights.append(TRAILING_WEIGHTS[idx_w] if idx_w < len(TRAILING_WEIGHTS) else 0.10)
+                weights.append(bat_weights[idx_w] if idx_w < len(bat_weights) else 0.10)
 
             # Downweight a single isolated IL-shortened year (<490 PA) when the batter
             # has healthy >=540 PA seasons in the window and everyday-bat skill
-            if len(pas) >= 2 and skill_pa >= 550.0 and sum(1 for p in pas if p < 490.0) == 1 and max(pas) >= 540.0:
+            if len(pas) >= 2 and skill_pa >= 500.0 and sum(1 for p in pas if p < 490.0) == 1 and max(pas) >= 540.0:
                 weights = [
-                    w * float(np.clip(p / 500.0, 0.30, 1.0)) if p < 490.0 else w
+                    w * float(np.clip(p / 520.0, 0.25, 1.0)) if p < 490.0 else w
                     for p, w in zip(pas, weights)
                 ]
 
             total_w = sum(weights)
-            trailing_pa = sum(p * (w / total_w) for p, w in zip(pas, weights))
+            trailing_pa_raw = sum(p * (w / total_w) for p, w in zip(pas, weights))
+            max_3yr_pa = max(pas)
+            # Blend recent trajectory with 3-yr demonstrated durability (prevents single-yr IL cliff)
+            trailing_pa = 0.65 * trailing_pa_raw + 0.35 * max_3yr_pa
             n_seasons = len(pas)
 
             current_age = age - float(yr_offset)
             if n_seasons == 1:
                 if fv is not None and float(fv) >= 60.0 and current_age <= 25.0 and trailing_pa < skill_pa:
-                    # Partial mid-season debut (e.g. 80 G / 339 PA for a 60-70 FV call-up)
-                    # should not drag down healthy full-season playing time in future years.
                     base_pa = 0.12 * trailing_pa + 0.88 * skill_pa
                 elif fv is not None and float(fv) >= 55.0 and current_age <= 25.0 and trailing_pa < skill_pa:
                     base_pa = 0.22 * trailing_pa + 0.78 * skill_pa
                 elif has_pedigree and current_age <= 25.0 and trailing_pa < skill_pa:
                     base_pa = 0.35 * trailing_pa + 0.65 * skill_pa
                 else:
-                    base_pa = 0.50 * trailing_pa + 0.50 * skill_pa
-                # Unproven <250 career PA rookies ramp into full-time MLB workload over Year 1..2
+                    base_pa = 0.48 * trailing_pa + 0.52 * skill_pa
                 if career_pa < 250.0 and (fv is None or float(fv) < 55.0):
                     rookie_cap = 390.0 + 0.45 * career_pa + 45.0 * yr_offset
                     base_pa = min(base_pa, rookie_cap)
             elif n_seasons == 2:
                 if fv is not None and float(fv) >= 60.0 and current_age <= 25.0 and career_pa < 600.0 and trailing_pa < skill_pa:
-                    # Sept cup-of-coffee + partial/injured sophomore year on a 60-70 FV regular
                     base_pa = 0.25 * trailing_pa + 0.75 * skill_pa
                 else:
-                    base_pa = 0.60 * trailing_pa + 0.40 * skill_pa
+                    base_pa = 0.58 * trailing_pa + 0.42 * skill_pa
             else:
-                # For everyday-plus bats (>=560 skill PA), don't let minor missing time depress healthy PA below 55% skill weight
-                w_hist = 0.60 if skill_pa >= 560.0 else 0.72
+                w_hist = 0.58 if skill_pa >= 550.0 else 0.65
                 base_pa = w_hist * trailing_pa + (1.0 - w_hist) * skill_pa
 
     # Sub-regular non-prospects gradually lose MLB playing time to roster competition
@@ -945,16 +953,18 @@ def _estimate_single_batter_pa(
     if not has_pedigree and wrc_approx < 90.0 and yr_offset >= 1:
         base_pa *= (0.88 ** yr_offset)
 
+    # Catcher availability & workload cap (empirical 2016-2025: everyday catchers average ~430-480 PA)
     if primary_pos == "C":
-        # Catchers rarely exceed 420-450 PA unless proven multi-year workhorses (e.g. Raleigh/Perez)
-        max_pa = float(np.interp(career_pa + 180.0 * yr_offset, [150.0, 500.0, 1400.0], [400.0, 470.0, CATCHER_MAX_PA]))
+        base_pa *= 0.88
+        max_pa = float(np.interp(career_pa + 140.0 * yr_offset, [150.0, 500.0, 1400.0], [365.0, 440.0, CATCHER_MAX_PA]))
     else:
         max_pa = FULL_SEASON_PA
     base_pa = float(np.clip(base_pa, MIN_BENCH_BATTER_PA, max_pa))
 
-    # Empirical age-availability curve past age 30
+    # Empirical age-availability curve past age 31 (-1.8%/yr regulars, -1.2%/yr for 130+ wRC+ DH-capable stars)
     if age > BATTER_AGE_PIVOT:
-        age_mult = max(0.60, 1.0 - BATTER_AGE_DECLINE_PER_YEAR * (age - BATTER_AGE_PIVOT))
+        age_slope = BATTER_ELITE_AGE_DECLINE_PER_YEAR if wrc_approx >= 130.0 else BATTER_AGE_DECLINE_PER_YEAR
+        age_mult = max(0.60, 1.0 - age_slope * (age - BATTER_AGE_PIVOT))
         base_pa *= age_mult
 
     return float(np.clip(base_pa, 60.0, max_pa))
