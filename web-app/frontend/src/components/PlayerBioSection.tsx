@@ -1,18 +1,6 @@
 import React from 'react';
 import type { PlayerInfo } from '../services/api';
 
-function formatBirthDate(dateStr: string | null): string {
-  if (!dateStr) return '';
-  const d = new Date(dateStr + 'T00:00:00');
-  return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
-}
-
-function formatDebutDate(dateStr: string | null): string {
-  if (!dateStr) return '';
-  const d = new Date(dateStr + 'T00:00:00');
-  return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
-}
-
 function shortHand(val: string | null | undefined): string {
   if (!val) return '';
   const l = val.trim().toLowerCase();
@@ -20,16 +8,6 @@ function shortHand(val: string | null | undefined): string {
   if (l.startsWith('r')) return 'R';
   if (l.startsWith('s') || l.startsWith('b')) return 'S';
   return val;
-}
-
-function formatDraft(draft: PlayerInfo['draft']): string {
-  if (!draft) return '';
-  const parts: string[] = [];
-  if (draft.year) parts.push(String(draft.year));
-  if (draft.round && draft.pickNumber) {
-    parts.push(`Rd ${draft.round} #${draft.pickNumber}`);
-  }
-  return parts.join(' ');
 }
 
 const AWARD_PRIORITY: Record<string, number> = {
@@ -80,9 +58,8 @@ interface PlayerBioSectionProps {
 }
 
 const PlayerBioSection: React.FC<PlayerBioSectionProps> = ({ info, age }) => {
-  const { bio, awards, draft } = info;
+  const { bio, awards } = info;
   const grouped = groupMajorAwards(awards);
-  const draftStr = formatDraft(draft);
 
   const items: string[] = [];
   if (age != null) items.push(`Age ${Math.round(age)}`);
@@ -90,9 +67,6 @@ const PlayerBioSection: React.FC<PlayerBioSectionProps> = ({ info, age }) => {
   if (bio.batSide && bio.pitchHand) {
     items.push(`B/T: ${shortHand(bio.batSide)}/${shortHand(bio.pitchHand)}`);
   }
-  if (bio.birthDate) items.push(`Born ${formatBirthDate(bio.birthDate)}`);
-  if (draftStr) items.push(`Drafted ${draftStr}`);
-  if (bio.mlbDebutDate) items.push(`Debut ${formatDebutDate(bio.mlbDebutDate)}`);
 
   if (items.length === 0 && grouped.length === 0) return null;
 

@@ -42,9 +42,9 @@ const HITTER_HEADERS: ColDef[] = [
   { key: 'bat', label: 'Bat', align: 'right' },
   { key: 'def_value', label: 'Def', align: 'right' },
   { key: 'bsr', label: 'BsR', align: 'right' },
-  { key: 'production_value', label: 'Prod ($M)', align: 'right' },
-  { key: 'salary_cost', label: 'Sal ($M)', align: 'right' },
-  { key: 'annual_surplus', label: 'Surplus', align: 'right' },
+  { key: 'production_value', label: 'Prod', align: 'right' },
+  { key: 'salary_cost', label: 'Sal', align: 'right' },
+  { key: 'annual_surplus', label: 'Surp', align: 'right' },
   { key: 'status', label: 'Status', align: 'left' },
 ];
 
@@ -63,9 +63,9 @@ const PITCHER_HEADERS: ColDef[] = [
   { key: 'bb_pct_pit', label: 'BB%', align: 'right' },
   { key: 'gb_pct', label: 'GB%', align: 'right' },
   { key: 'hr_9', label: 'HR/9', align: 'right' },
-  { key: 'production_value', label: 'Prod ($M)', align: 'right' },
-  { key: 'salary_cost', label: 'Sal ($M)', align: 'right' },
-  { key: 'annual_surplus', label: 'Surplus', align: 'right' },
+  { key: 'production_value', label: 'Prod', align: 'right' },
+  { key: 'salary_cost', label: 'Sal', align: 'right' },
+  { key: 'annual_surplus', label: 'Surp', align: 'right' },
   { key: 'status', label: 'Status', align: 'left' },
 ];
 
@@ -256,9 +256,11 @@ const ProjectionsTable: React.FC<ProjectionsTableProps> = ({
                     key={h.key}
                     onClick={() => onSort(h.key)}
                     title={tip}
-                    className={`px-2 py-2.5 text-[10px] font-semibold uppercase tracking-wider cursor-pointer select-none whitespace-nowrap transition-colors ${
+                    className={`px-1.5 py-2.5 text-[10px] font-semibold uppercase tracking-tight cursor-pointer select-none whitespace-nowrap transition-colors ${
                       h.align === 'right' ? 'text-right' : 'text-left'
                     } ${isSticky ? 'sticky left-0 z-10 bg-gray-50 shadow-[1px_0_0_rgba(0,0,0,0.06)]' : ''} ${
+                      h.key === 'status' ? 'pr-4' : ''
+                    } ${
                       active ? 'text-gray-900 bg-gray-100/80' : 'text-gray-500 hover:text-gray-900 hover:bg-gray-100/60'
                     }`}
                   >
@@ -295,7 +297,7 @@ const ProjectionsTable: React.FC<ProjectionsTableProps> = ({
                     return (
                       <td
                         key={h.key}
-                        className={`px-2 py-1.5 whitespace-nowrap ${
+                        className={`px-1.5 py-1.5 whitespace-nowrap ${
                           h.align === 'right' ? 'text-right tabular-nums' : 'text-left'
                         } ${
                           isSticky
@@ -303,7 +305,7 @@ const ProjectionsTable: React.FC<ProjectionsTableProps> = ({
                                 isOdd ? 'bg-[#FAF9F6]' : 'bg-white'
                               }`
                             : ''
-                        } ${h.key === 'status' ? 'text-[11px] text-gray-500 pr-3' : 'text-gray-700'}`}
+                        } ${h.key === 'status' ? 'text-[11px] text-gray-500 pr-4' : 'text-gray-700'}`}
                       >
                         {renderValue(h.key, row)}
                       </td>

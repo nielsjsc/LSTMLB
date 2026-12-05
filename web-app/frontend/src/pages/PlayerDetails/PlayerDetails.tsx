@@ -851,8 +851,6 @@ const PlayerDetails: React.FC = () => {
   const prospectEntry = player.prospectData?.history.find((entry) => entry.trade_value != null);
   const latestProspectHist = player.prospectData?.history?.[0];
   const displayTradeValue = v?.trade_value ?? prospectEntry?.trade_value ?? null;
-  const displayTradeP10 = v?.trade_value_p10 ?? prospectEntry?.trade_value_p10 ?? null;
-  const displayTradeP90 = v?.trade_value_p90 ?? prospectEntry?.trade_value_p90 ?? null;
   const projWar = isHistorical ? histMeta?.career_war ?? 0 : v?.control_war ?? 0;
 
   const teamLower = team.toLowerCase();
@@ -998,37 +996,6 @@ const PlayerDetails: React.FC = () => {
                       </span>
                     )}
                   </div>
-
-                  {/* Compact P10–P90 Bar */}
-                  {displayTradeP10 != null &&
-                    displayTradeP90 != null &&
-                    displayTradeValue != null &&
-                    displayTradeP90 > displayTradeP10 && (() => {
-                      const span = displayTradeP90 - displayTradeP10;
-                      const markerPct = Math.max(
-                        4,
-                        Math.min(96, ((displayTradeValue - displayTradeP10) / span) * 100)
-                      );
-                      return (
-                        <div
-                          className="w-full max-w-[230px]"
-                          title={`10th percentile: ${fmt.dollar(displayTradeP10)} · Expected: ${fmt.dollar(displayTradeValue)} · 90th percentile: ${fmt.dollar(displayTradeP90)}`}
-                        >
-                          <div className="relative h-1.5 bg-slate-200 rounded-full">
-                            <div className="absolute inset-y-0 left-0 right-0 rounded-full bg-slate-300" />
-                            <div
-                              className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-2.5 h-2.5 rounded-full bg-navy-700 border-2 border-white shadow-sm"
-                              style={{ left: `${markerPct}%` }}
-                            />
-                          </div>
-                          <div className="flex justify-between text-[10px] text-slate-500 tabular-nums mt-1">
-                            <span>{fmt.dollar(displayTradeP10)}</span>
-                            <span className="text-slate-400">P10–P90</span>
-                            <span>{fmt.dollar(displayTradeP90)}</span>
-                          </div>
-                        </div>
-                      );
-                    })()}
 
                   {/* Tight Secondary Valuation Metrics Line */}
                   {!player.isProspectOnly ? (
@@ -1193,7 +1160,6 @@ const PlayerDetails: React.FC = () => {
                 <CombinedHittingTable
                   data={historicalHitting}
                   showCareerTotals
-                  defaultSortDirection="desc"
                 />
               </CollapsibleSection>
             )}
@@ -1207,7 +1173,6 @@ const PlayerDetails: React.FC = () => {
                 <CombinedHittingTable
                   data={projectedHitting}
                   hideXStats
-                  defaultSortDirection="asc"
                 />
               </CollapsibleSection>
             )}

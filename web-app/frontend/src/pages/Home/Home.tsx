@@ -149,7 +149,7 @@ const Home = () => {
                       <th className="text-left px-2 py-2.5 font-semibold">Pos</th>
                       <th className="text-right px-2 py-2.5 font-semibold hidden sm:table-cell">Ctrl</th>
                       <th className="text-right px-2 py-2.5 font-semibold hidden sm:table-cell">WAR</th>
-                      <th className="text-right pl-3 py-2.5 font-semibold w-36">Surplus</th>
+                      <th className="text-right pl-3 py-2.5 font-semibold whitespace-nowrap">Surplus</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
@@ -193,15 +193,15 @@ const Home = () => {
                           <td className="px-2 py-2.5 text-right font-medium text-slate-800 tabular-nums hidden sm:table-cell">
                             {p.control_war.toFixed(1)}
                           </td>
-                          <td className="pl-3 py-2.5 text-right tabular-nums">
+                          <td className="pl-3 py-2.5 text-right tabular-nums whitespace-nowrap">
                             <div className="flex items-center justify-end gap-2.5">
-                              <div className="hidden sm:block w-16 h-1.5 bg-slate-100 rounded-full overflow-hidden">
+                              <div className="hidden sm:block w-14 h-1.5 bg-slate-100 rounded-full overflow-hidden shrink-0">
                                 <div
                                   className="h-full bg-emerald-600/80 rounded-full"
                                   style={{ width: `${pct}%` }}
                                 />
                               </div>
-                              <span className="font-bold text-slate-900 w-16 text-right">
+                              <span className="font-bold text-slate-900 whitespace-nowrap shrink-0 min-w-[4.75rem] text-right">
                                 {fmtMillions(p.trade_value, true)}
                               </span>
                             </div>

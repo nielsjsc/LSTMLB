@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useMemo } from 'react';
 import { METRIC_GLOSSARY } from '../../InfoTooltip';
 
 interface CombinedPitchingTableProps {
@@ -59,10 +59,7 @@ const CombinedPitchingTable: React.FC<CombinedPitchingTableProps> = ({
   data,
   showCareerTotals = false,
   hideXStats = false,
-  defaultSortDirection = 'asc',
 }) => {
-  const [sortKey, setSortKey] = useState<string>('year');
-  const [sortDirection, setSortDirection] = useState<'asc' | 'desc'>(defaultSortDirection);
 
   const headers = [
     { key: 'year', label: 'Year' },
@@ -195,19 +192,7 @@ const CombinedPitchingTable: React.FC<CombinedPitchingTableProps> = ({
     };
   }, [formattedData]);
 
-  const handleSort = (key: string) => {
-    const newDirection = sortKey === key && sortDirection === 'asc' ? 'desc' : 'asc';
-    setSortKey(key);
-    setSortDirection(newDirection);
-  };
-
-  const sortedData = [...formattedData].sort((a: FormattedPitchingRow, b: FormattedPitchingRow) => {
-    const aValue = a[sortKey] ?? -Infinity;
-    const bValue = b[sortKey] ?? -Infinity;
-    return sortDirection === 'asc' 
-      ? (aValue > bValue ? 1 : -1)
-      : (bValue > aValue ? 1 : -1);
-  });
+  const sortedData = [...formattedData].sort((a: FormattedPitchingRow, b: FormattedPitchingRow) => a.year - b.year);
 
   const isLeftCol = (key: string) => key === 'year' || key === 'team' || key === 'status';
 
@@ -223,20 +208,13 @@ const CombinedPitchingTable: React.FC<CombinedPitchingTableProps> = ({
               return (
                 <th
                   key={header.key}
-                  onClick={() => handleSort(header.key)}
                   title={tip}
-                  className={`px-1.5 py-2 text-[10px] font-semibold text-gray-500 uppercase tracking-tight cursor-pointer hover:text-gray-900 hover:bg-gray-100/70 select-none transition-colors whitespace-nowrap ${
+                  className={`px-1.5 py-2 text-[10px] font-semibold text-gray-500 uppercase tracking-tight select-none whitespace-nowrap ${
                     left ? 'text-left' : 'text-right'
                   } ${isYear ? 'sticky left-0 z-20 bg-gray-50 shadow-[1px_0_0_rgba(0,0,0,0.06)]' : ''}`}
                 >
                   <span className={`inline-flex items-center gap-0.5 ${tip ? 'border-b border-dotted border-gray-300' : ''}`}>
-                    {!left && sortKey === header.key && (
-                      <span className="text-brand-500">{sortDirection === 'asc' ? '↑' : '↓'}</span>
-                    )}
                     <span>{header.label}</span>
-                    {left && sortKey === header.key && (
-                      <span className="text-brand-500">{sortDirection === 'asc' ? '↑' : '↓'}</span>
-                    )}
                   </span>
                 </th>
               );
