@@ -37,7 +37,7 @@ def validate_database(db_path: Path = DEFAULT_DB) -> tuple[list[str], list[str]]
     try:
         cur = pd.read_sql_query(
             """
-            SELECT fg_id, mlbam_id, name, team, position, year, status,
+            SELECT fg_id, mlbam_id, name, team, position, age, year, status,
                    years_control, control_through, fa_year, probable_fa_year,
                    salary_cost, trade_value
             FROM players
@@ -104,14 +104,17 @@ def validate_database(db_path: Path = DEFAULT_DB) -> tuple[list[str], list[str]]
         if not dup_df.empty:
             warnings.append(f"Found {len(dup_df)}+ duplicate (mlbam_id, year) ROS rows")
 
-        # 5. Suspiciously high count of active-team players with 0y control and status='Signed'
+        # 5. Young players (age <= 27) on MLB-minimum prorated salary (<$6K) marked
+        #    Signed with 0y control (catches broken Pre-Arb Bonus Pool regex without
+        #    false-positiving on 1-year veteran deals like $2M / 162 = $12K).
         signed_zero = cur[
             (cur["team"].notna())
             & (cur["team"] != "FA")
+            & (cur["age"].fillna(99) <= 27)
             & (cur["years_control"].fillna(0) == 0)
             & (cur["status"] == "Signed")
             & (cur["salary_cost"].fillna(0) > 0)
-            & (cur["salary_cost"].fillna(0) < 20_000)
+            & (cur["salary_cost"].fillna(0) < 6_000)
         ]
         if not signed_zero.empty:
             sample = ", ".join(
