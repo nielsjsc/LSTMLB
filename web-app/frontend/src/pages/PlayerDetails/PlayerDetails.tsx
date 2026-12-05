@@ -35,6 +35,7 @@ import PlayerCompareModal from '../../components/PlayerCompareModal';
 import InfoTooltip from '../../components/InfoTooltip';
 import TeamLogo from '../../components/TeamLogo';
 import MiLBStatsTable from '../../components/MiLBStatsTable';
+import TableSkeleton from '../../components/TableSkeleton';
 
 // ─── Formatters ──────────────────────────────────────────────
 const fmt = {
@@ -49,6 +50,24 @@ const fmt = {
   war: (v: number | null | undefined) => (v != null ? v.toFixed(1) : '—'),
 };
 
+const shortStatusLabel = (status: string | null | undefined): string => {
+  if (!status) return '';
+  const s = status.trim();
+  const lower = s.toLowerCase();
+  if (lower.includes('pre-arb') || lower.includes('pre arb')) return 'Pre';
+  if (lower.includes('arb')) {
+    const m = s.match(/arb\s*(\d)/i);
+    return m ? `Arb ${m[1]}` : 'Arb';
+  }
+  if (lower.includes('club opt')) return 'Club Opt';
+  if (lower.includes('player opt') || lower.includes('opt-out')) return 'Plr Opt';
+  if (lower.includes('mutual opt')) return 'Mut Opt';
+  if (lower.includes('option')) return 'Opt';
+  if (lower.includes('signed') || lower.includes('guaranteed') || lower.includes('ext')) return 'Signed';
+  if (lower === 'fa' || lower.includes('free agent')) return 'FA';
+  return s.length > 8 ? s.slice(0, 7) : s;
+};
+
 const MLB_HEADSHOT_URL = (mlbId: number) =>
   `https://img.mlbstatic.com/mlb-photos/image/upload/w_213,d_people:generic:headshot:silo:current.png,q_auto:best,f_auto/v1/people/${mlbId}/headshot/67/current`;
 
@@ -59,7 +78,7 @@ const PlayerHeadshot: React.FC<{ mlbId: number | null; name: string }> = ({
   const [imgError, setImgError] = useState(false);
 
   return (
-    <div className="relative w-24 sm:w-28 aspect-[79/119] rounded-md overflow-hidden shrink-0 border border-gray-200 bg-[#FAF9F6]">
+    <div className="relative w-20 sm:w-24 aspect-[79/119] rounded-sm overflow-hidden shrink-0 border border-slate-200 bg-white">
       {mlbId && !imgError ? (
         <img
           src={MLB_HEADSHOT_URL(mlbId)}
@@ -69,7 +88,7 @@ const PlayerHeadshot: React.FC<{ mlbId: number | null; name: string }> = ({
         />
       ) : (
         <div className="w-full h-full flex items-center justify-center">
-          <svg className="w-12 h-12 text-gray-300" fill="currentColor" viewBox="0 0 24 24">
+          <svg className="w-10 h-10 text-slate-300" fill="currentColor" viewBox="0 0 24 24">
             <path d="M12 12c2.7 0 4.8-2.1 4.8-4.8S14.7 2.4 12 2.4 7.2 4.5 7.2 7.2 9.3 12 12 12zm0 2.4c-3.2 0-9.6 1.6-9.6 4.8v2.4h19.2v-2.4c0-3.2-6.4-4.8-9.6-4.8z" />
           </svg>
         </div>
@@ -78,18 +97,16 @@ const PlayerHeadshot: React.FC<{ mlbId: number | null; name: string }> = ({
   );
 };
 
-// ─── Contract Control Strip ──────────────────────────────────
-const ContractTimeline: React.FC<{
+// ─── Contract Control Schedule + Year-by-Year Valuation ──────
+const ContractValuationSection: React.FC<{
   currentYear: number;
   faEarliest?: number | null;
   faProbable?: number | null;
   faLatest?: number | null;
   yearsControl?: number | null;
-  projections: Array<{ year: number; status: string }>;
+  projections: PlayerStats['projections'];
 }> = ({ currentYear, faEarliest, faProbable, faLatest, yearsControl, projections }) => {
   const yrsCtrl = yearsControl ?? 0;
-  // Derive first remaining control year from probableFaYear - yearsControl so completed
-  // seasons (e.g. 2026 in the 2026-27 offseason) don't shift the bar left by 1 year.
   const startYear =
     faProbable && yrsCtrl > 0
       ? Math.max(currentYear, faProbable - yrsCtrl)
@@ -100,84 +117,220 @@ const ContractTimeline: React.FC<{
     faProbable ?? startYear,
     startYear + 1
   );
-  const years = Array.from({ length: Math.min(12, endYear - startYear + 1) }, (_, i) => startYear + i);
+  const years = Array.from(
+    { length: Math.min(12, endYear - startYear + 1) },
+    (_, i) => startYear + i
+  );
+
+  // Build year-by-year control rows for the valuation breakdown table
+  const controlRows = useMemo(() => {
+    if (yrsCtrl <= 0) return [];
+    const lastCtrlYear = startYear + yrsCtrl - 1;
+    return projections
+      .filter((p) => p.year >= startYear && p.year <= lastCtrlYear)
+      .sort((a, b) => a.year - b.year);
+  }, [projections, startYear, yrsCtrl]);
+
+  const totals = useMemo(() => {
+    let war = 0;
+    let prod = 0;
+    let sal = 0;
+    let surp = 0;
+    for (const r of controlRows) {
+      war += (r.hitting?.war_bat ?? 0) + (r.pitching?.war_pit ?? 0);
+      prod += r.value?.production_value ?? 0;
+      sal += r.value?.salary_cost ?? 0;
+      surp += r.value?.annual_surplus ?? 0;
+    }
+    return { war, prod, sal, surp };
+  }, [controlRows]);
 
   return (
-    <div className="w-full">
-      <div className="flex justify-between items-baseline mb-2">
-        <span className="text-[11px] font-semibold uppercase tracking-wider text-gray-500">
-          Club Control Schedule
-        </span>
-        <span className="text-xs font-medium text-gray-700 tabular-nums">
-          {yrsCtrl > 0
-            ? `${yrsCtrl} ${yrsCtrl === 1 ? 'season' : 'seasons'} controlled${
-                faProbable ? ` · Probable FA ${faProbable}` : ''
-              }`
-            : 'Free Agent'}
-        </span>
+    <div className="space-y-5">
+      {/* Visual Schedule Strip */}
+      <div>
+        <div className="flex flex-wrap justify-between items-baseline gap-2 mb-2.5">
+          <span className="text-xs font-semibold text-slate-700 tabular-nums">
+            {yrsCtrl > 0
+              ? `${yrsCtrl} ${yrsCtrl === 1 ? 'season' : 'seasons'} remaining${
+                  faProbable ? ` · Projected FA ${faProbable}` : ''
+                }`
+              : 'Free Agent'}
+          </span>
+          <div className="flex items-center gap-3 text-[11px] text-slate-500">
+            <span className="inline-flex items-center gap-1.5">
+              <span className="w-2.5 h-2.5 rounded-sm bg-navy-700 inline-block" />
+              Controlled
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="w-2.5 h-2.5 rounded-sm bg-slate-100 border border-dashed border-slate-500 inline-block" />
+              Option
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="w-2.5 h-2.5 rounded-sm bg-amber-100 border border-amber-400 inline-block" />
+              Probable FA
+            </span>
+          </div>
+        </div>
+
+        <div className="overflow-x-auto pb-1">
+          <div
+            className="grid gap-1.5 min-w-[420px]"
+            style={{ gridTemplateColumns: `repeat(${years.length}, minmax(0, 1fr))` }}
+          >
+            {years.map((yr) => {
+              const isControlled = yr < startYear + yrsCtrl;
+              const isFaProbable = yr === faProbable;
+              const proj = projections.find((p) => p.year === yr);
+              const rawStatus = proj?.status || '';
+              const shortLabel = isFaProbable && !isControlled ? 'FA' : shortStatusLabel(rawStatus);
+              const isOption = rawStatus.toLowerCase().includes('option') || yr === faEarliest;
+
+              let barClass = 'bg-slate-100 border-slate-200 text-slate-400';
+              if (isControlled && isOption && yr > startYear) {
+                barClass = 'bg-slate-100 border-slate-500 border-dashed text-slate-700';
+              } else if (isControlled) {
+                barClass = 'bg-navy-700 border-navy-700 text-white';
+              } else if (isFaProbable) {
+                barClass = 'bg-amber-100 border-amber-400 text-amber-900';
+              }
+
+              return (
+                <div key={yr} className="flex flex-col items-center gap-1 min-w-0">
+                  <div
+                    className={`w-full h-6 rounded-sm border flex items-center justify-center text-[10px] font-semibold px-1 truncate ${barClass}`}
+                    title={`${yr}${rawStatus ? ` · ${rawStatus}` : ''}${
+                      isControlled && proj?.value?.salary_cost != null
+                        ? ` · Est. Salary ${fmt.dollar(proj.value.salary_cost)}`
+                        : ''
+                    }`}
+                  >
+                    {shortLabel || (isControlled ? 'Ctrl' : '')}
+                  </div>
+                  <span className="text-[11px] font-mono text-slate-600 tabular-nums">
+                    {yr}
+                  </span>
+                  {isControlled && proj?.value?.salary_cost != null && (
+                    <span className="text-[10px] text-slate-400 tabular-nums leading-none">
+                      {fmt.dollar(proj.value.salary_cost)}
+                    </span>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
       </div>
 
-      <div className="grid gap-1" style={{ gridTemplateColumns: `repeat(${years.length}, minmax(0, 1fr))` }}>
-        {years.map((yr) => {
-          const isControlled = yr < startYear + yrsCtrl;
-          const isFaProbable = yr === faProbable;
-          const proj = projections.find((p) => p.year === yr);
-          const status = proj?.status || '';
-          const isOption = status.toLowerCase().includes('option') || yr === faEarliest;
-
-          let cellClass = 'bg-gray-50 border-gray-200';
-          if (isControlled && isOption && yr > startYear) {
-            cellClass = 'bg-slate-100 border-slate-500 border-dashed';
-          } else if (isControlled) {
-            cellClass = yr === startYear ? 'bg-navy-700 border-navy-700' : 'bg-navy-700/80 border-navy-700/80';
-          } else if (isFaProbable) {
-            cellClass = 'bg-amber-100 border-amber-400';
-          }
-
-          return (
-            <div key={yr} className="flex flex-col items-center gap-1 min-w-0">
-              <div
-                className={`w-full h-5 rounded-sm border flex items-center justify-center ${cellClass}`}
-                title={`${yr}${status ? ` · ${status}` : ''}`}
-              />
-              <span className="text-[10px] font-mono text-gray-500 tabular-nums">
-                &apos;{yr.toString().slice(-2)}
-              </span>
-              {status && (
-                <span className="text-[9px] text-gray-400 truncate max-w-full leading-none">
-                  {status}
-                </span>
-              )}
-            </div>
-          );
-        })}
-      </div>
+      {/* Year-by-Year Control Valuation Table */}
+      {controlRows.length > 0 && (
+        <div className="overflow-x-auto border-t border-slate-200">
+          <table className="min-w-full border-collapse text-xs">
+            <thead>
+              <tr className="bg-slate-50 border-b border-slate-200 text-[10px] uppercase tracking-wider text-slate-500">
+                <th className="px-2.5 py-2 text-left font-semibold">Year</th>
+                <th className="px-2.5 py-2 text-right font-semibold">Age</th>
+                <th className="px-2.5 py-2 text-left font-semibold">Status</th>
+                <th className="px-2.5 py-2 text-right font-semibold">Proj WAR</th>
+                <th className="px-2.5 py-2 text-right font-semibold">
+                  <InfoTooltip term="production_value">Prod Value</InfoTooltip>
+                </th>
+                <th className="px-2.5 py-2 text-right font-semibold">
+                  <InfoTooltip term="salary_cost">Salary</InfoTooltip>
+                </th>
+                <th className="px-2.5 py-2 text-right font-semibold">
+                  <InfoTooltip term="annual_surplus">Annual Surplus</InfoTooltip>
+                </th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100 tabular-nums">
+              {controlRows.map((row, idx) => {
+                const rowWar = (row.hitting?.war_bat ?? 0) + (row.pitching?.war_pit ?? 0);
+                const surp = row.value?.annual_surplus ?? 0;
+                return (
+                  <tr
+                    key={row.year}
+                    className={`hover:bg-slate-50 transition-colors ${
+                      idx % 2 === 1 ? 'bg-slate-50/40' : 'bg-white'
+                    }`}
+                  >
+                    <td className="px-2.5 py-1.5 font-semibold text-slate-900">{row.year}</td>
+                    <td className="px-2.5 py-1.5 text-right text-slate-600">
+                      {row.age ? Math.round(row.age) : '—'}
+                    </td>
+                    <td className="px-2.5 py-1.5 text-slate-600 font-mono text-[11px]">
+                      {row.status || '—'}
+                    </td>
+                    <td className="px-2.5 py-1.5 text-right font-semibold text-slate-900">
+                      {rowWar.toFixed(1)}
+                    </td>
+                    <td className="px-2.5 py-1.5 text-right text-slate-700">
+                      {fmt.dollar(row.value?.production_value)}
+                    </td>
+                    <td className="px-2.5 py-1.5 text-right text-slate-600">
+                      {fmt.dollar(row.value?.salary_cost)}
+                    </td>
+                    <td
+                      className={`px-2.5 py-1.5 text-right font-semibold ${
+                        surp >= 0 ? 'text-emerald-700' : 'text-red-700'
+                      }`}
+                    >
+                      {fmt.dollar(surp, true)}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+            <tfoot>
+              <tr className="bg-slate-50 border-t border-slate-300 font-bold text-slate-900 tabular-nums">
+                <td colSpan={3} className="px-2.5 py-2 text-[11px] uppercase tracking-wider text-slate-600">
+                  Control Window Total ({controlRows.length}y)
+                </td>
+                <td className="px-2.5 py-2 text-right">{totals.war.toFixed(1)}</td>
+                <td className="px-2.5 py-2 text-right">{fmt.dollar(totals.prod)}</td>
+                <td className="px-2.5 py-2 text-right">{fmt.dollar(totals.sal)}</td>
+                <td
+                  className={`px-2.5 py-2 text-right ${
+                    totals.surp >= 0 ? 'text-emerald-700' : 'text-red-700'
+                  }`}
+                >
+                  {fmt.dollar(totals.surp, true)}
+                </td>
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+      )}
     </div>
   );
 };
 
-// ─── Collapsible Section ─────────────────────────────────────
+// ─── Flat Editorial Collapsible Section ──────────────────────
 const CollapsibleSection: React.FC<{
   title: string;
-  teamColor: string;
+  subtitle?: string;
   defaultOpen?: boolean;
   children: React.ReactNode;
-}> = ({ title, teamColor, defaultOpen = false, children }) => {
+}> = ({ title, subtitle, defaultOpen = false, children }) => {
   const [open, setOpen] = useState(defaultOpen);
   return (
-    <section className="rounded-md overflow-hidden border border-gray-200 bg-white shadow-card">
+    <section>
       <button
         onClick={() => setOpen(!open)}
-        className="w-full px-4 py-3 flex items-center justify-between bg-gray-50/80 hover:bg-gray-100/70 transition-colors"
+        className="w-full py-2.5 flex items-center justify-between border-t-2 border-navy-700 hover:bg-slate-50/70 transition-colors text-left"
       >
-        <div className="flex items-center gap-2.5">
-          <div className="w-1 h-4 rounded-sm" style={{ backgroundColor: teamColor }} />
-          <h2 className="text-xs font-bold uppercase tracking-wider text-gray-900 font-display">
+        <div className="flex items-baseline gap-2.5">
+          <h2 className="text-sm font-bold uppercase tracking-wide text-slate-900 font-display">
             {title}
           </h2>
+          {subtitle && (
+            <span className="text-xs text-slate-400 font-normal hidden sm:inline">
+              {subtitle}
+            </span>
+          )}
         </div>
         <svg
-          className={`w-4 h-4 text-gray-500 transition-transform duration-200 ${
+          className={`w-4 h-4 text-slate-400 transition-transform duration-200 ${
             open ? 'rotate-180' : ''
           }`}
           fill="none"
@@ -188,7 +341,7 @@ const CollapsibleSection: React.FC<{
           <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
         </svg>
       </button>
-      {open && <div className="border-t border-gray-200">{children}</div>}
+      {open && <div className="pt-2">{children}</div>}
     </section>
   );
 };
@@ -199,17 +352,17 @@ const fvColor = (fv: string) => {
   if (n >= 60) return 'text-emerald-700';
   if (n >= 50) return 'text-blue-700';
   if (n >= 45) return 'text-amber-700';
-  return 'text-gray-700';
+  return 'text-slate-700';
 };
 
 const gradeColor = (grade: string | null | undefined) => {
-  if (!grade) return 'text-gray-400';
+  if (!grade) return 'text-slate-400';
   const n = parseInt(grade);
-  if (isNaN(n)) return 'text-gray-500';
+  if (isNaN(n)) return 'text-slate-500';
   if (n >= 60) return 'text-emerald-700 font-bold';
-  if (n >= 50) return 'text-gray-900 font-semibold';
+  if (n >= 50) return 'text-slate-900 font-semibold';
   if (n >= 45) return 'text-amber-700';
-  return 'text-gray-500';
+  return 'text-slate-500';
 };
 
 const GradeBar: React.FC<{ label: string; grade: string | null | undefined }> = ({
@@ -220,10 +373,10 @@ const GradeBar: React.FC<{ label: string; grade: string | null | undefined }> = 
   const pct = Math.min(100, Math.max(0, ((value - 20) / 60) * 100));
   return (
     <div className="flex items-center gap-3">
-      <span className="w-24 text-xs text-gray-600 text-right">{label}</span>
-      <div className="flex-1 h-2 bg-gray-100 border border-gray-200 rounded-sm overflow-hidden">
+      <span className="w-24 text-xs text-slate-600 text-right">{label}</span>
+      <div className="flex-1 h-2 bg-slate-100 rounded-full overflow-hidden">
         <div
-          className="h-full transition-all"
+          className="h-full rounded-full transition-all"
           style={{
             width: `${pct}%`,
             backgroundColor: value >= 60 ? '#047857' : value >= 50 ? '#1E5CA6' : '#D97706',
@@ -239,7 +392,6 @@ const GradeBar: React.FC<{ label: string; grade: string | null | undefined }> = 
 
 const ProspectProfile: React.FC<{
   prospectData: NonNullable<PlayerStats['prospectData']>;
-  teamColor?: string;
 }> = ({ prospectData }) => {
   const { tools, history, fv, is_pitcher } = prospectData;
   const latest = history[0];
@@ -247,32 +399,40 @@ const ProspectProfile: React.FC<{
   const yearLabel = years.length === 1 ? `${years[0]}` : `${years[0]}–${years[years.length - 1]}`;
 
   return (
-    <div className="p-5 space-y-5">
-      <div className="flex items-center gap-3 flex-wrap">
-        <div className="px-3.5 py-2 rounded border border-gray-200 bg-[#FAF9F6]">
-          <span className="text-[10px] uppercase tracking-wider text-gray-500 block">Future Value</span>
+    <div className="py-3 space-y-6">
+      <div className="flex items-center gap-6 flex-wrap pb-4 border-b border-slate-100">
+        <div>
+          <span className="text-[11px] uppercase tracking-wider text-slate-500 font-semibold block">
+            Future Value
+          </span>
           <span className={`text-xl font-bold font-mono ${fvColor(fv)}`}>{fv}</span>
         </div>
         {latest?.top_100 && (
-          <div className="px-3.5 py-2 rounded border border-amber-200 bg-amber-50/50">
-            <span className="text-[10px] uppercase tracking-wider text-amber-800 block">Top 100</span>
-            <span className="text-xl font-bold font-mono text-amber-900">#{latest.top_100}</span>
+          <div>
+            <span className="text-[11px] uppercase tracking-wider text-slate-500 font-semibold block">
+              Top 100
+            </span>
+            <span className="text-xl font-bold font-mono text-slate-900">#{latest.top_100}</span>
           </div>
         )}
         {latest?.org_rank && (
-          <div className="px-3.5 py-2 rounded border border-gray-200 bg-[#FAF9F6]">
-            <span className="text-[10px] uppercase tracking-wider text-gray-500 block">Org Rank</span>
-            <span className="text-xl font-bold font-mono text-gray-900">#{latest.org_rank}</span>
+          <div>
+            <span className="text-[11px] uppercase tracking-wider text-slate-500 font-semibold block">
+              Org Rank
+            </span>
+            <span className="text-xl font-bold font-mono text-slate-900">#{latest.org_rank}</span>
           </div>
         )}
-        <div className="px-3.5 py-2 rounded border border-gray-200 bg-[#FAF9F6]">
-          <span className="text-[10px] uppercase tracking-wider text-gray-500 block">Tracked</span>
-          <span className="text-sm font-semibold text-gray-700 tabular-nums">{yearLabel}</span>
+        <div>
+          <span className="text-[11px] uppercase tracking-wider text-slate-500 font-semibold block">
+            Tracked
+          </span>
+          <span className="text-sm font-semibold text-slate-700 tabular-nums">{yearLabel}</span>
         </div>
       </div>
 
       <div>
-        <h3 className="text-[11px] font-semibold uppercase tracking-wider text-gray-500 mb-2.5">
+        <h3 className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-3">
           {is_pitcher ? 'Scouting Pitch Grades (20–80)' : 'Scouting Tool Grades (20–80)'}
         </h3>
         <div className="space-y-2 max-w-md">
@@ -297,13 +457,13 @@ const ProspectProfile: React.FC<{
 
       {history.length > 1 && (
         <div>
-          <h3 className="text-[11px] font-semibold uppercase tracking-wider text-gray-500 mb-2">
+          <h3 className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-2">
             Annual Scouting History
           </h3>
-          <div className="overflow-x-auto border border-gray-200 rounded">
+          <div className="overflow-x-auto border-t border-slate-200">
             <table className="min-w-full border-collapse">
               <thead>
-                <tr className="bg-gray-50 border-b border-gray-200 text-[10px] text-gray-500 uppercase tracking-wider">
+                <tr className="bg-slate-50 border-b border-slate-200 text-[10px] text-slate-500 uppercase tracking-wider">
                   <th className="px-2.5 py-2 text-left font-semibold">Year</th>
                   <th className="px-2.5 py-2 text-left font-semibold">Org</th>
                   <th className="px-2.5 py-2 text-right font-semibold">FV</th>
@@ -328,18 +488,18 @@ const ProspectProfile: React.FC<{
                   )}
                 </tr>
               </thead>
-              <tbody className="divide-y divide-gray-100">
+              <tbody className="divide-y divide-slate-100">
                 {history.map((h: ProspectDetailHistory) => (
-                  <tr key={h.year} className="text-xs even:bg-[#FAF9F6]">
-                    <td className="px-2.5 py-1.5 font-semibold text-gray-900 tabular-nums">{h.year}</td>
-                    <td className="px-2.5 py-1.5 text-gray-600">{h.org}</td>
+                  <tr key={h.year} className="text-xs even:bg-slate-50/40">
+                    <td className="px-2.5 py-1.5 font-semibold text-slate-900 tabular-nums">{h.year}</td>
+                    <td className="px-2.5 py-1.5 text-slate-600">{h.org}</td>
                     <td className={`px-2.5 py-1.5 text-right font-mono font-bold ${fvColor(h.fv)}`}>
                       {h.fv}
                     </td>
-                    <td className="px-2.5 py-1.5 text-right font-mono text-gray-700 tabular-nums">
+                    <td className="px-2.5 py-1.5 text-right font-mono text-slate-700 tabular-nums">
                       {h.top_100 ? `#${h.top_100}` : '—'}
                     </td>
-                    <td className="px-2.5 py-1.5 text-right font-mono text-gray-600 tabular-nums">
+                    <td className="px-2.5 py-1.5 text-right font-mono text-slate-600 tabular-nums">
                       {h.org_rank ? `#${h.org_rank}` : '—'}
                     </td>
                     <td className="px-2.5 py-1.5 text-right font-mono font-semibold text-emerald-700 tabular-nums">
@@ -371,6 +531,36 @@ const ProspectProfile: React.FC<{
     </div>
   );
 };
+
+// ─── Loading Skeleton ────────────────────────────────────────
+const PlayerPageSkeleton = () => (
+  <div className="bg-white animate-pulse">
+    <div className="bg-slate-50 border-b border-slate-200">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6">
+        <div className="h-3 w-20 bg-slate-200 rounded mb-5" />
+        <div className="flex items-start gap-5">
+          <div className="w-24 aspect-[79/119] bg-slate-200 rounded-sm shrink-0" />
+          <div className="flex-1 space-y-3">
+            <div className="h-3 w-52 bg-slate-200 rounded" />
+            <div className="h-8 w-64 bg-slate-200 rounded" />
+            <div className="h-3 w-96 max-w-full bg-slate-200 rounded" />
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-5 pt-4 border-t border-slate-200">
+              {Array.from({ length: 4 }).map((_, i) => (
+                <div key={i} className="space-y-2">
+                  <div className="h-2.5 w-20 bg-slate-200 rounded" />
+                  <div className="h-7 w-24 bg-slate-200 rounded" />
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 py-8">
+      <TableSkeleton rows={8} cols={8} />
+    </div>
+  </div>
+);
 
 // ─── Main Player Details Page ────────────────────────────────
 const PlayerDetails: React.FC = () => {
@@ -428,7 +618,11 @@ const PlayerDetails: React.FC = () => {
   const colors = getTeamColors(team);
   const teamName = getTeamName(team);
 
-  const MAX_PROJECTION_YEAR = CURRENT_YEAR + MAX_PROJECTION_YEARS - 1;
+  // Show at least MAX_PROJECTION_YEARS, or extend through the player's full control window
+  const maxProjectionYear = Math.max(
+    CURRENT_YEAR + MAX_PROJECTION_YEARS,
+    cur?.value?.control_through ?? CURRENT_YEAR + MAX_PROJECTION_YEARS
+  );
 
   const hasPitching = player?.projections.some((p) => p.pitching?.war_pit != null);
   const hasHitting = player?.projections.some((p) => p.hitting?.war_bat != null);
@@ -450,68 +644,75 @@ const PlayerDetails: React.FC = () => {
   const hittingDefaultOpen = !isPrimarilyPitcher;
 
   const hasCurrentHitting = isHistorical
-    ? hasHitting
-    : player?.projections.some((p) => p.year === CURRENT_YEAR && p.hitting?.war_bat != null);
+    ? true
+    : player?.projections.some((p) => p.year >= CURRENT_YEAR && p.hitting?.war_bat != null) ?? false;
   const hasCurrentPitching = isHistorical
-    ? hasPitching
-    : player?.projections.some((p) => p.year === CURRENT_YEAR && p.pitching?.war_pit != null);
+    ? true
+    : player?.projections.some((p) => p.year >= CURRENT_YEAR && p.pitching?.war_pit != null) ?? false;
 
   const pitchingTableData = useMemo(() => {
-    if (!player?.projections) return [];
+    if (!player) return [];
     return player.projections
-      .filter(
-        (proj): proj is typeof proj & { pitching: NonNullable<typeof proj.pitching> } =>
-          proj.pitching?.war_pit != null &&
-          (proj.pitching.g_pit > 0 || (proj.pitching.ip ?? 0) > 0) &&
-          (isHistorical || proj.year <= MAX_PROJECTION_YEAR)
-      )
+      .filter((p) => (isHistorical || p.year <= maxProjectionYear) && p.pitching?.war_pit != null)
       .map((proj) => ({
         year: proj.year,
         age: proj.age,
         team: proj.team,
         status: proj.status,
         value: proj.value,
-        pitching: proj.pitching,
+        pitching: proj.pitching!,
       }));
-  }, [player, MAX_PROJECTION_YEAR, isHistorical]);
+  }, [player, maxProjectionYear, isHistorical]);
 
   const hittingTableData = useMemo(() => {
-    if (!player?.projections) return [];
+    if (!player) return [];
     return player.projections
-      .filter(
-        (proj): proj is typeof proj & { hitting: NonNullable<typeof proj.hitting> } =>
-          proj.hitting?.war_bat != null &&
-          proj.hitting.g_bat > 0 &&
-          (isHistorical || proj.year <= MAX_PROJECTION_YEAR)
-      )
+      .filter((p) => (isHistorical || p.year <= maxProjectionYear) && p.hitting?.war_bat != null)
       .map((proj) => ({
         year: proj.year,
         age: proj.age,
         team: proj.team,
         status: proj.status,
         value: proj.value,
-        hitting: proj.hitting,
+        hitting: proj.hitting!,
       }));
-  }, [player, MAX_PROJECTION_YEAR, isHistorical]);
+  }, [player, maxProjectionYear, isHistorical]);
+
+  const curProj = player?.projections.find((p) => p.year === CURRENT_YEAR);
+
+  const hasCurrentBatActuals = Boolean(
+    player?.currentSeasonStats?.batting &&
+      player.currentSeasonStats.batting.g != null &&
+      player.currentSeasonStats.batting.g > 0
+  );
+  const hasCurrentPitActuals = Boolean(
+    player?.currentSeasonStats?.pitching &&
+      player.currentSeasonStats.pitching.g != null &&
+      player.currentSeasonStats.pitching.g > 0
+  );
 
   const historicalPitchingBase = useMemo(
     () => pitchingTableData.filter((d) => d.year < CURRENT_YEAR),
     [pitchingTableData]
   );
   const projectedPitching = useMemo(
-    () => pitchingTableData.filter((d) => d.year >= CURRENT_YEAR),
-    [pitchingTableData]
+    () =>
+      pitchingTableData.filter((d) =>
+        hasCurrentPitActuals ? d.year > CURRENT_YEAR : d.year >= CURRENT_YEAR
+      ),
+    [pitchingTableData, hasCurrentPitActuals]
   );
   const historicalHittingBase = useMemo(
     () => hittingTableData.filter((d) => d.year < CURRENT_YEAR),
     [hittingTableData]
   );
   const projectedHitting = useMemo(
-    () => hittingTableData.filter((d) => d.year >= CURRENT_YEAR),
-    [hittingTableData]
+    () =>
+      hittingTableData.filter((d) =>
+        hasCurrentBatActuals ? d.year > CURRENT_YEAR : d.year >= CURRENT_YEAR
+      ),
+    [hittingTableData, hasCurrentBatActuals]
   );
-
-  const curProj = player?.projections.find((p) => p.year === CURRENT_YEAR);
 
   const historicalHitting = useMemo(() => {
     const base = [...historicalHittingBase];
@@ -598,11 +799,7 @@ const PlayerDetails: React.FC = () => {
   const hasFielding = fieldingStats.length > 0;
 
   if (loading) {
-    return (
-      <div className="min-h-[65vh] flex justify-center items-center">
-        <div className="animate-spin rounded-full h-7 w-7 border-2 border-gray-200 border-t-navy-700" />
-      </div>
-    );
+    return <PlayerPageSkeleton />;
   }
 
   if (error || !player) {
@@ -624,12 +821,12 @@ const PlayerDetails: React.FC = () => {
   const faLatest = cur?.fa_year;
   const v = cur?.value;
   const prospectEntry = player.prospectData?.history.find((entry) => entry.trade_value != null);
+  const latestProspectHist = player.prospectData?.history?.[0];
   const displayTradeValue = v?.trade_value ?? prospectEntry?.trade_value ?? null;
   const displayTradeP10 = v?.trade_value_p10 ?? prospectEntry?.trade_value_p10 ?? null;
   const displayTradeP90 = v?.trade_value_p90 ?? prospectEntry?.trade_value_p90 ?? null;
   const projWar = isHistorical ? histMeta?.career_war ?? 0 : v?.control_war ?? 0;
 
-  // Link to simulate trading this player if they belong to a 30-club org
   const teamLower = team.toLowerCase();
   const canSimulateTrade =
     !isHistorical &&
@@ -642,49 +839,79 @@ const PlayerDetails: React.FC = () => {
       : `/tradesimulator?a=${team.toUpperCase()}&b_in=m:${player.mlbam_id || player.fg_id}`
     : null;
 
+  const showContractBreakdown = !isHistorical && !player.isProspectOnly;
+
+  const jumpSections = [
+    showContractBreakdown && { id: 'sec-contract', label: 'Contract & Valuation' },
+    tradeHistory.length > 0 && { id: 'sec-trajectory', label: 'Value History' },
+    ((hasPitching && historicalPitching.length > 0) || (showHitting && historicalHitting.length > 0)) && {
+      id: 'sec-mlb-stats',
+      label: 'MLB Stats',
+    },
+    !isHistorical &&
+      ((hasPitching && hasCurrentPitching && projectedPitching.length > 0) ||
+        (showHitting && hasCurrentHitting && projectedHitting.length > 0)) && {
+        id: 'sec-projections',
+        label: 'Projections',
+      },
+    hasFielding && (historicalFielding.length > 0 || projectedFielding.length > 0) && {
+      id: 'sec-fielding',
+      label: 'Fielding',
+    },
+    ((milbStats && (milbStats.hitting.length > 0 || milbStats.pitching.length > 0)) ||
+      player.prospectData) && {
+      id: 'sec-milb',
+      label: 'MiLB & Scouting',
+    },
+    (pastTrades.length > 0 || transactions.length > 0) && {
+      id: 'sec-transactions',
+      label: 'Trades & Log',
+    },
+  ].filter((x): x is { id: string; label: string } => Boolean(x));
+
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-5">
-      {/* Top Back Breadcrumb + Compare & Simulate Actions */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <button
-          onClick={() => (window.history.length > 1 ? navigate(-1) : navigate('/tradevalues'))}
-          className="inline-flex items-center gap-1.5 text-xs font-medium text-gray-500 hover:text-gray-900 transition-colors"
-        >
-          <span>&larr;</span> Back
-        </button>
-
-        <div className="flex items-center gap-2">
-          {!isHistorical && !player.isProspectOnly && (
-            <button
-              onClick={() => setCompareOpen(true)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded border border-gray-200 bg-white hover:bg-gray-50 text-xs font-semibold text-gray-700 shadow-sm transition-colors"
-            >
-              Compare Player
-            </button>
-          )}
-          {simHref && (
-            <Link
-              to={simHref}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded border border-gray-300 bg-white hover:bg-gray-50 text-xs font-semibold text-gray-800 shadow-sm transition-colors"
-            >
-              Simulate Trade with {team.toUpperCase()} &rarr;
-            </Link>
-          )}
-        </div>
-      </div>
-
+    <div className="bg-white">
       {/* ════════════════════════════════════════════════════
-       *  DOSSIER HEADER
+       *  FULL-WIDTH PLAYER HEADER BAND
        *  ════════════════════════════════════════════════════ */}
-      <div className="bg-slate-50 border border-slate-200 overflow-hidden">
+      <div className="bg-slate-50 border-b border-slate-200">
         <div className="h-1 w-full" style={{ backgroundColor: colors.primary }} />
-        <div className="p-5 sm:p-6">
-          <div className="flex flex-col md:flex-row items-start gap-5">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 pt-4 pb-6">
+          {/* Top Breadcrumb + Actions */}
+          <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+            <button
+              onClick={() => (window.history.length > 1 ? navigate(-1) : navigate('/tradevalues'))}
+              className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 hover:text-slate-900 transition-colors"
+            >
+              <span>&larr;</span> Back
+            </button>
+
+            <div className="flex items-center gap-2">
+              {!isHistorical && !player.isProspectOnly && (
+                <button
+                  onClick={() => setCompareOpen(true)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-sm border border-slate-300 bg-white hover:bg-slate-100 text-xs font-semibold text-slate-700 transition-colors"
+                >
+                  Compare Player
+                </button>
+              )}
+              {simHref && (
+                <Link
+                  to={simHref}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-sm bg-navy-700 hover:bg-navy-800 text-xs font-semibold text-white transition-colors"
+                >
+                  Simulate Trade with {team.toUpperCase()} &rarr;
+                </Link>
+              )}
+            </div>
+          </div>
+
+          <div className="flex flex-col sm:flex-row items-start gap-5">
             <PlayerHeadshot mlbId={player.mlbam_id} name={player.name} />
 
             <div className="flex-1 min-w-0 w-full">
               {/* Club & Meta Strip */}
-              <div className="flex flex-wrap items-center gap-2 mb-1.5">
+              <div className="flex flex-wrap items-center gap-2 mb-1">
                 {!isHistorical && Boolean(teamDivisions[teamLower]) ? (
                   <Link
                     to={`/teams/${team.toUpperCase()}`}
@@ -740,9 +967,16 @@ const PlayerDetails: React.FC = () => {
                 )}
               </div>
 
-              <h1 className="text-2xl sm:text-3xl font-extrabold font-display text-slate-900 tracking-tight mb-4">
+              <h1 className="text-2xl sm:text-3xl font-extrabold font-display text-slate-900 tracking-tight mb-2">
                 {player.name}
               </h1>
+
+              {/* Compact Bio & Awards Line */}
+              {playerInfo && (
+                <div className="mb-4">
+                  <PlayerBioSection info={playerInfo} teamColor={colors.accent} />
+                </div>
+              )}
 
               {/* Key Valuation KPI Strip */}
               {!isHistorical ? (
@@ -777,9 +1011,7 @@ const PlayerDetails: React.FC = () => {
                             title={`10th percentile: ${fmt.dollar(displayTradeP10)} · Expected: ${fmt.dollar(displayTradeValue)} · 90th percentile: ${fmt.dollar(displayTradeP90)}`}
                           >
                             <div className="relative h-1.5 bg-slate-200 rounded-full">
-                              <div
-                                className="absolute inset-y-0 left-0 right-0 rounded-full bg-slate-300"
-                              />
+                              <div className="absolute inset-y-0 left-0 right-0 rounded-full bg-slate-300" />
                               <div
                                 className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-2.5 h-2.5 rounded-full bg-navy-700 border-2 border-white shadow-sm"
                                 style={{ left: `${markerPct}%` }}
@@ -795,7 +1027,7 @@ const PlayerDetails: React.FC = () => {
                       })()}
                   </div>
 
-                  {!player.isProspectOnly && (
+                  {!player.isProspectOnly ? (
                     <>
                       <div>
                         <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 block">
@@ -833,36 +1065,84 @@ const PlayerDetails: React.FC = () => {
                         </span>
                       </div>
                     </>
+                  ) : (
+                    player.prospectData && (
+                      <>
+                        <div>
+                          <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 block">
+                            <InfoTooltip term="fv">Future Value</InfoTooltip>
+                          </span>
+                          <span className={`text-2xl font-bold font-mono tabular-nums ${fvColor(player.prospectData.fv)}`}>
+                            {player.prospectData.fv || '—'}
+                          </span>
+                          <span className="text-xs text-slate-500 block mt-0.5">
+                            20–80 Scouting Scale
+                          </span>
+                        </div>
+
+                        <div>
+                          <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 block">
+                            Prospect Rank
+                          </span>
+                          <span className="text-2xl font-bold text-slate-900 tabular-nums">
+                            {latestProspectHist?.top_100
+                              ? `#${latestProspectHist.top_100}`
+                              : latestProspectHist?.org_rank
+                              ? `Org #${latestProspectHist.org_rank}`
+                              : '—'}
+                          </span>
+                          <span className="text-xs text-slate-500 block tabular-nums mt-0.5">
+                            {latestProspectHist?.top_100 && latestProspectHist?.org_rank
+                              ? `Top 100 · Org #${latestProspectHist.org_rank}`
+                              : latestProspectHist?.top_100
+                              ? 'Overall Top 100'
+                              : 'Organization Rank'}
+                          </span>
+                        </div>
+
+                        <div>
+                          <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 block">
+                            Level &amp; ETA
+                          </span>
+                          <span className="text-2xl font-bold text-slate-900 tabular-nums">
+                            {player.prospectData.level || '—'}
+                          </span>
+                          <span className="text-xs text-slate-500 block tabular-nums mt-0.5">
+                            {player.prospectData.eta ? `ETA ${player.prospectData.eta}` : 'Minor Leagues'}
+                          </span>
+                        </div>
+                      </>
+                    )
                   )}
                 </div>
               ) : (
                 histMeta && (
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-3 border-t border-gray-100">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-5 pt-4 border-t border-slate-200/80">
                     <div>
-                      <span className="text-[10px] font-semibold uppercase tracking-wider text-gray-400 block">
+                      <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 block">
                         Career WAR
                       </span>
-                      <span className="text-2xl font-bold text-gray-900 tabular-nums">
+                      <span className="text-2xl font-bold text-slate-900 tabular-nums">
                         {histMeta.career_war.toFixed(1)}
                       </span>
                     </div>
                     {histMeta.career_salary != null && (
                       <div>
-                        <span className="text-[10px] font-semibold uppercase tracking-wider text-gray-400 block">
+                        <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 block">
                           Career Earnings
                         </span>
-                        <span className="text-xl font-bold text-gray-800 tabular-nums">
+                        <span className="text-2xl font-bold text-slate-800 tabular-nums">
                           {fmt.dollar(histMeta.career_salary)}
                         </span>
                       </div>
                     )}
                     {histMeta.career_surplus != null && (
                       <div>
-                        <span className="text-[10px] font-semibold uppercase tracking-wider text-gray-400 block">
+                        <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 block">
                           Career Surplus
                         </span>
                         <span
-                          className={`text-xl font-bold tabular-nums ${
+                          className={`text-2xl font-bold tabular-nums ${
                             histMeta.career_surplus >= 0 ? 'text-emerald-700' : 'text-red-700'
                           }`}
                         >
@@ -870,110 +1150,83 @@ const PlayerDetails: React.FC = () => {
                         </span>
                       </div>
                     )}
+                    <div>
+                      <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 block">
+                        MLB Span
+                      </span>
+                      <span className="text-2xl font-bold text-slate-900 tabular-nums">
+                        {histMeta.first_year}&ndash;{histMeta.last_year}
+                      </span>
+                    </div>
                   </div>
                 )
               )}
             </div>
           </div>
-
-          {/* Bio + Contract Timeline Footer Row */}
-          {(playerInfo || (!isHistorical && !player.isProspectOnly)) && (
-            <div className="mt-5 pt-5 border-t border-gray-100 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-              {playerInfo && (
-                <div className={!isHistorical && !player.isProspectOnly ? 'lg:col-span-7' : 'lg:col-span-12'}>
-                  <PlayerBioSection info={playerInfo} teamColor={colors.accent} />
-                </div>
-              )}
-              {!isHistorical && !player.isProspectOnly && (
-                <div className={playerInfo ? 'lg:col-span-5' : 'lg:col-span-12'}>
-                  <ContractTimeline
-                    currentYear={CURRENT_YEAR}
-                    faEarliest={faEarliest}
-                    faProbable={faProbable}
-                    faLatest={faLatest}
-                    yearsControl={v?.years_control}
-                    projections={player.projections.map((p) => ({
-                      year: p.year,
-                      status: p.status,
-                    }))}
-                  />
-                </div>
-              )}
-            </div>
-          )}
         </div>
       </div>
 
       {/* Sticky Section Jump Nav */}
-      <div className="sticky top-[54px] z-20 -mx-4 sm:-mx-6 px-4 sm:px-6 py-2 bg-white/95 backdrop-blur-sm border-b border-slate-200 flex items-center gap-1.5 overflow-x-auto">
-        {[
-          tradeHistory.length > 0 && { id: 'sec-trajectory', label: 'Value Trajectory' },
-          ((hasPitching && historicalPitching.length > 0) || (showHitting && historicalHitting.length > 0)) && {
-            id: 'sec-mlb-stats',
-            label: 'MLB Stats',
-          },
-          !isHistorical &&
-            ((hasPitching && hasCurrentPitching && projectedPitching.length > 0) ||
-              (showHitting && hasCurrentHitting && projectedHitting.length > 0)) && {
-              id: 'sec-projections',
-              label: 'Projections',
-            },
-          hasFielding && (historicalFielding.length > 0 || projectedFielding.length > 0) && {
-            id: 'sec-fielding',
-            label: 'Fielding',
-          },
-          ((milbStats && (milbStats.hitting.length > 0 || milbStats.pitching.length > 0)) ||
-            player.prospectData) && {
-            id: 'sec-milb',
-            label: 'MiLB & Scouting',
-          },
-          (pastTrades.length > 0 || transactions.length > 0) && {
-            id: 'sec-transactions',
-            label: 'Trades & Log',
-          },
-        ]
-          .filter((x): x is { id: string; label: string } => Boolean(x))
-          .map((sec) => (
-            <a
-              key={sec.id}
-              href={`#${sec.id}`}
-              className="px-2.5 py-1 rounded text-[11px] font-semibold text-gray-600 hover:text-gray-900 hover:bg-white border border-transparent hover:border-gray-200 whitespace-nowrap transition-colors"
-            >
-              {sec.label}
-            </a>
-          ))}
-      </div>
-
-      {/* ════════════════════════════════════════════════════
-       *  TRADE VALUE TIMELINE
-       *  ════════════════════════════════════════════════════ */}
-      {tradeHistory.length > 0 && (
-        <div id="sec-trajectory" className="scroll-mt-28 rounded-md border border-gray-200 bg-white shadow-card p-5 relative">
-          <div className="flex items-center gap-2.5 mb-3">
-            <div className="w-1 h-4 rounded-sm" style={{ backgroundColor: colors.primary }} />
-            <h2 className="text-xs font-bold uppercase tracking-wider text-gray-900 font-display">
-              Historical Trade Value Trajectory
-            </h2>
+      {jumpSections.length > 1 && (
+        <div className="sticky top-[54px] z-20 bg-white/95 backdrop-blur-sm border-b border-slate-200">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 py-2 flex items-center gap-1 overflow-x-auto">
+            {jumpSections.map((sec) => (
+              <a
+                key={sec.id}
+                href={`#${sec.id}`}
+                className="px-2.5 py-1 rounded-sm text-xs font-semibold text-slate-600 hover:text-slate-900 hover:bg-slate-100 whitespace-nowrap transition-colors"
+              >
+                {sec.label}
+              </a>
+            ))}
           </div>
-          <TradeValueChart
-            data={tradeHistory}
-            teamColor={colors.primary}
-            teamAccent={colors.accent}
-            transactions={transactions}
-          />
         </div>
       )}
 
       {/* ════════════════════════════════════════════════════
-       *  STATISTICAL & TRANSACTION TABLES
+       *  MAIN BODY SECTIONS (FLAT EDITORIAL LAYOUT)
        *  ════════════════════════════════════════════════════ */}
-      <div className="space-y-4 pb-8">
-        <div id="sec-mlb-stats" className="scroll-mt-28 space-y-4">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 py-7 space-y-9">
+        {/* Contract & Year-by-Year Valuation Breakdown */}
+        {showContractBreakdown && (
+          <div id="sec-contract" className="scroll-mt-28">
+            <CollapsibleSection title="Contract & Valuation Breakdown" defaultOpen>
+              <ContractValuationSection
+                currentYear={CURRENT_YEAR}
+                faEarliest={faEarliest}
+                faProbable={faProbable}
+                faLatest={faLatest}
+                yearsControl={v?.years_control}
+                projections={player.projections}
+              />
+            </CollapsibleSection>
+          </div>
+        )}
+
+        {/* Historical Trade Value Trajectory */}
+        {tradeHistory.length > 0 && (
+          <div id="sec-trajectory" className="scroll-mt-28">
+            <CollapsibleSection title="Historical Trade Value Trajectory" defaultOpen>
+              <div className="pt-2">
+                <TradeValueChart
+                  data={tradeHistory}
+                  teamColor={colors.primary}
+                  teamAccent={colors.accent}
+                  transactions={transactions}
+                />
+              </div>
+            </CollapsibleSection>
+          </div>
+        )}
+
+        {/* MLB Historical Statistics */}
+        <div id="sec-mlb-stats" className="scroll-mt-28 space-y-8">
           {hasPitching && historicalPitching.length > 0 && (
-            <CollapsibleSection title="MLB Pitching Statistics" teamColor={colors.primary} defaultOpen>
+            <CollapsibleSection title="MLB Pitching Statistics" defaultOpen>
               <CombinedPitchingTable
-                data={historicalPitching.sort((a, b) => b.year - a.year)}
+                data={historicalPitching}
                 showCareerTotals
+                defaultSortDirection="desc"
               />
             </CollapsibleSection>
           )}
@@ -981,27 +1234,29 @@ const PlayerDetails: React.FC = () => {
           {showHitting && historicalHitting.length > 0 && (
             <CollapsibleSection
               title="MLB Batting Statistics"
-              teamColor={colors.primary}
               defaultOpen={hittingDefaultOpen}
             >
               <CombinedHittingTable
-                data={historicalHitting.sort((a, b) => b.year - a.year)}
+                data={historicalHitting}
                 showCareerTotals
+                defaultSortDirection="desc"
               />
             </CollapsibleSection>
           )}
         </div>
 
-        <div id="sec-projections" className="scroll-mt-28 space-y-4">
+        {/* Multi-Year Projections */}
+        <div id="sec-projections" className="scroll-mt-28 space-y-8">
           {hasPitching && hasCurrentPitching && projectedPitching.length > 0 && !isHistorical && (
             <CollapsibleSection
               title="Multi-Year Pitching Projections"
-              teamColor={colors.primary}
+              subtitle={`${projectedPitching[0]?.year}–${projectedPitching[projectedPitching.length - 1]?.year}`}
               defaultOpen
             >
               <CombinedPitchingTable
-                data={projectedPitching.sort((a, b) => a.year - b.year)}
+                data={projectedPitching}
                 hideXStats
+                defaultSortDirection="asc"
               />
             </CollapsibleSection>
           )}
@@ -1009,24 +1264,22 @@ const PlayerDetails: React.FC = () => {
           {showHitting && hasCurrentHitting && projectedHitting.length > 0 && !isHistorical && (
             <CollapsibleSection
               title="Multi-Year Batting Projections"
-              teamColor={colors.primary}
+              subtitle={`${projectedHitting[0]?.year}–${projectedHitting[projectedHitting.length - 1]?.year}`}
               defaultOpen={hittingDefaultOpen}
             >
               <CombinedHittingTable
-                data={projectedHitting.sort((a, b) => a.year - b.year)}
+                data={projectedHitting}
                 hideXStats
+                defaultSortDirection="asc"
               />
             </CollapsibleSection>
           )}
         </div>
 
-        <div id="sec-fielding" className="scroll-mt-28 space-y-4">
+        {/* Fielding */}
+        <div id="sec-fielding" className="scroll-mt-28 space-y-8">
           {hasFielding && historicalFielding.length > 0 && (
-            <CollapsibleSection
-              title="Fielding Statistics"
-              teamColor={colors.primary}
-              defaultOpen={false}
-            >
+            <CollapsibleSection title="Fielding Statistics" defaultOpen={false}>
               <CombinedFieldingTable
                 data={historicalFielding.sort(
                   (a, b) => b.season - a.season || a.pos.localeCompare(b.pos)
@@ -1037,11 +1290,7 @@ const PlayerDetails: React.FC = () => {
           )}
 
           {hasFielding && projectedFielding.length > 0 && !isHistorical && (
-            <CollapsibleSection
-              title="Fielding Projections"
-              teamColor={colors.primary}
-              defaultOpen={false}
-            >
+            <CollapsibleSection title="Fielding Projections" defaultOpen={false}>
               <CombinedFieldingTable
                 data={(() => {
                   const sorted = projectedFielding.sort(
@@ -1056,14 +1305,14 @@ const PlayerDetails: React.FC = () => {
           )}
         </div>
 
-        <div id="sec-milb" className="scroll-mt-28 space-y-4">
+        {/* MiLB & Scouting */}
+        <div id="sec-milb" className="scroll-mt-28 space-y-8">
           {milbStats && (milbStats.hitting.length > 0 || milbStats.pitching.length > 0) && (
             <CollapsibleSection
               title="Minor League Statistics"
-              teamColor={colors.primary}
               defaultOpen={!!player.isProspectOnly}
             >
-              <div className="p-4">
+              <div className="pt-2">
                 <MiLBStatsTable stats={milbStats} expandLatest />
               </div>
             </CollapsibleSection>
@@ -1072,18 +1321,18 @@ const PlayerDetails: React.FC = () => {
           {player.prospectData && (
             <CollapsibleSection
               title="Prospect Scouting Profile"
-              teamColor={colors.primary}
               defaultOpen={!!player.isProspectOnly}
             >
-              <ProspectProfile prospectData={player.prospectData} teamColor={colors.primary} />
+              <ProspectProfile prospectData={player.prospectData} />
             </CollapsibleSection>
           )}
         </div>
 
-        <div id="sec-transactions" className="scroll-mt-28 space-y-4">
+        {/* Trades & Transactions */}
+        <div id="sec-transactions" className="scroll-mt-28 space-y-8 pb-6">
           {pastTrades.length > 0 && (
-            <CollapsibleSection title="Past MLB Trades" teamColor={colors.primary} defaultOpen>
-              <div className="p-4">
+            <CollapsibleSection title="Past MLB Trades" defaultOpen>
+              <div className="pt-2">
                 <PlayerTradeHistory
                   trades={pastTrades}
                   playerMlbId={player?.mlbam_id ?? (playerId ? parseInt(playerId) : 0)}
@@ -1094,12 +1343,8 @@ const PlayerDetails: React.FC = () => {
           )}
 
           {transactions.length > 0 && (
-            <CollapsibleSection
-              title="Transaction Log"
-              teamColor={colors.primary}
-              defaultOpen={false}
-            >
-              <div className="p-4">
+            <CollapsibleSection title="Transaction Log" defaultOpen={false}>
+              <div className="pt-2">
                 <TransactionHistory transactions={transactions} teamColor={colors.primary} />
               </div>
             </CollapsibleSection>

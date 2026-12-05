@@ -31,6 +31,7 @@ interface CombinedPitchingTableProps {
   dividerYear?: number;
   showCareerTotals?: boolean;
   hideXStats?: boolean;
+  defaultSortDirection?: 'asc' | 'desc';
 }
 interface FormattedPitchingRow extends Record<string, any> {
   year: number;
@@ -54,9 +55,14 @@ interface FormattedPitchingRow extends Record<string, any> {
   hr_9?: number;
   xera?: number;
 }
-const CombinedPitchingTable: React.FC<CombinedPitchingTableProps> = ({ data, showCareerTotals = false, hideXStats = false }) => {
+const CombinedPitchingTable: React.FC<CombinedPitchingTableProps> = ({
+  data,
+  showCareerTotals = false,
+  hideXStats = false,
+  defaultSortDirection = 'asc',
+}) => {
   const [sortKey, setSortKey] = useState<string>('year');
-  const [sortDirection, setSortDirection] = useState<'asc' | 'desc'>('asc');
+  const [sortDirection, setSortDirection] = useState<'asc' | 'desc'>(defaultSortDirection);
 
   const headers = [
     { key: 'year', label: 'Year' },
@@ -241,8 +247,8 @@ const CombinedPitchingTable: React.FC<CombinedPitchingTableProps> = ({ data, sho
           {sortedData.map((row, i) => (
             <tr
               key={i}
-              className={`group text-[11px] hover:bg-gray-50 transition-colors ${
-                i % 2 === 0 ? 'bg-white' : 'bg-[#FAF9F6]'
+              className={`group text-xs hover:bg-slate-50 transition-colors ${
+                i % 2 === 0 ? 'bg-white' : 'bg-slate-50/40'
               }`}
             >
               {headers.map((header) => {
@@ -253,11 +259,11 @@ const CombinedPitchingTable: React.FC<CombinedPitchingTableProps> = ({ data, sho
                     key={header.key}
                     className={`px-1.5 py-1.5 whitespace-nowrap ${
                       left ? 'text-left' : 'text-right tabular-nums'
-                    } ${header.key === 'year' || header.key === 'war_pit' ? 'font-semibold text-gray-900' : 'text-gray-700'} ${
+                    } ${header.key === 'year' || header.key === 'war_pit' ? 'font-semibold text-slate-900' : 'text-slate-700'} ${
                       isYear
-                        ? `sticky left-0 z-[1] shadow-[1px_0_0_rgba(0,0,0,0.06)] ${
-                            i % 2 === 0 ? 'bg-white' : 'bg-[#FAF9F6]'
-                          } group-hover:bg-gray-50`
+                        ? `sticky left-0 z-[1] shadow-[1px_0_0_rgba(15,23,42,0.06)] ${
+                            i % 2 === 0 ? 'bg-white' : 'bg-[#FBFDFE]'
+                          } group-hover:bg-slate-50`
                         : ''
                     }`}
                   >
