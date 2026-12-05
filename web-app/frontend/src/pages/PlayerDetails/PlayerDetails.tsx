@@ -145,8 +145,10 @@ const ContractValuationSection: React.FC<{
     return { war, prod, sal, surp };
   }, [controlRows]);
 
+  const [tableOpen, setTableOpen] = useState(false);
+
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
       {/* Visual Schedule Strip */}
       <div>
         <div className="flex flex-wrap justify-between items-baseline gap-2 mb-2.5">
@@ -222,83 +224,109 @@ const ContractValuationSection: React.FC<{
         </div>
       </div>
 
-      {/* Year-by-Year Control Valuation Table */}
+      {/* Expandable Year-by-Year Control Valuation Table */}
       {controlRows.length > 0 && (
-        <div className="overflow-x-auto border-t border-slate-200">
-          <table className="min-w-full border-collapse text-xs">
-            <thead>
-              <tr className="bg-slate-50 border-b border-slate-200 text-[10px] uppercase tracking-wider text-slate-500">
-                <th className="px-2.5 py-2 text-left font-semibold">Year</th>
-                <th className="px-2.5 py-2 text-right font-semibold">Age</th>
-                <th className="px-2.5 py-2 text-left font-semibold">Status</th>
-                <th className="px-2.5 py-2 text-right font-semibold">Proj WAR</th>
-                <th className="px-2.5 py-2 text-right font-semibold">
-                  <InfoTooltip term="production_value">Prod Value</InfoTooltip>
-                </th>
-                <th className="px-2.5 py-2 text-right font-semibold">
-                  <InfoTooltip term="salary_cost">Salary</InfoTooltip>
-                </th>
-                <th className="px-2.5 py-2 text-right font-semibold">
-                  <InfoTooltip term="annual_surplus">Annual Surplus</InfoTooltip>
-                </th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100 tabular-nums">
-              {controlRows.map((row, idx) => {
-                const rowWar = (row.hitting?.war_bat ?? 0) + (row.pitching?.war_pit ?? 0);
-                const surp = row.value?.annual_surplus ?? 0;
-                return (
-                  <tr
-                    key={row.year}
-                    className={`hover:bg-slate-50 transition-colors ${
-                      idx % 2 === 1 ? 'bg-slate-50/40' : 'bg-white'
-                    }`}
-                  >
-                    <td className="px-2.5 py-1.5 font-semibold text-slate-900">{row.year}</td>
-                    <td className="px-2.5 py-1.5 text-right text-slate-600">
-                      {row.age ? Math.round(row.age) : '—'}
+        <div>
+          <button
+            onClick={() => setTableOpen(!tableOpen)}
+            className="inline-flex items-center gap-1.5 text-xs font-semibold text-accent-blue hover:text-navy-700 transition-colors"
+          >
+            <span>
+              {tableOpen
+                ? 'Hide year-by-year valuation breakdown'
+                : `Show year-by-year valuation breakdown (${controlRows.length} ${
+                    controlRows.length === 1 ? 'year' : 'years'
+                  })`}
+            </span>
+            <svg
+              className={`w-3.5 h-3.5 transition-transform duration-150 ${tableOpen ? 'rotate-180' : ''}`}
+              fill="none"
+              viewBox="0 0 24 24"
+              stroke="currentColor"
+              strokeWidth={2}
+            >
+              <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
+            </svg>
+          </button>
+
+          {tableOpen && (
+            <div className="overflow-x-auto border-t border-slate-200 mt-3">
+              <table className="min-w-full border-collapse text-xs">
+                <thead>
+                  <tr className="bg-slate-50 border-b border-slate-200 text-[10px] uppercase tracking-wider text-slate-500">
+                    <th className="px-2.5 py-2 text-left font-semibold">Year</th>
+                    <th className="px-2.5 py-2 text-right font-semibold">Age</th>
+                    <th className="px-2.5 py-2 text-left font-semibold">Status</th>
+                    <th className="px-2.5 py-2 text-right font-semibold">Proj WAR</th>
+                    <th className="px-2.5 py-2 text-right font-semibold">
+                      <InfoTooltip term="production_value">Prod Value</InfoTooltip>
+                    </th>
+                    <th className="px-2.5 py-2 text-right font-semibold">
+                      <InfoTooltip term="salary_cost">Salary</InfoTooltip>
+                    </th>
+                    <th className="px-2.5 py-2 text-right font-semibold">
+                      <InfoTooltip term="annual_surplus">Annual Surplus</InfoTooltip>
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 tabular-nums">
+                  {controlRows.map((row, idx) => {
+                    const rowWar = (row.hitting?.war_bat ?? 0) + (row.pitching?.war_pit ?? 0);
+                    const surp = row.value?.annual_surplus ?? 0;
+                    return (
+                      <tr
+                        key={row.year}
+                        className={`hover:bg-slate-50 transition-colors ${
+                          idx % 2 === 1 ? 'bg-slate-50/40' : 'bg-white'
+                        }`}
+                      >
+                        <td className="px-2.5 py-1.5 font-semibold text-slate-900">{row.year}</td>
+                        <td className="px-2.5 py-1.5 text-right text-slate-600">
+                          {row.age ? Math.round(row.age) : '—'}
+                        </td>
+                        <td className="px-2.5 py-1.5 text-slate-600 font-mono text-[11px]">
+                          {row.status || '—'}
+                        </td>
+                        <td className="px-2.5 py-1.5 text-right font-semibold text-slate-900">
+                          {rowWar.toFixed(1)}
+                        </td>
+                        <td className="px-2.5 py-1.5 text-right text-slate-700">
+                          {fmt.dollar(row.value?.production_value)}
+                        </td>
+                        <td className="px-2.5 py-1.5 text-right text-slate-600">
+                          {fmt.dollar(row.value?.salary_cost)}
+                        </td>
+                        <td
+                          className={`px-2.5 py-1.5 text-right font-semibold ${
+                            surp >= 0 ? 'text-emerald-700' : 'text-red-700'
+                          }`}
+                        >
+                          {fmt.dollar(surp, true)}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+                <tfoot>
+                  <tr className="bg-slate-50 border-t border-slate-300 font-bold text-slate-900 tabular-nums">
+                    <td colSpan={3} className="px-2.5 py-2 text-[11px] uppercase tracking-wider text-slate-600">
+                      Control Window Total ({controlRows.length}y)
                     </td>
-                    <td className="px-2.5 py-1.5 text-slate-600 font-mono text-[11px]">
-                      {row.status || '—'}
-                    </td>
-                    <td className="px-2.5 py-1.5 text-right font-semibold text-slate-900">
-                      {rowWar.toFixed(1)}
-                    </td>
-                    <td className="px-2.5 py-1.5 text-right text-slate-700">
-                      {fmt.dollar(row.value?.production_value)}
-                    </td>
-                    <td className="px-2.5 py-1.5 text-right text-slate-600">
-                      {fmt.dollar(row.value?.salary_cost)}
-                    </td>
+                    <td className="px-2.5 py-2 text-right">{totals.war.toFixed(1)}</td>
+                    <td className="px-2.5 py-2 text-right">{fmt.dollar(totals.prod)}</td>
+                    <td className="px-2.5 py-2 text-right">{fmt.dollar(totals.sal)}</td>
                     <td
-                      className={`px-2.5 py-1.5 text-right font-semibold ${
-                        surp >= 0 ? 'text-emerald-700' : 'text-red-700'
+                      className={`px-2.5 py-2 text-right ${
+                        totals.surp >= 0 ? 'text-emerald-700' : 'text-red-700'
                       }`}
                     >
-                      {fmt.dollar(surp, true)}
+                      {fmt.dollar(totals.surp, true)}
                     </td>
                   </tr>
-                );
-              })}
-            </tbody>
-            <tfoot>
-              <tr className="bg-slate-50 border-t border-slate-300 font-bold text-slate-900 tabular-nums">
-                <td colSpan={3} className="px-2.5 py-2 text-[11px] uppercase tracking-wider text-slate-600">
-                  Control Window Total ({controlRows.length}y)
-                </td>
-                <td className="px-2.5 py-2 text-right">{totals.war.toFixed(1)}</td>
-                <td className="px-2.5 py-2 text-right">{fmt.dollar(totals.prod)}</td>
-                <td className="px-2.5 py-2 text-right">{fmt.dollar(totals.sal)}</td>
-                <td
-                  className={`px-2.5 py-2 text-right ${
-                    totals.surp >= 0 ? 'text-emerald-700' : 'text-red-700'
-                  }`}
-                >
-                  {fmt.dollar(totals.surp, true)}
-                </td>
-              </tr>
-            </tfoot>
-          </table>
+                </tfoot>
+              </table>
+            </div>
+          )}
         </div>
       )}
     </div>
@@ -841,19 +869,18 @@ const PlayerDetails: React.FC = () => {
 
   const showContractBreakdown = !isHistorical && !player.isProspectOnly;
 
+  const hasBattingBlock =
+    showHitting &&
+    (historicalHitting.length > 0 || (hasCurrentHitting && projectedHitting.length > 0 && !isHistorical));
+  const hasPitchingBlock =
+    hasPitching &&
+    (historicalPitching.length > 0 || (hasCurrentPitching && projectedPitching.length > 0 && !isHistorical));
+
   const jumpSections = [
-    showContractBreakdown && { id: 'sec-contract', label: 'Contract & Valuation' },
+    showContractBreakdown && { id: 'sec-contract', label: 'Contract' },
+    hasBattingBlock && { id: 'sec-batting', label: 'Batting' },
+    hasPitchingBlock && { id: 'sec-pitching', label: 'Pitching' },
     tradeHistory.length > 0 && { id: 'sec-trajectory', label: 'Value History' },
-    ((hasPitching && historicalPitching.length > 0) || (showHitting && historicalHitting.length > 0)) && {
-      id: 'sec-mlb-stats',
-      label: 'MLB Stats',
-    },
-    !isHistorical &&
-      ((hasPitching && hasCurrentPitching && projectedPitching.length > 0) ||
-        (showHitting && hasCurrentHitting && projectedHitting.length > 0)) && {
-        id: 'sec-projections',
-        label: 'Projections',
-      },
     hasFielding && (historicalFielding.length > 0 || projectedFielding.length > 0) && {
       id: 'sec-fielding',
       label: 'Fielding',
@@ -1203,7 +1230,68 @@ const PlayerDetails: React.FC = () => {
           </div>
         )}
 
-        {/* Historical Trade Value Trajectory */}
+        {/* Batting: Past → Future */}
+        {hasBattingBlock && (
+          <div id="sec-batting" className="scroll-mt-28 space-y-8">
+            {historicalHitting.length > 0 && (
+              <CollapsibleSection
+                title="MLB Batting Statistics"
+                defaultOpen={hittingDefaultOpen}
+              >
+                <CombinedHittingTable
+                  data={historicalHitting}
+                  showCareerTotals
+                  defaultSortDirection="desc"
+                />
+              </CollapsibleSection>
+            )}
+
+            {hasCurrentHitting && projectedHitting.length > 0 && !isHistorical && (
+              <CollapsibleSection
+                title="Multi-Year Batting Projections"
+                subtitle={`${projectedHitting[0]?.year}–${projectedHitting[projectedHitting.length - 1]?.year}`}
+                defaultOpen={hittingDefaultOpen}
+              >
+                <CombinedHittingTable
+                  data={projectedHitting}
+                  hideXStats
+                  defaultSortDirection="asc"
+                />
+              </CollapsibleSection>
+            )}
+          </div>
+        )}
+
+        {/* Pitching: Past → Future */}
+        {hasPitchingBlock && (
+          <div id="sec-pitching" className="scroll-mt-28 space-y-8">
+            {historicalPitching.length > 0 && (
+              <CollapsibleSection title="MLB Pitching Statistics" defaultOpen>
+                <CombinedPitchingTable
+                  data={historicalPitching}
+                  showCareerTotals
+                  defaultSortDirection="desc"
+                />
+              </CollapsibleSection>
+            )}
+
+            {hasCurrentPitching && projectedPitching.length > 0 && !isHistorical && (
+              <CollapsibleSection
+                title="Multi-Year Pitching Projections"
+                subtitle={`${projectedPitching[0]?.year}–${projectedPitching[projectedPitching.length - 1]?.year}`}
+                defaultOpen
+              >
+                <CombinedPitchingTable
+                  data={projectedPitching}
+                  hideXStats
+                  defaultSortDirection="asc"
+                />
+              </CollapsibleSection>
+            )}
+          </div>
+        )}
+
+        {/* Historical Trade Value Trajectory (below stats) */}
         {tradeHistory.length > 0 && (
           <div id="sec-trajectory" className="scroll-mt-28">
             <CollapsibleSection title="Historical Trade Value Trajectory" defaultOpen>
@@ -1218,63 +1306,6 @@ const PlayerDetails: React.FC = () => {
             </CollapsibleSection>
           </div>
         )}
-
-        {/* MLB Historical Statistics */}
-        <div id="sec-mlb-stats" className="scroll-mt-28 space-y-8">
-          {hasPitching && historicalPitching.length > 0 && (
-            <CollapsibleSection title="MLB Pitching Statistics" defaultOpen>
-              <CombinedPitchingTable
-                data={historicalPitching}
-                showCareerTotals
-                defaultSortDirection="desc"
-              />
-            </CollapsibleSection>
-          )}
-
-          {showHitting && historicalHitting.length > 0 && (
-            <CollapsibleSection
-              title="MLB Batting Statistics"
-              defaultOpen={hittingDefaultOpen}
-            >
-              <CombinedHittingTable
-                data={historicalHitting}
-                showCareerTotals
-                defaultSortDirection="desc"
-              />
-            </CollapsibleSection>
-          )}
-        </div>
-
-        {/* Multi-Year Projections */}
-        <div id="sec-projections" className="scroll-mt-28 space-y-8">
-          {hasPitching && hasCurrentPitching && projectedPitching.length > 0 && !isHistorical && (
-            <CollapsibleSection
-              title="Multi-Year Pitching Projections"
-              subtitle={`${projectedPitching[0]?.year}–${projectedPitching[projectedPitching.length - 1]?.year}`}
-              defaultOpen
-            >
-              <CombinedPitchingTable
-                data={projectedPitching}
-                hideXStats
-                defaultSortDirection="asc"
-              />
-            </CollapsibleSection>
-          )}
-
-          {showHitting && hasCurrentHitting && projectedHitting.length > 0 && !isHistorical && (
-            <CollapsibleSection
-              title="Multi-Year Batting Projections"
-              subtitle={`${projectedHitting[0]?.year}–${projectedHitting[projectedHitting.length - 1]?.year}`}
-              defaultOpen={hittingDefaultOpen}
-            >
-              <CombinedHittingTable
-                data={projectedHitting}
-                hideXStats
-                defaultSortDirection="asc"
-              />
-            </CollapsibleSection>
-          )}
-        </div>
 
         {/* Fielding */}
         <div id="sec-fielding" className="scroll-mt-28 space-y-8">

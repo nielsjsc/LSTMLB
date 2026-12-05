@@ -29,15 +29,53 @@ function formatDraft(draft: PlayerInfo['draft']): string {
   return parts.join(' · ');
 }
 
-function groupAwards(awards: PlayerInfo['awards']): { name: string; seasons: string[] }[] {
-  const map = new Map<string, string[]>();
+/**
+ * Normalize MLB award names into concise, high-signal career honors
+ * (consolidates AL/NL duplicates and drops minor/pool/magazine awards).
+ */
+const AWARD_PRIORITY: Record<string, number> = {
+  'Hall of Fame': 1,
+  MVP: 2,
+  'Cy Young': 3,
+  'World Series': 4,
+  'WS MVP': 5,
+  'All-Star': 6,
+  ROY: 7,
+  'Gold Glove': 8,
+  'Platinum Glove': 9,
+  'Silver Slugger': 10,
+};
+
+function normalizeMajorAward(rawName: string): string | null {
+  const n = rawName.trim();
+  const lower = n.toLowerCase();
+
+  if (lower.includes('hall of fame')) return 'Hall of Fame';
+  if (lower === 'al mvp' || lower === 'nl mvp' || lower === 'most valuable player') return 'MVP';
+  if (lower.includes('cy young')) return 'Cy Young';
+  if (lower.includes('world series mvp')) return 'WS MVP';
+  if (lower.includes('world series champ')) return 'World Series';
+  if (lower === 'al all-star' || lower === 'nl all-star' || lower === 'all-star') return 'All-Star';
+  if (lower.includes('jackie robinson') && lower.includes('rookie of the year')) return 'ROY';
+  if (lower === 'al rookie of the year' || lower === 'nl rookie of the year') return 'ROY';
+  if (lower.includes('platinum glove')) return 'Platinum Glove';
+  if (lower.includes('gold glove')) return 'Gold Glove';
+  if (lower.includes('silver slugger')) return 'Silver Slugger';
+
+  return null;
+}
+
+function groupMajorAwards(awards: PlayerInfo['awards']): { name: string; seasons: string[] }[] {
+  const map = new Map<string, Set<string>>();
   for (const a of awards) {
-    if (!map.has(a.name)) map.set(a.name, []);
-    map.get(a.name)!.push(a.season);
+    const canonical = normalizeMajorAward(a.name);
+    if (!canonical) continue;
+    if (!map.has(canonical)) map.set(canonical, new Set());
+    map.get(canonical)!.add(a.season);
   }
   return Array.from(map.entries())
-    .sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0]))
-    .map(([name, seasons]) => ({ name, seasons: seasons.sort() }));
+    .sort((a, b) => (AWARD_PRIORITY[a[0]] ?? 99) - (AWARD_PRIORITY[b[0]] ?? 99))
+    .map(([name, seasons]) => ({ name, seasons: Array.from(seasons).sort() }));
 }
 
 interface PlayerBioSectionProps {
@@ -47,7 +85,7 @@ interface PlayerBioSectionProps {
 
 const PlayerBioSection: React.FC<PlayerBioSectionProps> = ({ info }) => {
   const { bio, awards, draft } = info;
-  const grouped = groupAwards(awards);
+  const grouped = groupMajorAwards(awards);
   const birthplace = formatBirthplace(bio);
   const draftStr = formatDraft(draft);
 
