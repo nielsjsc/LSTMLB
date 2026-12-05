@@ -7,15 +7,19 @@ function formatBirthDate(dateStr: string | null): string {
   return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
 }
 
-function formatBirthplace(bio: PlayerInfo['bio']): string {
-  const parts = [bio.birthCity, bio.birthStateProvince, bio.birthCountry].filter(Boolean);
-  return parts.join(', ');
-}
-
 function formatDebutDate(dateStr: string | null): string {
   if (!dateStr) return '';
   const d = new Date(dateStr + 'T00:00:00');
   return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+}
+
+function shortHand(val: string | null | undefined): string {
+  if (!val) return '';
+  const l = val.trim().toLowerCase();
+  if (l.startsWith('l')) return 'L';
+  if (l.startsWith('r')) return 'R';
+  if (l.startsWith('s') || l.startsWith('b')) return 'S';
+  return val;
 }
 
 function formatDraft(draft: PlayerInfo['draft']): string {
@@ -23,16 +27,11 @@ function formatDraft(draft: PlayerInfo['draft']): string {
   const parts: string[] = [];
   if (draft.year) parts.push(String(draft.year));
   if (draft.round && draft.pickNumber) {
-    parts.push(`Rd ${draft.round}, #${draft.pickNumber}`);
+    parts.push(`Rd ${draft.round} #${draft.pickNumber}`);
   }
-  if (draft.team) parts.push(draft.team);
-  return parts.join(' · ');
+  return parts.join(' ');
 }
 
-/**
- * Normalize MLB award names into concise, high-signal career honors
- * (consolidates AL/NL duplicates and drops minor/pool/magazine awards).
- */
 const AWARD_PRIORITY: Record<string, number> = {
   'Hall of Fame': 1,
   MVP: 2,
@@ -47,9 +46,7 @@ const AWARD_PRIORITY: Record<string, number> = {
 };
 
 function normalizeMajorAward(rawName: string): string | null {
-  const n = rawName.trim();
-  const lower = n.toLowerCase();
-
+  const lower = rawName.trim().toLowerCase();
   if (lower.includes('hall of fame')) return 'Hall of Fame';
   if (lower === 'al mvp' || lower === 'nl mvp' || lower === 'most valuable player') return 'MVP';
   if (lower.includes('cy young')) return 'Cy Young';
@@ -61,7 +58,6 @@ function normalizeMajorAward(rawName: string): string | null {
   if (lower.includes('platinum glove')) return 'Platinum Glove';
   if (lower.includes('gold glove')) return 'Gold Glove';
   if (lower.includes('silver slugger')) return 'Silver Slugger';
-
   return null;
 }
 
@@ -80,36 +76,30 @@ function groupMajorAwards(awards: PlayerInfo['awards']): { name: string; seasons
 
 interface PlayerBioSectionProps {
   info: PlayerInfo;
-  teamColor?: string;
+  age?: number | null;
 }
 
-const PlayerBioSection: React.FC<PlayerBioSectionProps> = ({ info }) => {
+const PlayerBioSection: React.FC<PlayerBioSectionProps> = ({ info, age }) => {
   const { bio, awards, draft } = info;
   const grouped = groupMajorAwards(awards);
-  const birthplace = formatBirthplace(bio);
   const draftStr = formatDraft(draft);
 
   const items: string[] = [];
+  if (age != null) items.push(`Age ${Math.round(age)}`);
   if (bio.height && bio.weight) items.push(`${bio.height}, ${bio.weight} lbs`);
-  if (bio.batSide && bio.pitchHand) items.push(`B/T: ${bio.batSide}/${bio.pitchHand}`);
-  if (bio.birthDate) {
-    items.push(
-      `Born ${formatBirthDate(bio.birthDate)}${birthplace ? ` (${birthplace})` : ''}`
-    );
+  if (bio.batSide && bio.pitchHand) {
+    items.push(`B/T: ${shortHand(bio.batSide)}/${shortHand(bio.pitchHand)}`);
   }
-  if (draftStr) {
-    items.push(`Drafted ${draftStr}`);
-  } else if (bio.birthCountry && bio.birthCountry !== 'USA') {
-    items.push('Int’l Free Agent');
-  }
+  if (bio.birthDate) items.push(`Born ${formatBirthDate(bio.birthDate)}`);
+  if (draftStr) items.push(`Drafted ${draftStr}`);
   if (bio.mlbDebutDate) items.push(`Debut ${formatDebutDate(bio.mlbDebutDate)}`);
 
   if (items.length === 0 && grouped.length === 0) return null;
 
   return (
-    <div className="space-y-2">
+    <div className="space-y-1">
       {items.length > 0 && (
-        <p className="text-xs text-slate-600 leading-relaxed">
+        <p className="text-xs text-slate-500 leading-relaxed">
           {items.map((item, idx) => (
             <React.Fragment key={idx}>
               {idx > 0 && <span className="text-slate-300 mx-1.5">&middot;</span>}
@@ -120,20 +110,19 @@ const PlayerBioSection: React.FC<PlayerBioSectionProps> = ({ info }) => {
       )}
 
       {grouped.length > 0 && (
-        <div className="flex flex-wrap items-center gap-1.5">
-          {grouped.map(({ name, seasons }) => (
-            <span
-              key={name}
-              title={seasons.join(', ')}
-              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-sm text-[11px] font-medium bg-white border border-slate-200 text-slate-700"
-            >
-              {seasons.length > 1 && (
-                <span className="font-mono font-bold text-slate-900">{seasons.length}&times;</span>
-              )}
-              <span>{name}</span>
-            </span>
+        <p className="text-xs text-slate-600 leading-relaxed">
+          {grouped.map(({ name, seasons }, idx) => (
+            <React.Fragment key={name}>
+              {idx > 0 && <span className="text-slate-300 mx-1.5">&middot;</span>}
+              <span title={seasons.join(', ')}>
+                {seasons.length > 1 && (
+                  <strong className="font-semibold text-slate-800">{seasons.length}&times; </strong>
+                )}
+                {name}
+              </span>
+            </React.Fragment>
           ))}
-        </div>
+        </p>
       )}
     </div>
   );

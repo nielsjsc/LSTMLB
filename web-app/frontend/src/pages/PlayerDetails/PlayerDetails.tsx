@@ -899,121 +899,84 @@ const PlayerDetails: React.FC = () => {
   return (
     <div className="bg-white">
       {/* ════════════════════════════════════════════════════
-       *  FULL-WIDTH PLAYER HEADER BAND
+       *  FULL-WIDTH PLAYER HEADER BAND (2-COLUMN SPLIT)
        *  ════════════════════════════════════════════════════ */}
       <div className="bg-slate-50 border-b border-slate-200">
         <div className="h-1 w-full" style={{ backgroundColor: colors.primary }} />
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 pt-4 pb-6">
-          {/* Top Breadcrumb + Actions */}
-          <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
-            <button
-              onClick={() => (window.history.length > 1 ? navigate(-1) : navigate('/tradevalues'))}
-              className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 hover:text-slate-900 transition-colors"
-            >
-              <span>&larr;</span> Back
-            </button>
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-5">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+            {/* Left: Identity */}
+            <div className="flex items-start gap-4 sm:gap-5 min-w-0">
+              <PlayerHeadshot mlbId={player.mlbam_id} name={player.name} />
 
-            <div className="flex items-center gap-2">
-              {!isHistorical && !player.isProspectOnly && (
-                <button
-                  onClick={() => setCompareOpen(true)}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-sm border border-slate-300 bg-white hover:bg-slate-100 text-xs font-semibold text-slate-700 transition-colors"
-                >
-                  Compare Player
-                </button>
-              )}
-              {simHref && (
-                <Link
-                  to={simHref}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-sm bg-navy-700 hover:bg-navy-800 text-xs font-semibold text-white transition-colors"
-                >
-                  Simulate Trade with {team.toUpperCase()} &rarr;
-                </Link>
-              )}
-            </div>
-          </div>
-
-          <div className="flex flex-col sm:flex-row items-start gap-5">
-            <PlayerHeadshot mlbId={player.mlbam_id} name={player.name} />
-
-            <div className="flex-1 min-w-0 w-full">
-              {/* Club & Meta Strip */}
-              <div className="flex flex-wrap items-center gap-2 mb-1">
-                {!isHistorical && Boolean(teamDivisions[teamLower]) ? (
-                  <Link
-                    to={`/teams/${team.toUpperCase()}`}
-                    className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-slate-900 hover:text-accent-blue transition-colors"
-                  >
-                    <TeamLogo team={team} size={18} />
-                    <span>{teamName}</span>
-                  </Link>
-                ) : (
-                  <span className="text-xs font-bold uppercase tracking-wider text-slate-700">
-                    {isHistorical ? histMeta?.teams?.join(' · ') ?? teamName : teamName}
+              <div className="min-w-0">
+                {/* Name + Prominent Position */}
+                <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
+                  <h1 className="text-2xl sm:text-[32px] font-extrabold font-display text-slate-900 tracking-tight leading-tight">
+                    {player.name}
+                  </h1>
+                  <span className="text-base sm:text-lg font-bold font-display text-slate-400 tracking-wide">
+                    {player.position}
                   </span>
-                )}
-                <span className="text-slate-300">&middot;</span>
-                <span className="text-xs font-semibold text-slate-700">{player.position}</span>
-                {!isHistorical && (cur?.age || player.prospectData?.age) && (
-                  <>
-                    <span className="text-slate-300">&middot;</span>
+                </div>
+
+                {/* Team Line */}
+                <div className="flex flex-wrap items-center gap-2 mt-1 mb-2">
+                  {!isHistorical && Boolean(teamDivisions[teamLower]) ? (
+                    <Link
+                      to={`/teams/${team.toUpperCase()}`}
+                      className="inline-flex items-center gap-1.5 text-sm font-semibold text-slate-700 hover:text-accent-blue transition-colors"
+                    >
+                      <TeamLogo team={team} size={18} />
+                      <span>{teamName}</span>
+                    </Link>
+                  ) : (
+                    <span className="text-sm font-semibold text-slate-700">
+                      {isHistorical ? histMeta?.teams?.join(' · ') ?? teamName : teamName}
+                    </span>
+                  )}
+                  {player.isProspectOnly && (
+                    <>
+                      <span className="text-slate-300">&middot;</span>
+                      <span className="text-xs font-semibold text-navy-700">Prospect</span>
+                    </>
+                  )}
+                  {isHistorical && histMeta && (
                     <span className="text-xs text-slate-500 tabular-nums">
+                      ({histMeta.first_year}&ndash;{histMeta.last_year})
+                    </span>
+                  )}
+                </div>
+
+                {/* Compact Vitals & Major Awards */}
+                {playerInfo ? (
+                  <PlayerBioSection
+                    info={playerInfo}
+                    age={
+                      !isHistorical
+                        ? cur?.age ?? player.prospectData?.age ?? null
+                        : null
+                    }
+                  />
+                ) : (
+                  !isHistorical &&
+                  (cur?.age || player.prospectData?.age) && (
+                    <p className="text-xs text-slate-500 tabular-nums">
                       Age {cur?.age ? Math.round(cur.age) : Math.floor(player.prospectData!.age!)}
-                    </span>
-                  </>
-                )}
-                {!isHistorical && cur?.status && (
-                  <>
-                    <span className="text-slate-300">&middot;</span>
-                    <span className="text-xs font-mono font-medium text-slate-600">
-                      {cur.status}
-                    </span>
-                  </>
-                )}
-                {!isHistorical && player.trade_value_rank != null && (
-                  <>
-                    <span className="text-slate-300">&middot;</span>
-                    <span className="text-xs font-mono font-semibold text-navy-700 tabular-nums">
-                      #{player.trade_value_rank} Overall
-                      {player.position_rank != null && player.primary_position
-                        ? ` · #${player.position_rank} ${player.primary_position}`
-                        : ''}
-                    </span>
-                  </>
-                )}
-                {player.isProspectOnly && (
-                  <>
-                    <span className="text-slate-300">&middot;</span>
-                    <span className="text-xs font-semibold text-navy-700">Prospect</span>
-                  </>
-                )}
-                {isHistorical && histMeta && (
-                  <span className="text-xs text-slate-500 tabular-nums">
-                    ({histMeta.first_year}&ndash;{histMeta.last_year})
-                  </span>
+                    </p>
+                  )
                 )}
               </div>
+            </div>
 
-              <h1 className="text-2xl sm:text-3xl font-extrabold font-display text-slate-900 tracking-tight mb-2">
-                {player.name}
-              </h1>
-
-              {/* Compact Bio & Awards Line */}
-              {playerInfo && (
-                <div className="mb-4">
-                  <PlayerBioSection info={playerInfo} teamColor={colors.accent} />
-                </div>
-              )}
-
-              {/* Key Valuation KPI Strip */}
+            {/* Right: Valuation Summary + Actions */}
+            <div className="flex flex-col lg:items-end gap-2.5 pt-4 border-t border-slate-200/80 lg:pt-0 lg:border-t-0 shrink-0">
               {!isHistorical ? (
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-5 pt-4 border-t border-slate-200/80">
-                  <div>
-                    <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 block">
-                      <InfoTooltip term="trade_value">Trade Surplus</InfoTooltip>
-                    </span>
+                <>
+                  {/* Primary Surplus Headline + Rank */}
+                  <div className="flex flex-wrap items-baseline lg:justify-end gap-x-3 gap-y-0.5">
                     <span
-                      className={`text-2xl font-bold tabular-nums ${
+                      className={`text-3xl font-extrabold tabular-nums leading-none ${
                         displayTradeValue == null
                           ? 'text-slate-400'
                           : displayTradeValue >= 0
@@ -1023,167 +986,156 @@ const PlayerDetails: React.FC = () => {
                     >
                       {fmt.dollar(displayTradeValue, true)}
                     </span>
-                    {displayTradeP10 != null &&
-                      displayTradeP90 != null &&
-                      displayTradeValue != null &&
-                      displayTradeP90 > displayTradeP10 && (() => {
-                        const span = displayTradeP90 - displayTradeP10;
-                        const markerPct = Math.max(
-                          4,
-                          Math.min(96, ((displayTradeValue - displayTradeP10) / span) * 100)
-                        );
-                        return (
-                          <div
-                            className="mt-1.5 max-w-[170px]"
-                            title={`10th percentile: ${fmt.dollar(displayTradeP10)} · Expected: ${fmt.dollar(displayTradeValue)} · 90th percentile: ${fmt.dollar(displayTradeP90)}`}
-                          >
-                            <div className="relative h-1.5 bg-slate-200 rounded-full">
-                              <div className="absolute inset-y-0 left-0 right-0 rounded-full bg-slate-300" />
-                              <div
-                                className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-2.5 h-2.5 rounded-full bg-navy-700 border-2 border-white shadow-sm"
-                                style={{ left: `${markerPct}%` }}
-                              />
-                            </div>
-                            <div className="flex justify-between text-[10px] text-slate-500 tabular-nums mt-1">
-                              <span>{fmt.dollar(displayTradeP10)}</span>
-                              <span className="text-slate-400">P10–P90</span>
-                              <span>{fmt.dollar(displayTradeP90)}</span>
-                            </div>
-                          </div>
-                        );
-                      })()}
+                    <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                      <InfoTooltip term="trade_value">Trade Surplus</InfoTooltip>
+                    </span>
+                    {player.trade_value_rank != null && (
+                      <span className="text-xs font-mono font-semibold text-navy-700 tabular-nums">
+                        #{player.trade_value_rank} OVR
+                        {player.position_rank != null && player.primary_position
+                          ? ` · #${player.position_rank} ${player.primary_position}`
+                          : ''}
+                      </span>
+                    )}
                   </div>
 
+                  {/* Compact P10–P90 Bar */}
+                  {displayTradeP10 != null &&
+                    displayTradeP90 != null &&
+                    displayTradeValue != null &&
+                    displayTradeP90 > displayTradeP10 && (() => {
+                      const span = displayTradeP90 - displayTradeP10;
+                      const markerPct = Math.max(
+                        4,
+                        Math.min(96, ((displayTradeValue - displayTradeP10) / span) * 100)
+                      );
+                      return (
+                        <div
+                          className="w-full max-w-[230px]"
+                          title={`10th percentile: ${fmt.dollar(displayTradeP10)} · Expected: ${fmt.dollar(displayTradeValue)} · 90th percentile: ${fmt.dollar(displayTradeP90)}`}
+                        >
+                          <div className="relative h-1.5 bg-slate-200 rounded-full">
+                            <div className="absolute inset-y-0 left-0 right-0 rounded-full bg-slate-300" />
+                            <div
+                              className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-2.5 h-2.5 rounded-full bg-navy-700 border-2 border-white shadow-sm"
+                              style={{ left: `${markerPct}%` }}
+                            />
+                          </div>
+                          <div className="flex justify-between text-[10px] text-slate-500 tabular-nums mt-1">
+                            <span>{fmt.dollar(displayTradeP10)}</span>
+                            <span className="text-slate-400">P10–P90</span>
+                            <span>{fmt.dollar(displayTradeP90)}</span>
+                          </div>
+                        </div>
+                      );
+                    })()}
+
+                  {/* Tight Secondary Valuation Metrics Line */}
                   {!player.isProspectOnly ? (
-                    <>
-                      <div>
-                        <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 block">
-                          <InfoTooltip term="control_war">Control WAR</InfoTooltip>
-                        </span>
-                        <span className="text-2xl font-bold text-slate-900 tabular-nums">
-                          {fmt.war(projWar)}
-                        </span>
-                        <span className="text-xs text-slate-500 block tabular-nums mt-0.5">
-                          {v?.years_control ?? 0}y &middot; {fmt.war(v?.avg_war)} WAR/yr
-                        </span>
-                      </div>
-
-                      <div>
-                        <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 block">
-                          <InfoTooltip term="control_production_value">Projected Production</InfoTooltip>
-                        </span>
-                        <span className="text-2xl font-bold text-slate-900 tabular-nums">
-                          {fmt.dollar(v?.control_production_value)}
-                        </span>
-                        <span className="text-xs text-slate-500 block mt-0.5">
-                          On-field value
-                        </span>
-                      </div>
-
-                      <div>
-                        <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 block">
-                          <InfoTooltip term="control_salary_cost">Contract Cost</InfoTooltip>
-                        </span>
-                        <span className="text-2xl font-bold text-slate-800 tabular-nums">
-                          {fmt.dollar(v?.control_salary_cost)}
-                        </span>
-                        <span className="text-xs text-slate-500 block tabular-nums mt-0.5">
-                          {fmt.dollar(v?.avg_salary_cost)}/yr avg
-                        </span>
-                      </div>
-                    </>
-                  ) : (
-                    player.prospectData && (
-                      <>
-                        <div>
-                          <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 block">
-                            <InfoTooltip term="fv">Future Value</InfoTooltip>
-                          </span>
-                          <span className={`text-2xl font-bold font-mono tabular-nums ${fvColor(player.prospectData.fv)}`}>
-                            {player.prospectData.fv || '—'}
-                          </span>
-                          <span className="text-xs text-slate-500 block mt-0.5">
-                            20–80 Scouting Scale
-                          </span>
-                        </div>
-
-                        <div>
-                          <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 block">
-                            Prospect Rank
-                          </span>
-                          <span className="text-2xl font-bold text-slate-900 tabular-nums">
-                            {latestProspectHist?.top_100
-                              ? `#${latestProspectHist.top_100}`
-                              : latestProspectHist?.org_rank
-                              ? `Org #${latestProspectHist.org_rank}`
-                              : '—'}
-                          </span>
-                          <span className="text-xs text-slate-500 block tabular-nums mt-0.5">
-                            {latestProspectHist?.top_100 && latestProspectHist?.org_rank
-                              ? `Top 100 · Org #${latestProspectHist.org_rank}`
-                              : latestProspectHist?.top_100
-                              ? 'Overall Top 100'
-                              : 'Organization Rank'}
-                          </span>
-                        </div>
-
-                        <div>
-                          <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 block">
-                            Level &amp; ETA
-                          </span>
-                          <span className="text-2xl font-bold text-slate-900 tabular-nums">
-                            {player.prospectData.level || '—'}
-                          </span>
-                          <span className="text-xs text-slate-500 block tabular-nums mt-0.5">
-                            {player.prospectData.eta ? `ETA ${player.prospectData.eta}` : 'Minor Leagues'}
-                          </span>
-                        </div>
-                      </>
-                    )
-                  )}
-                </div>
-              ) : (
-                histMeta && (
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-5 pt-4 border-t border-slate-200/80">
-                    <div>
-                      <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 block">
-                        Career WAR
+                    <div className="flex flex-wrap items-center lg:justify-end gap-x-2.5 gap-y-1 text-xs text-slate-600 tabular-nums">
+                      <span>
+                        <strong className="font-semibold text-slate-900">{fmt.war(projWar)}</strong>{' '}
+                        <InfoTooltip term="control_war">WAR</InfoTooltip> ({v?.years_control ?? 0}y)
                       </span>
-                      <span className="text-2xl font-bold text-slate-900 tabular-nums">
-                        {histMeta.career_war.toFixed(1)}
+                      <span className="text-slate-300">&middot;</span>
+                      <span>
+                        <strong className="font-semibold text-slate-900">
+                          {fmt.dollar(v?.control_production_value)}
+                        </strong>{' '}
+                        Prod
+                      </span>
+                      <span className="text-slate-300">&middot;</span>
+                      <span>
+                        <strong className="font-semibold text-slate-900">
+                          {fmt.dollar(v?.control_salary_cost)}
+                        </strong>{' '}
+                        Cost
                       </span>
                     </div>
-                    {histMeta.career_salary != null && (
-                      <div>
-                        <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 block">
-                          Career Earnings
+                  ) : (
+                    player.prospectData && (
+                      <div className="flex flex-wrap items-center lg:justify-end gap-x-2.5 gap-y-1 text-xs text-slate-600 tabular-nums">
+                        <span>
+                          FV <strong className={`font-mono font-bold ${fvColor(player.prospectData.fv)}`}>{player.prospectData.fv}</strong>
                         </span>
-                        <span className="text-2xl font-bold text-slate-800 tabular-nums">
-                          {fmt.dollar(histMeta.career_salary)}
-                        </span>
+                        {latestProspectHist?.top_100 && (
+                          <>
+                            <span className="text-slate-300">&middot;</span>
+                            <span>
+                              Top 100 <strong className="font-semibold text-slate-900">#{latestProspectHist.top_100}</strong>
+                            </span>
+                          </>
+                        )}
+                        {latestProspectHist?.org_rank && (
+                          <>
+                            <span className="text-slate-300">&middot;</span>
+                            <span>
+                              Org <strong className="font-semibold text-slate-900">#{latestProspectHist.org_rank}</strong>
+                            </span>
+                          </>
+                        )}
+                        {player.prospectData.level && (
+                          <>
+                            <span className="text-slate-300">&middot;</span>
+                            <span>{player.prospectData.level}</span>
+                          </>
+                        )}
                       </div>
+                    )
+                  )}
+
+                  {/* Compact Action Buttons */}
+                  <div className="flex items-center gap-2 pt-0.5">
+                    {!player.isProspectOnly && (
+                      <button
+                        onClick={() => setCompareOpen(true)}
+                        className="px-3 py-1.5 rounded-sm border border-slate-300 bg-white hover:bg-slate-100 text-xs font-semibold text-slate-700 transition-colors"
+                      >
+                        Compare
+                      </button>
                     )}
-                    {histMeta.career_surplus != null && (
-                      <div>
-                        <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 block">
-                          Career Surplus
-                        </span>
-                        <span
-                          className={`text-2xl font-bold tabular-nums ${
-                            histMeta.career_surplus >= 0 ? 'text-emerald-700' : 'text-red-700'
-                          }`}
-                        >
-                          {fmt.dollar(histMeta.career_surplus, true)}
-                        </span>
-                      </div>
+                    {simHref && (
+                      <Link
+                        to={simHref}
+                        className="px-3.5 py-1.5 rounded-sm bg-navy-700 hover:bg-navy-800 text-xs font-semibold text-white transition-colors"
+                      >
+                        Simulate Trade &rarr;
+                      </Link>
                     )}
-                    <div>
-                      <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 block">
-                        MLB Span
+                  </div>
+                </>
+              ) : (
+                histMeta && (
+                  <div className="flex flex-col lg:items-end gap-1.5 tabular-nums">
+                    <div className="flex items-baseline gap-2">
+                      <span className="text-3xl font-extrabold text-slate-900 leading-none">
+                        {histMeta.career_war.toFixed(1)}
                       </span>
-                      <span className="text-2xl font-bold text-slate-900 tabular-nums">
-                        {histMeta.first_year}&ndash;{histMeta.last_year}
+                      <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                        Career WAR
                       </span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-x-2.5 text-xs text-slate-600">
+                      {histMeta.career_salary != null && (
+                        <span>
+                          <strong className="font-semibold text-slate-900">
+                            {fmt.dollar(histMeta.career_salary)}
+                          </strong>{' '}
+                          Earned
+                        </span>
+                      )}
+                      {histMeta.career_surplus != null && (
+                        <>
+                          <span className="text-slate-300">&middot;</span>
+                          <span
+                            className={
+                              histMeta.career_surplus >= 0 ? 'text-emerald-700 font-semibold' : 'text-red-700 font-semibold'
+                            }
+                          >
+                            {fmt.dollar(histMeta.career_surplus, true)} Surplus
+                          </span>
+                        </>
+                      )}
                     </div>
                   </div>
                 )
