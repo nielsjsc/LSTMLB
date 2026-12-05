@@ -1033,6 +1033,26 @@ def add_control_horizon_metrics(
             control = p.iloc[0:0]
         else:
             control = p[(p["Year"] >= current_year) & (p["Year"] < fa_year)]
+            # If probable_fa_year declined a near-the-money Team Option (leaving 0
+            # remaining seasons in the offseason) while Monte Carlo values the live
+            # option positively (trade_value > 0), include the Team Option year in
+            # displayed control metrics so the table doesn't show "0y / 0.0 WAR / +$1.9M".
+            cur_ref = cur_rows.iloc[0] if not cur_rows.empty else p.iloc[-1]
+            max_fa = cur_ref["fa_year"] if "fa_year" in p.columns else np.nan
+            tv_val = cur_ref["trade_value"] if "trade_value" in p.columns else np.nan
+            status_col_name = "Status" if "Status" in p.columns else "Normalized_Status"
+            if (
+                pd.notna(max_fa)
+                and pd.notna(fa_year)
+                and float(max_fa) > float(fa_year)
+                and pd.notna(tv_val)
+                and float(tv_val) > 250_000.0
+                and status_col_name in p.columns
+            ):
+                opt_rows = p[(p["Year"] >= fa_year) & (p["Year"] < max_fa)]
+                if not opt_rows.empty and (opt_rows[status_col_name] == "Team Option").any():
+                    fa_year = max_fa
+                    control = p[(p["Year"] >= current_year) & (p["Year"] < fa_year)]
 
         future = p[p["Year"] >= current_year]
         past = p[p["Year"] < current_year]

@@ -54,7 +54,12 @@ def normalize_contract_status(df: pd.DataFrame) -> pd.DataFrame:
         if pd.notna(yos_val) and float(yos_val) >= 6.0:
             return True
 
-        arb_mask = group["Status"].map(_status_text).str.contains(r"\bARB\b|AVOIDED|BYPASSED|FILED|SETTLED", regex=True, na=False)
+        # Exclude Pre-Arb / Pre-Arb Bonus Pool rows so "-Arb" never triggers arb_mask
+        status_series = group["Status"].map(_status_text)
+        arb_mask = (
+            ~status_series.str.contains(r"PRE[-\s]?ARB", regex=True, na=False)
+            & status_series.str.contains(r"\bARB\b|AVOIDED|BYPASSED|FILED|SETTLED", regex=True, na=False)
+        )
         row_yr = pd.to_numeric(row.get("Year"), errors="coerce")
         if arb_mask.any():
             last_arb_year = pd.to_numeric(group.loc[arb_mask, "Year"], errors="coerce").max()
@@ -445,8 +450,33 @@ def generate_contract_timeline(df: pd.DataFrame, current_year: int = CURRENT_YEA
         else:
             payroll_years = player_rows[player_rows["Payroll"].notna()]["Year"]
             last_contract_year = int(payroll_years.max()) if len(payroll_years) else latest_year
-            year_offset = int(last_contract_year - latest_year + 1)
-            new_statuses = [("Free Agent", year_offset)]
+            if (
+                latest_status == "Signed"
+                and pd.isna(player_rows.loc[last_valid_idx, "Payroll"])
+                and latest_year > last_contract_year
+            ):
+                # Trailing unpaid Signed row after last paid year is the Free Agent boundary
+                player_rows.loc[last_valid_idx, "Normalized_Status"] = "Free Agent"
+                new_statuses = [("Free Agent", 1)]
+            elif (
+                latest_status == "Signed"
+                and pd.notna(anchor_yos)
+                and float(anchor_yos) + (0.0 if anchor_partial else 1.0) < 6.0
+                and last_contract_year <= current_year
+            ):
+                # Defensive guard: a player with < 6.0 YoS on a 1-year pre-FA deal still
+                # enters Arb / Pre-Arb club control rather than becoming an immediate FA.
+                end_yos = float(anchor_yos) + (0.0 if anchor_partial else 1.0)
+                offset = 0
+                yos_cursor = end_yos
+                while yos_cursor < 6.0 and offset < 6:
+                    offset += 1
+                    new_statuses.append((_tier_from_yos(yos_cursor), offset))
+                    yos_cursor += 1.0
+                new_statuses.append(("Free Agent", offset + 1))
+            else:
+                year_offset = max(1, int(last_contract_year - latest_year + 1))
+                new_statuses = [("Free Agent", year_offset)]
 
         for status, year_offset in new_statuses:
             target_year = int(latest_year + year_offset)

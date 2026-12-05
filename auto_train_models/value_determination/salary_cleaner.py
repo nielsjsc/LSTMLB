@@ -218,6 +218,29 @@ def clean_salary_data(df: pd.DataFrame) -> pd.DataFrame:
     # Ensure pure FA marker rows never carry salary
     cleaned.loc[cleaned["Status"].map(_has_fa_status), "Payroll"] = np.nan
 
+    # Spotrac frequently emits a trailing row after the last paid contract year
+    # with Status="Active" and Payroll=NaN (representing the player's UFA year).
+    # Convert those trailing unpaid Active rows to explicit "UFA" so they never
+    # get misclassified as an unbounded "Signed" contract running to 2041.
+    _is_opt_or_fa = cleaned["Status"].astype(str).str.contains(
+        r"CLUB|PLAYER|MUTUAL|VESTING|OPT-OUT|OPT OUT|UFA|RFA|\bFA\b|FREE AGENT|PRE|ARB",
+        case=False,
+        na=False,
+        regex=True,
+    )
+    _trailing_unpaid_ufa = (
+        ~_is_opt_or_fa
+        & cleaned["Payroll"].isna()
+        & cleaned["_last_active_yr"].notna()
+        & (cleaned["Year"] > cleaned["_last_active_yr"])
+    )
+    if _trailing_unpaid_ufa.any():
+        cleaned.loc[_trailing_unpaid_ufa, "Status"] = "UFA"
+        logger.info(
+            "Converted %d trailing unpaid Active rows to explicit UFA markers",
+            int(_trailing_unpaid_ufa.sum()),
+        )
+
     # ── Deduplicate cross-team scrape duplicates & merge same-year components ─
     pre_dedup = len(cleaned)
     cleaned["_payroll_key"] = cleaned["Payroll"].fillna(-9999.0)
