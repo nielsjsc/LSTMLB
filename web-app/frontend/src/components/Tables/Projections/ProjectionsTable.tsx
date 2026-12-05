@@ -2,6 +2,7 @@ import React from 'react';
 import { Link } from 'react-router-dom';
 import { ProjectionResponse } from '../../../services/api';
 import { METRIC_GLOSSARY } from '../../InfoTooltip';
+import TeamLogo from '../../TeamLogo';
 
 interface ProjectionsTableProps {
   data: ProjectionResponse;
@@ -128,18 +129,22 @@ const ProjectionsTable: React.FC<ProjectionsTableProps> = ({
     const val = row[key];
     if (key === 'name') {
       return (
-        <Link to={`/players/${row.linkId}`} className="text-accent-blue hover:underline font-semibold">
+        <Link to={`/players/${row.linkId}`} className="text-slate-900 hover:text-accent-blue font-semibold transition-colors">
           {row.name}
         </Link>
       );
     }
     if (key === 'team') {
       return row.team && row.team !== 'FA' ? (
-        <Link to={`/teams/${String(row.team).toUpperCase()}`} className="hover:text-accent-blue hover:underline font-medium">
-          {row.team}
+        <Link
+          to={`/teams/${String(row.team).toUpperCase()}`}
+          className="inline-flex items-center gap-1.5 hover:text-accent-blue font-medium text-slate-600"
+        >
+          <TeamLogo team={row.team} size={15} />
+          <span>{row.team}</span>
         </Link>
       ) : (
-        <span>{row.team || '—'}</span>
+        <span className="text-slate-400">{row.team || '—'}</span>
       );
     }
     if (val === undefined || val === null) return '—';
@@ -196,7 +201,7 @@ const ProjectionsTable: React.FC<ProjectionsTableProps> = ({
   };
 
   return (
-    <div className="bg-white rounded-md border border-gray-200 shadow-card overflow-hidden">
+    <div className="bg-white border-t border-slate-200 overflow-hidden">
       {/* Mobile Cards */}
       <div className="md:hidden divide-y divide-gray-100">
         {rows.map((row, i) => {

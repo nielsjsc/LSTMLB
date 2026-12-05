@@ -2,6 +2,7 @@ import React from 'react';
 import { ProspectResponse } from '../../../services/api';
 import { Link } from 'react-router-dom';
 import { METRIC_GLOSSARY } from '../../InfoTooltip';
+import TeamLogo from '../../TeamLogo';
 
 type ViewMode = 'grades' | 'stats' | 'all_stats';
 
@@ -136,20 +137,24 @@ const ProspectsTable: React.FC<ProspectsTableProps> = ({
       case 'name': {
         const href = getPlayerHref(p);
         return href ? (
-          <Link to={href} className="text-accent-blue hover:underline font-semibold">
+          <Link to={href} className="text-slate-900 hover:text-accent-blue font-semibold transition-colors">
             {p.name}
           </Link>
         ) : (
-          <span className="text-gray-800 font-medium">{p.name}</span>
+          <span className="text-slate-800 font-medium">{p.name}</span>
         );
       }
       case 'org':
         return p.org ? (
-          <Link to={`/teams/${p.org.toUpperCase()}`} className="text-xs font-medium text-gray-600 hover:text-accent-blue hover:underline">
-            {p.org}
+          <Link
+            to={`/teams/${p.org.toUpperCase()}`}
+            className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 hover:text-accent-blue"
+          >
+            <TeamLogo team={p.org} size={15} />
+            <span>{p.org}</span>
           </Link>
         ) : (
-          <span className="text-xs text-gray-400">—</span>
+          <span className="text-xs text-slate-400">—</span>
         );
       case 'position':
         return <span className="text-gray-600">{p.position}</span>;
@@ -195,7 +200,7 @@ const ProspectsTable: React.FC<ProspectsTableProps> = ({
   };
 
   return (
-    <div className="bg-white rounded-md border border-gray-200 shadow-card overflow-hidden">
+    <div className="bg-white border-t border-slate-200 overflow-hidden">
       <div className="overflow-x-auto">
         <table className="min-w-full border-collapse">
           <thead>

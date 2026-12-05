@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { PastTradeSummary, TradePlayerSummary, EvaluationConfidence } from '../../services/api';
 import { usePastTrades } from '../../hooks/useApi';
 import { CURRENT_YEAR } from '../../config';
+import TeamLogo from '../../components/TeamLogo';
 
 const fmtDate = (d: string) => {
   const dt = new Date(d + 'T12:00:00');
@@ -66,10 +67,10 @@ function TradeCard({ trade }: { trade: PastTradeSummary }) {
   return (
     <Link
       to={`/trades/${trade.trade_id}`}
-      className="block bg-white rounded-md border border-gray-200 hover:border-gray-300 shadow-card hover:shadow-sm transition-all overflow-hidden group"
+      className="block bg-white border border-slate-200 hover:border-slate-300 transition-colors overflow-hidden group"
     >
       {/* Card Header */}
-      <div className="px-4 py-2.5 bg-gray-50/80 border-b border-gray-100 flex flex-wrap items-center justify-between gap-2">
+      <div className="px-4 py-2.5 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2 flex-wrap">
           <span className="text-xs font-semibold text-gray-800 tabular-nums">
             {fmtDate(trade.date)}
@@ -131,13 +132,14 @@ function TradeCard({ trade }: { trade: PastTradeSummary }) {
           return (
             <div key={side.team} className="px-4 py-3">
               <div className="flex items-baseline justify-between gap-2 mb-2">
-                <div className="flex items-center gap-1.5 min-w-0">
-                  <span className="text-xs font-bold text-gray-900 tracking-wide">
+                <div className="flex items-center gap-2 min-w-0">
+                  <TeamLogo team={side.team} size={18} />
+                  <span className="text-xs font-bold text-slate-900 tracking-wide">
                     {side.team}
                   </span>
-                  <span className="text-[11px] text-gray-400">acquired</span>
+                  <span className="text-[11px] text-slate-400">acquired</span>
                   {isLeader && (
-                    <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200/80">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-700">
                       Edge
                     </span>
                   )}

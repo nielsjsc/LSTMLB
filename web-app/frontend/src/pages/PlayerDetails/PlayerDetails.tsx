@@ -33,6 +33,7 @@ import PlayerBioSection from '../../components/PlayerBioSection';
 import PlayerTradeHistory from '../../components/PlayerTradeHistory';
 import PlayerCompareModal from '../../components/PlayerCompareModal';
 import InfoTooltip from '../../components/InfoTooltip';
+import TeamLogo from '../../components/TeamLogo';
 import MiLBStatsTable from '../../components/MiLBStatsTable';
 
 // ─── Formatters ──────────────────────────────────────────────
@@ -673,81 +674,87 @@ const PlayerDetails: React.FC = () => {
       </div>
 
       {/* ════════════════════════════════════════════════════
-       *  DOSSIER HEADER CARD
+       *  DOSSIER HEADER
        *  ════════════════════════════════════════════════════ */}
-      <div className="bg-white rounded-md border border-gray-200 shadow-card overflow-hidden">
+      <div className="bg-slate-50 border border-slate-200 overflow-hidden">
+        <div className="h-1 w-full" style={{ backgroundColor: colors.primary }} />
         <div className="p-5 sm:p-6">
           <div className="flex flex-col md:flex-row items-start gap-5">
             <PlayerHeadshot mlbId={player.mlbam_id} name={player.name} />
 
             <div className="flex-1 min-w-0 w-full">
               {/* Club & Meta Strip */}
-              <div className="flex flex-wrap items-center gap-2 mb-1">
+              <div className="flex flex-wrap items-center gap-2 mb-1.5">
                 {!isHistorical && Boolean(teamDivisions[teamLower]) ? (
                   <Link
                     to={`/teams/${team.toUpperCase()}`}
-                    className="text-xs font-bold uppercase tracking-wider text-accent-blue hover:underline"
+                    className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-slate-900 hover:text-accent-blue transition-colors"
                   >
-                    {teamName}
+                    <TeamLogo team={team} size={18} />
+                    <span>{teamName}</span>
                   </Link>
                 ) : (
-                  <span className="text-xs font-bold uppercase tracking-wider text-gray-700">
+                  <span className="text-xs font-bold uppercase tracking-wider text-slate-700">
                     {isHistorical ? histMeta?.teams?.join(' · ') ?? teamName : teamName}
                   </span>
                 )}
-                <span className="text-gray-300">&middot;</span>
-                <span className="text-xs font-semibold text-gray-700">{player.position}</span>
+                <span className="text-slate-300">&middot;</span>
+                <span className="text-xs font-semibold text-slate-700">{player.position}</span>
                 {!isHistorical && (cur?.age || player.prospectData?.age) && (
                   <>
-                    <span className="text-gray-300">&middot;</span>
-                    <span className="text-xs text-gray-500 tabular-nums">
+                    <span className="text-slate-300">&middot;</span>
+                    <span className="text-xs text-slate-500 tabular-nums">
                       Age {cur?.age ? Math.round(cur.age) : Math.floor(player.prospectData!.age!)}
                     </span>
                   </>
                 )}
                 {!isHistorical && cur?.status && (
                   <>
-                    <span className="text-gray-300">&middot;</span>
-                    <span className="text-xs font-mono px-1.5 py-0.5 rounded bg-gray-100 text-gray-700 border border-gray-200">
+                    <span className="text-slate-300">&middot;</span>
+                    <span className="text-xs font-mono font-medium text-slate-600">
                       {cur.status}
                     </span>
                   </>
                 )}
                 {!isHistorical && player.trade_value_rank != null && (
-                  <span className="text-[11px] font-mono font-semibold px-2 py-0.5 rounded bg-navy-50 text-navy-700 border border-navy-100 tabular-nums">
-                    #{player.trade_value_rank} Overall
-                    {player.position_rank != null && player.primary_position
-                      ? ` · #${player.position_rank} ${player.primary_position}`
-                      : ''}
-                  </span>
+                  <>
+                    <span className="text-slate-300">&middot;</span>
+                    <span className="text-xs font-mono font-semibold text-navy-700 tabular-nums">
+                      #{player.trade_value_rank} Overall
+                      {player.position_rank != null && player.primary_position
+                        ? ` · #${player.position_rank} ${player.primary_position}`
+                        : ''}
+                    </span>
+                  </>
                 )}
                 {player.isProspectOnly && (
-                  <span className="text-[11px] font-semibold px-2 py-0.5 rounded bg-indigo-50 text-indigo-800 border border-indigo-200">
-                    Prospect
-                  </span>
+                  <>
+                    <span className="text-slate-300">&middot;</span>
+                    <span className="text-xs font-semibold text-navy-700">Prospect</span>
+                  </>
                 )}
                 {isHistorical && histMeta && (
-                  <span className="text-xs text-gray-500 tabular-nums">
+                  <span className="text-xs text-slate-500 tabular-nums">
                     ({histMeta.first_year}&ndash;{histMeta.last_year})
                   </span>
                 )}
               </div>
 
-              <h1 className="text-2xl sm:text-3xl font-extrabold font-display text-gray-900 tracking-tight mb-4">
+              <h1 className="text-2xl sm:text-3xl font-extrabold font-display text-slate-900 tracking-tight mb-4">
                 {player.name}
               </h1>
 
               {/* Key Valuation KPI Strip */}
               {!isHistorical ? (
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-3 border-t border-gray-100">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-5 pt-4 border-t border-slate-200/80">
                   <div>
-                    <span className="text-[10px] font-semibold uppercase tracking-wider text-gray-400 block">
-                      <InfoTooltip term="trade_value">Trade Surplus Value</InfoTooltip>
+                    <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 block">
+                      <InfoTooltip term="trade_value">Trade Surplus</InfoTooltip>
                     </span>
                     <span
-                      className={`text-xl sm:text-2xl font-bold tabular-nums ${
+                      className={`text-2xl font-bold tabular-nums ${
                         displayTradeValue == null
-                          ? 'text-gray-400'
+                          ? 'text-slate-400'
                           : displayTradeValue >= 0
                           ? 'text-emerald-700'
                           : 'text-red-700'
@@ -755,48 +762,73 @@ const PlayerDetails: React.FC = () => {
                     >
                       {fmt.dollar(displayTradeValue, true)}
                     </span>
-                    {displayTradeP10 != null && displayTradeP90 != null && (
-                      <span className="text-[11px] text-gray-400 block tabular-nums mt-0.5">
-                        <InfoTooltip term="p10_p90">P10–P90</InfoTooltip>:{' '}
-                        {fmt.dollar(displayTradeP10)} to {fmt.dollar(displayTradeP90)}
-                      </span>
-                    )}
+                    {displayTradeP10 != null &&
+                      displayTradeP90 != null &&
+                      displayTradeValue != null &&
+                      displayTradeP90 > displayTradeP10 && (() => {
+                        const span = displayTradeP90 - displayTradeP10;
+                        const markerPct = Math.max(
+                          4,
+                          Math.min(96, ((displayTradeValue - displayTradeP10) / span) * 100)
+                        );
+                        return (
+                          <div
+                            className="mt-1.5 max-w-[170px]"
+                            title={`10th percentile: ${fmt.dollar(displayTradeP10)} · Expected: ${fmt.dollar(displayTradeValue)} · 90th percentile: ${fmt.dollar(displayTradeP90)}`}
+                          >
+                            <div className="relative h-1.5 bg-slate-200 rounded-full">
+                              <div
+                                className="absolute inset-y-0 left-0 right-0 rounded-full bg-slate-300"
+                              />
+                              <div
+                                className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-2.5 h-2.5 rounded-full bg-navy-700 border-2 border-white shadow-sm"
+                                style={{ left: `${markerPct}%` }}
+                              />
+                            </div>
+                            <div className="flex justify-between text-[10px] text-slate-500 tabular-nums mt-1">
+                              <span>{fmt.dollar(displayTradeP10)}</span>
+                              <span className="text-slate-400">P10–P90</span>
+                              <span>{fmt.dollar(displayTradeP90)}</span>
+                            </div>
+                          </div>
+                        );
+                      })()}
                   </div>
 
                   {!player.isProspectOnly && (
                     <>
                       <div>
-                        <span className="text-[10px] font-semibold uppercase tracking-wider text-gray-400 block">
+                        <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 block">
                           <InfoTooltip term="control_war">Control WAR</InfoTooltip>
                         </span>
-                        <span className="text-xl sm:text-2xl font-bold text-gray-900 tabular-nums">
+                        <span className="text-2xl font-bold text-slate-900 tabular-nums">
                           {fmt.war(projWar)}
                         </span>
-                        <span className="text-[11px] text-gray-400 block tabular-nums mt-0.5">
+                        <span className="text-xs text-slate-500 block tabular-nums mt-0.5">
                           {v?.years_control ?? 0}y &middot; {fmt.war(v?.avg_war)} WAR/yr
                         </span>
                       </div>
 
                       <div>
-                        <span className="text-[10px] font-semibold uppercase tracking-wider text-gray-400 block">
+                        <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 block">
                           <InfoTooltip term="control_production_value">Projected Production</InfoTooltip>
                         </span>
-                        <span className="text-xl sm:text-2xl font-bold text-gray-900 tabular-nums">
+                        <span className="text-2xl font-bold text-slate-900 tabular-nums">
                           {fmt.dollar(v?.control_production_value)}
                         </span>
-                        <span className="text-[11px] text-gray-400 block mt-0.5">
+                        <span className="text-xs text-slate-500 block mt-0.5">
                           On-field value
                         </span>
                       </div>
 
                       <div>
-                        <span className="text-[10px] font-semibold uppercase tracking-wider text-gray-400 block">
+                        <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 block">
                           <InfoTooltip term="control_salary_cost">Contract Cost</InfoTooltip>
                         </span>
-                        <span className="text-xl sm:text-2xl font-bold text-gray-800 tabular-nums">
+                        <span className="text-2xl font-bold text-slate-800 tabular-nums">
                           {fmt.dollar(v?.control_salary_cost)}
                         </span>
-                        <span className="text-[11px] text-gray-400 block tabular-nums mt-0.5">
+                        <span className="text-xs text-slate-500 block tabular-nums mt-0.5">
                           {fmt.dollar(v?.avg_salary_cost)}/yr avg
                         </span>
                       </div>
@@ -873,7 +905,7 @@ const PlayerDetails: React.FC = () => {
       </div>
 
       {/* Sticky Section Jump Nav */}
-      <div className="sticky top-[52px] z-20 -mx-4 sm:-mx-6 px-4 sm:px-6 py-2 bg-[#F5F3EE]/95 backdrop-blur-sm border-y border-gray-200/80 flex items-center gap-1.5 overflow-x-auto">
+      <div className="sticky top-[54px] z-20 -mx-4 sm:-mx-6 px-4 sm:px-6 py-2 bg-white/95 backdrop-blur-sm border-b border-slate-200 flex items-center gap-1.5 overflow-x-auto">
         {[
           tradeHistory.length > 0 && { id: 'sec-trajectory', label: 'Value Trajectory' },
           ((hasPitching && historicalPitching.length > 0) || (showHitting && historicalHitting.length > 0)) && {

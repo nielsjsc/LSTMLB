@@ -7,6 +7,7 @@ import { formatCurrency, formatRange, getPositionBadgeClasses } from '../../../.
 import TradeMeter from '../TradeMeter/TradeMeter';
 import ControlYears from '../ControlYears/ControlYears';
 import InfoTooltip from '../../../../components/InfoTooltip';
+import TeamLogo from '../../../../components/TeamLogo';
 
 interface ValueDisplayProps {
   analysis: TradeAnalysis;
@@ -101,12 +102,15 @@ const ValueDisplay: React.FC<ValueDisplayProps> = ({ analysis, team1Name, team2N
     const sideRange = formatRange(side.surplus_p10, side.surplus_p90);
 
     return (
-      <div className="rounded-md border border-gray-200 bg-white shadow-card overflow-hidden">
-        <div className="flex items-center justify-between px-3.5 py-2.5 border-b border-gray-200 bg-gray-50">
-          <h3 className="text-xs font-bold uppercase tracking-wide text-gray-900 font-display">
-            {teamName} Return Breakdown
-          </h3>
-          <span className="text-[11px] text-gray-500 tabular-nums">
+      <div className="border border-slate-200 bg-white overflow-hidden">
+        <div className="flex items-center justify-between px-3.5 py-2.5 border-b border-slate-200 bg-slate-50">
+          <div className="flex items-center gap-2">
+            <TeamLogo team={teamName} size={18} />
+            <h3 className="text-xs font-bold uppercase tracking-wide text-slate-900 font-display">
+              {teamName} Return Breakdown
+            </h3>
+          </div>
+          <span className="text-[11px] text-slate-500 tabular-nums">
             {side.assets.length} {side.assets.length === 1 ? 'asset' : 'assets'}
             {hasCash ? ' + cash' : ''}
           </span>

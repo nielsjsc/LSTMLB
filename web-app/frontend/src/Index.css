@@ -15,8 +15,8 @@
     margin: 0;
     min-width: 320px;
     min-height: 100vh;
-    background-color: #F5F3EE;
-    color: #1B1B1B;
+    background-color: #FFFFFF;
+    color: #0F172A;
   }
 
   #root {
@@ -40,13 +40,13 @@
     height: 8px;
   }
   ::-webkit-scrollbar-track {
-    background: #F0EDE8;
+    background: #F1F5F9;
   }
   ::-webkit-scrollbar-thumb {
-    background: #C5C5C2;
+    background: #CBD5E1;
     border-radius: 4px;
   }
   ::-webkit-scrollbar-thumb:hover {
-    background: #9CA3AF;
+    background: #94A3B8;
   }
 }

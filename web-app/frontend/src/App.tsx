@@ -40,9 +40,9 @@ function App() {
     <QueryClientProvider client={queryClient}>
       <Router future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
         <RouteScrollManager />
-        <div className="min-h-screen w-full bg-[#F5F3EE] text-gray-900 flex flex-col">
+        <div className="min-h-screen w-full bg-white text-slate-900 flex flex-col">
           <Navbar />
-          <main className="flex-1 pt-[52px]">
+          <main className="flex-1 pt-[54px]">
             <Routes>
               <Route path="/" element={<Home />} />
               <Route path="/tradesimulator" element={<TradeSimulator />} />

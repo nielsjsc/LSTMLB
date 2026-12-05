@@ -5,6 +5,7 @@ import { teamDivisions } from '../../config/teams';
 import { getTeamColors } from '../../utils/teamColors';
 import { PROSPECT_DEFAULT_YEAR } from '../../config';
 import TableSkeleton from '../../components/TableSkeleton';
+import TeamLogo from '../../components/TeamLogo';
 
 const DIVISIONS = ['AL East', 'AL Central', 'AL West', 'NL East', 'NL Central', 'NL West'];
 
@@ -31,60 +32,52 @@ const TeamsDirectory = () => {
   }, []);
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 py-7 space-y-5">
-      <div>
-        <h1 className="text-2xl font-bold text-gray-900 tracking-tight font-display">
-          MLB Teams
-        </h1>
-        <p className="text-xs text-gray-500 mt-1">
-          Select a team to view its MLB trade assets, payroll commitments, farm system, and recent trades.
-        </p>
+    <div className="bg-white">
+      <div className="bg-slate-50 border-b border-slate-200">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6">
+          <h1 className="text-2xl sm:text-[28px] font-extrabold text-slate-900 tracking-tight font-display leading-none">
+            MLB Teams
+          </h1>
+          <p className="text-sm text-slate-600 mt-1.5">
+            Select a team to view its MLB trade assets, payroll commitments, farm system, and recent trades.
+          </p>
+        </div>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-        {DIVISIONS.map((div) => {
-          const clubs = Object.entries(teamDivisions)
-            .filter(([, info]) => info.division === div)
-            .sort((a, b) => a[1].name.localeCompare(b[1].name));
-          return (
-            <div
-              key={div}
-              className="bg-white rounded-md border border-gray-200 shadow-card overflow-hidden"
-            >
-              <div className="px-4 py-2.5 bg-gray-50 border-b border-gray-200">
-                <h2 className="text-xs font-bold uppercase tracking-wider text-gray-800 font-display">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 py-8">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-x-8 gap-y-8">
+          {DIVISIONS.map((div) => {
+            const clubs = Object.entries(teamDivisions)
+              .filter(([, info]) => info.division === div)
+              .sort((a, b) => a[1].name.localeCompare(b[1].name));
+            return (
+              <section key={div}>
+                <h2 className="text-xs font-bold uppercase tracking-wider text-slate-900 font-display pb-2 border-b-2 border-navy-700">
                   {div}
                 </h2>
-              </div>
-              <div className="divide-y divide-gray-100">
-                {clubs.map(([code, info]) => {
-                  const colors = getTeamColors(code);
-                  return (
+                <div className="divide-y divide-slate-100">
+                  {clubs.map(([code, info]) => (
                     <Link
                       key={code}
                       to={`/teams/${code.toUpperCase()}`}
-                      className="flex items-center justify-between px-4 py-2.5 hover:bg-gray-50 transition-colors group"
+                      className="flex items-center justify-between py-2.5 hover:bg-slate-50/80 transition-colors group"
                     >
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <span
-                          className="w-2.5 h-2.5 rounded-full shrink-0"
-                          style={{ backgroundColor: colors.primary }}
-                        />
-                        <span className="text-xs font-mono font-bold text-gray-500 w-9 shrink-0">
-                          {code.toUpperCase()}
-                        </span>
-                        <span className="text-xs font-semibold text-gray-900 group-hover:text-accent-blue truncate">
+                      <div className="flex items-center gap-3 min-w-0">
+                        <TeamLogo team={code} size={22} />
+                        <span className="text-[13px] font-semibold text-slate-900 group-hover:text-accent-blue truncate">
                           {info.name}
                         </span>
                       </div>
-                      <span className="text-xs text-gray-300 group-hover:text-gray-500">&rarr;</span>
+                      <span className="text-xs font-mono text-slate-400 group-hover:text-slate-600 shrink-0">
+                        {code.toUpperCase()}
+                      </span>
                     </Link>
-                  );
-                })}
-              </div>
-            </div>
-          );
-        })}
+                  ))}
+                </div>
+              </section>
+            );
+          })}
+        </div>
       </div>
     </div>
   );
@@ -171,97 +164,95 @@ const TeamDetail = ({ teamCode }: { teamCode: string }) => {
   }
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-5">
-      {/* Top breadcrumb + Simulator CTA */}
-      <div className="flex items-center justify-between gap-3">
-        <Link
-          to="/teams"
-          className="inline-flex items-center gap-1.5 text-xs font-medium text-gray-500 hover:text-gray-900 transition-colors"
-        >
-          &larr; All 30 Teams
-        </Link>
-        <div className="flex items-center gap-2">
-          <Link
-            to={`/projections?team=${codeUpper}`}
-            className="px-3 py-1.5 rounded border border-gray-200 bg-white hover:bg-gray-50 text-xs font-medium text-gray-700 transition-colors"
-          >
-            {codeUpper} Projections
-          </Link>
-          <Link
-            to={`/tradesimulator?a=${codeUpper}`}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded bg-navy-700 hover:bg-navy-800 text-xs font-semibold text-white shadow-sm transition-colors"
-          >
-            Simulate Trade with {codeUpper} &rarr;
-          </Link>
-        </div>
-      </div>
-
-      {/* Club Header Card */}
-      <div className="bg-white rounded-md border border-gray-200 shadow-card overflow-hidden">
-        <div className="h-1.5 w-full" style={{ backgroundColor: colors.primary }} />
-        <div className="p-5 sm:p-6">
-          <div className="flex flex-wrap items-center gap-2 mb-1">
-            <span
-              className="px-2 py-0.5 rounded text-xs font-mono font-bold text-white"
-              style={{ backgroundColor: colors.primary }}
+    <div className="bg-white">
+      {/* Full-Width Team Header Band */}
+      <div className="bg-slate-50 border-b border-slate-200">
+        <div className="h-1 w-full" style={{ backgroundColor: colors.primary }} />
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 pt-5 pb-6">
+          <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+            <Link
+              to="/teams"
+              className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 hover:text-slate-900 transition-colors"
             >
-              {codeUpper}
-            </span>
-            <span className="text-xs font-semibold text-gray-500">{teamMeta.division}</span>
+              &larr; All 30 Teams
+            </Link>
+            <div className="flex items-center gap-2">
+              <Link
+                to={`/projections?team=${codeUpper}`}
+                className="px-3 py-1.5 rounded-sm border border-slate-300 bg-white hover:bg-slate-100 text-xs font-semibold text-slate-700 transition-colors"
+              >
+                {codeUpper} Projections
+              </Link>
+              <Link
+                to={`/tradesimulator?a=${codeUpper}`}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-sm bg-navy-700 hover:bg-navy-800 text-xs font-semibold text-white transition-colors"
+              >
+                Simulate Trade with {codeUpper} &rarr;
+              </Link>
+            </div>
           </div>
-          <h1 className="text-2xl sm:text-3xl font-extrabold font-display text-gray-900 tracking-tight mb-4">
-            {teamMeta.name}
-          </h1>
 
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 pt-3 border-t border-gray-100">
+          <div className="flex items-center gap-4 mb-5">
+            <TeamLogo team={codeUpper} size={44} />
             <div>
-              <span className="text-[10px] font-semibold uppercase tracking-wider text-gray-400 block">
+              <div className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
+                {teamMeta.division}
+              </div>
+              <h1 className="text-2xl sm:text-3xl font-extrabold font-display text-slate-900 tracking-tight leading-tight">
+                {teamMeta.name}
+              </h1>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-6 pt-4 border-t border-slate-200/80">
+            <div>
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 block">
                 MLB Net Surplus
               </span>
               <span
-                className={`text-xl sm:text-2xl font-bold tabular-nums ${
+                className={`text-2xl font-bold tabular-nums ${
                   totals.mlbSurplus >= 0 ? 'text-emerald-700' : 'text-red-700'
                 }`}
               >
                 {fmtM(totals.mlbSurplus, true)}
               </span>
-              <span className="text-[11px] text-gray-400 block tabular-nums mt-0.5">
+              <span className="text-xs text-slate-500 block tabular-nums mt-0.5">
                 {fmtM(totals.mlbPosSurplus)} positive assets
               </span>
             </div>
 
             <div>
-              <span className="text-[10px] font-semibold uppercase tracking-wider text-gray-400 block">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 block">
                 MLB Control WAR
               </span>
-              <span className="text-xl sm:text-2xl font-bold text-gray-900 tabular-nums">
+              <span className="text-2xl font-bold text-slate-900 tabular-nums">
                 {totals.mlbWar.toFixed(1)}
               </span>
-              <span className="text-[11px] text-gray-400 block tabular-nums mt-0.5">
+              <span className="text-xs text-slate-500 block tabular-nums mt-0.5">
                 {mlbPlayers.length} ranked MLB players
               </span>
             </div>
 
             <div>
-              <span className="text-[10px] font-semibold uppercase tracking-wider text-gray-400 block">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 block">
                 Controlled Payroll
               </span>
-              <span className="text-xl sm:text-2xl font-bold text-gray-800 tabular-nums">
+              <span className="text-2xl font-bold text-slate-900 tabular-nums">
                 {fmtM(totals.mlbSalary)}
               </span>
-              <span className="text-[11px] text-gray-400 block mt-0.5">
+              <span className="text-xs text-slate-500 block mt-0.5">
                 Remaining club-control cost
               </span>
             </div>
 
             <div>
-              <span className="text-[10px] font-semibold uppercase tracking-wider text-gray-400 block">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 block">
                 Farm System Value
               </span>
-              <span className="text-xl sm:text-2xl font-bold text-indigo-700 tabular-nums">
+              <span className="text-2xl font-bold text-slate-900 tabular-nums">
                 {fmtM(totals.farmValue)}
               </span>
-              <span className="text-[11px] text-gray-400 block tabular-nums mt-0.5">
+              <span className="text-xs text-slate-500 block tabular-nums mt-0.5">
                 {mergedProspects.length} rated prospects
               </span>
             </div>
@@ -269,28 +260,29 @@ const TeamDetail = ({ teamCode }: { teamCode: string }) => {
         </div>
       </div>
 
-      {/* Section Tabs */}
-      <div className="flex items-center gap-1 border-b border-gray-200">
-        {(
-          [
-            { id: 'mlb', label: `MLB Roster Assets (${mlbPlayers.length})` },
-            { id: 'prospects', label: `Farm System (${mergedProspects.length})` },
-            { id: 'trades', label: `Recent Trades (${tradesData?.trades.length ?? 0})` },
-          ] as const
-        ).map((tab) => (
-          <button
-            key={tab.id}
-            onClick={() => setActiveTab(tab.id)}
-            className={`px-4 py-2 text-xs font-semibold border-b-2 transition-colors -mb-px ${
-              activeTab === tab.id
-                ? 'border-navy-700 text-gray-900'
-                : 'border-transparent text-gray-500 hover:text-gray-800'
-            }`}
-          >
-            {tab.label}
-          </button>
-        ))}
-      </div>
+      {/* Content + Section Tabs */}
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-5">
+        <div className="flex items-center gap-1 border-b border-slate-200">
+          {(
+            [
+              { id: 'mlb', label: `MLB Roster Assets (${mlbPlayers.length})` },
+              { id: 'prospects', label: `Farm System (${mergedProspects.length})` },
+              { id: 'trades', label: `Recent Trades (${tradesData?.trades.length ?? 0})` },
+            ] as const
+          ).map((tab) => (
+            <button
+              key={tab.id}
+              onClick={() => setActiveTab(tab.id)}
+              className={`px-4 py-2.5 text-[13px] font-semibold border-b-2 transition-colors -mb-px ${
+                activeTab === tab.id
+                  ? 'border-navy-700 text-slate-900'
+                  : 'border-transparent text-slate-500 hover:text-slate-900'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
 
       {/* Tab Content */}
       {activeTab === 'mlb' &&
@@ -472,6 +464,7 @@ const TeamDetail = ({ teamCode }: { teamCode: string }) => {
             ))}
           </div>
         ))}
+      </div>
     </div>
   );
 };

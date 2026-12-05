@@ -2,6 +2,7 @@ import React, { useState, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import { Player, Prospect } from '../../../../services/api';
 import { formatCurrency, getPositionBadgeClasses } from '../../../../utils/tradeValue';
+import TeamLogo from '../../../../components/TeamLogo';
 
 interface TeamPlayerListProps {
   /** The club whose roster is shown here and who is SENDING these assets */
@@ -79,22 +80,25 @@ const TeamPlayerList: React.FC<TeamPlayerListProps> = ({
     cashSentM * 1_000_000;
 
   return (
-    <div className="bg-white rounded-md border border-gray-200 shadow-card flex flex-col overflow-hidden">
+    <div className="bg-white border border-slate-200 flex flex-col overflow-hidden">
       {/* Panel Header */}
-      <div className="px-4 py-3 bg-gray-50 border-b border-gray-200 flex items-center justify-between">
-        <div>
-          <h3 className="font-display font-bold text-gray-900 text-sm uppercase tracking-wide">
-            {team.toUpperCase()} Sends
-          </h3>
-          <p className="text-[11px] text-gray-500">
-            Going to {otherTeam.toUpperCase()}
-          </p>
+      <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
+        <div className="flex items-center gap-2.5">
+          <TeamLogo team={team} size={22} />
+          <div>
+            <h3 className="font-display font-bold text-slate-900 text-sm uppercase tracking-wide">
+              {team.toUpperCase()} Sends
+            </h3>
+            <p className="text-[11px] text-slate-500">
+              Going to {otherTeam.toUpperCase()}
+            </p>
+          </div>
         </div>
         <div className="text-right tabular-nums">
-          <div className="text-xs font-bold text-gray-900">
+          <div className="text-sm font-bold text-slate-900">
             {sendingAssets.length > 0 || cashSentM > 0 ? formatCurrency(packageSum) : '$0.0M'}
           </div>
-          <div className="text-[10px] text-gray-400">
+          <div className="text-[11px] text-slate-500">
             {sendingAssets.length} {sendingAssets.length === 1 ? 'asset' : 'assets'}
             {cashSentM > 0 ? ` + $${cashSentM.toFixed(1)}M cash` : ''}
           </div>
@@ -103,10 +107,10 @@ const TeamPlayerList: React.FC<TeamPlayerListProps> = ({
 
       <div className="p-4 flex flex-col gap-3 flex-1">
         {/* Selected Outgoing Assets */}
-        <div className="space-y-1.5 min-h-[52px]">
+        <div className="space-y-1.5 min-h-[48px]">
           {sendingAssets.length === 0 ? (
-            <div className="flex items-center justify-center h-[52px] rounded border border-dashed border-gray-200 bg-[#FAF9F6] px-3">
-              <p className="text-gray-400 text-xs">
+            <div className="flex items-center justify-center h-[48px] bg-slate-50 border border-slate-200 px-3">
+              <p className="text-slate-500 text-xs">
                 Select {team.toUpperCase()} players or prospects below to send to {otherTeam.toUpperCase()}
               </p>
             </div>
