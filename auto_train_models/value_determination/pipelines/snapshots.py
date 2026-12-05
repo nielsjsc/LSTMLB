@@ -1,11 +1,13 @@
 """
-Daily Trade-Value Snapshots (V2 Schema)
-=======================================
+Monthly Trade-Value Snapshots (V2 Schema)
+=========================================
 
-1. Copies `player_values_complete.csv` into `snapshots/YYYY-MM-DD.csv`.
-2. Appends/replaces today's current-year entries in `trade_value_history.csv`
-   using canonical `snake_case` columns (`mlbam_id`, `fg_id`, `player_name`,
-   `trade_value`, `trade_value_p10`, `trade_value_p90`, `control_war`, etc.).
+1. Copies `player_values_complete.csv` into `snapshots/YYYY-MM.csv`,
+   cleanly overwriting the current month on repeat runs so dev tweaks or
+   multiple runs in a week never create jagged multi-day zig-zags, and
+   missed days/weeks never leave awkward gaps.
+2. Upserts the current month's (`YYYY-MM-01`) entries in
+   `trade_value_history.csv` using canonical `snake_case` columns.
 """
 
 from __future__ import annotations
@@ -32,21 +34,34 @@ _TVH_COLS = [
 ]
 
 
-def save_daily_snapshot(today: date | None = None) -> Path | None:
+def _month_key(d: date) -> str:
+    return d.strftime("%Y-%m")
+
+
+def _month_anchor_date(d: date) -> str:
+    return f"{d.strftime('%Y-%m')}-01"
+
+
+def save_monthly_snapshot(today: date | None = None) -> Path | None:
     if today is None:
         today = date.today()
     if not _PVC_FILE.exists():
         logger.warning("Cannot snapshot — %s not found", _PVC_FILE)
         return None
     _SNAPSHOT_DIR.mkdir(parents=True, exist_ok=True)
-    dest = _SNAPSHOT_DIR / f"{today.isoformat()}.csv"
+    dest = _SNAPSHOT_DIR / f"{_month_key(today)}.csv"
     shutil.copy2(str(_PVC_FILE), str(dest))
-    logger.info("Saved daily snapshot -> %s", dest)
+    logger.info("Saved monthly snapshot -> %s", dest)
     return dest
 
 
-def _build_today_entries(pvc: pd.DataFrame, today: date) -> pd.DataFrame:
-    date_str = today.isoformat()
+def save_daily_snapshot(today: date | None = None) -> Path | None:
+    """Backwards-compatible alias for `save_monthly_snapshot`."""
+    return save_monthly_snapshot(today)
+
+
+def _build_month_entries(pvc: pd.DataFrame, today: date) -> pd.DataFrame:
+    date_str = _month_anchor_date(today)
     yr_col = "year" if "year" in pvc.columns else "Year"
     mlb_col = "mlbam_id" if "mlbam_id" in pvc.columns else "mlb_id"
     fg_col = "fg_id" if "fg_id" in pvc.columns else "IDfg"
@@ -107,16 +122,22 @@ def append_to_trade_value_history(today: date | None = None) -> int:
         return 0
 
     pvc = pd.read_csv(_PVC_FILE, low_memory=False, encoding="utf-8")
-    new_entries = _build_today_entries(pvc, today)
+    new_entries = _build_month_entries(pvc, today)
     if new_entries.empty:
         return 0
 
-    date_str = today.isoformat()
+    mkey = _month_key(today)
+    date_str = _month_anchor_date(today)
     if _TVH_FILE.exists():
         existing = pd.read_csv(_TVH_FILE, low_memory=False, encoding="utf-8")
         # Normalize legacy headers if appending to an older file
         existing = existing.rename(columns={"mlb_id": "mlbam_id", "IDfg": "fg_id", "name": "player_name"})
-        existing = existing[existing["date"] != date_str]
+        # Replace any non-transaction snapshot rows from the same YYYY-MM bucket
+        same_month_snap = (
+            existing["date"].astype(str).str.startswith(mkey)
+            & existing["transaction_type"].isna()
+        )
+        existing = existing[~same_month_snap]
         for col in _TVH_COLS:
             if col not in existing.columns:
                 existing[col] = pd.NA
@@ -125,12 +146,17 @@ def append_to_trade_value_history(today: date | None = None) -> int:
         combined = new_entries
 
     combined.to_csv(_TVH_FILE, index=False, na_rep="", encoding="utf-8")
-    logger.info("Appended %d rows to trade_value_history.csv (date=%s)", len(new_entries), date_str)
+    logger.info("Upserted %d monthly rows to trade_value_history.csv (date=%s)", len(new_entries), date_str)
     return len(new_entries)
 
 
-def save_daily_trade_value_snapshot(today: date | None = None) -> None:
+def save_monthly_trade_value_snapshot(today: date | None = None) -> None:
     if today is None:
         today = date.today()
-    save_daily_snapshot(today)
+    save_monthly_snapshot(today)
     append_to_trade_value_history(today)
+
+
+def save_daily_trade_value_snapshot(today: date | None = None) -> None:
+    """Backwards-compatible alias for `save_monthly_trade_value_snapshot`."""
+    save_monthly_trade_value_snapshot(today)

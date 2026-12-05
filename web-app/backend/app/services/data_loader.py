@@ -967,11 +967,17 @@ class DataLoader:
             snapshot_count = 0
             if snapshot_dir.is_dir():
                 import re
+                # Group by YYYY-MM so monthly snapshots (YYYY-MM.csv) or any legacy
+                # daily files (YYYY-MM-DD.csv) emit one clean checkpoint per month.
+                monthly_files: dict[str, Path] = {}
                 for snap_file in sorted(snapshot_dir.glob("*.csv")):
-                    m = re.match(r"^(\d{4}-\d{2}-\d{2})\.csv$", snap_file.name)
+                    m = re.match(r"^(\d{4}-\d{2})(?:-\d{2})?\.csv$", snap_file.name)
                     if not m:
                         continue
-                    snap_date = m.group(1)
+                    monthly_files[m.group(1)] = snap_file
+
+                for month_key, snap_file in sorted(monthly_files.items()):
+                    snap_date = f"{month_key}-01"
                     try:
                         snap = pd.read_csv(snap_file, low_memory=False)
                     except Exception as e:

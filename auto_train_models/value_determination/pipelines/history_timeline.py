@@ -246,16 +246,39 @@ def build_mlb_timeline(
         if Config.History.CUTOFF_START <= eoy_year < CURRENT_YEAR:
             _process_sdf(surplus_eoy_by_year[snap_year], f"{eoy_year}-10-01", eoy_year)
 
-    if player_values is not None and not player_values.empty:
-        yr_col = "year" if "year" in player_values.columns else "Year"
-        mlb_col = "mlbam_id" if "mlbam_id" in player_values.columns else "mlb_id"
-        fg_col = "fg_id" if "fg_id" in player_values.columns else "IDfg"
-        nm_col = "player_name" if "player_name" in player_values.columns else "Player_Name"
+    # Current-year monthly snapshots from `snapshots/YYYY-MM.csv` (deduped per month)
+    snapshot_frames: list[tuple[str, pd.DataFrame]] = []
+    if SNAPSHOT_DIR.is_dir():
+        monthly_files: dict[str, Path] = {}
+        for snap_file in sorted(SNAPSHOT_DIR.glob("*.csv")):
+            m = re.match(r"^(\d{4}-\d{2})(?:-\d{2})?\.csv$", snap_file.name)
+            if not m:
+                continue
+            month_key = m.group(1)
+            if not month_key.startswith(f"{CURRENT_YEAR}-"):
+                continue
+            monthly_files[month_key] = snap_file  # sorted order keeps latest file per month
+        for month_key, snap_file in sorted(monthly_files.items()):
+            try:
+                snapshot_frames.append((f"{month_key}-01", pd.read_csv(snap_file, low_memory=False)))
+            except Exception as exc:
+                logger.warning("Failed to load snapshot %s: %s", snap_file.name, exc)
 
-        pv = player_values[
-            (player_values[yr_col] == CURRENT_YEAR)
-            & player_values[mlb_col].notna()
-            & player_values["trade_value"].notna()
+    if not snapshot_frames and player_values is not None and not player_values.empty:
+        from datetime import date as _date
+        fallback_date = current_anchor_date or f"{_date.today().strftime('%Y-%m')}-01"
+        snapshot_frames.append((fallback_date, player_values))
+
+    for snap_date, snap_df in snapshot_frames:
+        yr_col = "year" if "year" in snap_df.columns else "Year"
+        mlb_col = "mlbam_id" if "mlbam_id" in snap_df.columns else "mlb_id"
+        fg_col = "fg_id" if "fg_id" in snap_df.columns else "IDfg"
+        nm_col = "player_name" if "player_name" in snap_df.columns else "Player_Name"
+
+        pv = snap_df[
+            (snap_df[yr_col] == CURRENT_YEAR)
+            & snap_df[mlb_col].notna()
+            & snap_df["trade_value"].notna()
         ].copy()
 
         for _, row in pv.iterrows():
@@ -270,7 +293,7 @@ def build_mlb_timeline(
                 "mlbam_id": mid,
                 "fg_id": int(row[fg_col]),
                 "player_name": row[nm_col],
-                "date": current_anchor_date or f"{CURRENT_YEAR}-03-01",
+                "date": snap_date,
                 "year": CURRENT_YEAR,
                 "value": round(float(row["trade_value"])),
                 "value_p10": round(float(row["trade_value_p10"])) if pd.notna(row.get("trade_value_p10")) else pd.NA,
@@ -599,7 +622,6 @@ def generate_timeline() -> pd.DataFrame:
         combined = combined.sort_values(["mlbam_id", "date"]).reset_index(drop=True)
         qo_mask = combined["transaction_type"] == "elected_fa"
         combined.loc[qo_mask, "label"] = pd.NA
-        combined = _interpolate_monthly(combined)
         combined.loc[combined["transaction_type"] == "elected_fa", "transaction_type"] = pd.NA
 
     col_order = [
