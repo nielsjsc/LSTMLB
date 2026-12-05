@@ -1397,7 +1397,12 @@ def init_db():
         return
 
     db = SessionLocal()
+    is_sqlite = engine.dialect.name == "sqlite"
     try:
+        if is_sqlite:
+            db.execute(text("PRAGMA synchronous = OFF"))
+            db.execute(text("PRAGMA temp_store = MEMORY"))
+            db.execute(text("PRAGMA cache_size = -64000"))
         loader = DataLoader(db)
 
         # ── 2. Players ────────────────────────────────────────────────────
@@ -1480,6 +1485,11 @@ def init_db():
         )
 
     finally:
+        if is_sqlite:
+            try:
+                db.execute(text("PRAGMA synchronous = NORMAL"))
+            except Exception:
+                pass
         db.close()
 
 

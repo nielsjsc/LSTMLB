@@ -24,6 +24,7 @@ CBA Annual Obligation Rules:
 from __future__ import annotations
 
 import re
+from pathlib import Path
 from typing import Optional
 
 import numpy as np
@@ -314,7 +315,114 @@ def clean_salary_data(df: pd.DataFrame) -> pd.DataFrame:
         len(cleaned),
     )
     output_cols = ["spotrac_id", "Player Name", "Year", "Team", "Payroll", "Status", "Years_of_Service"]
-    return cleaned[output_cols].copy()
+    result = cleaned[output_cols].copy()
+    return apply_contract_overrides(result)
+
+
+def apply_contract_overrides(cleaned: pd.DataFrame) -> pd.DataFrame:
+    """Apply permanent manual overrides from `config/contract_overrides.yaml`."""
+    override_path = Path(__file__).resolve().parents[2] / "config" / "contract_overrides.yaml"
+    if not override_path.exists():
+        return cleaned
+
+    try:
+        import yaml
+        with open(override_path, "r", encoding="utf-8") as f:
+            cfg = yaml.safe_load(f) or {}
+    except Exception as exc:
+        logger.warning("Could not read %s: %s", override_path, exc)
+        return cleaned
+
+    entries = cfg.get("players") or []
+    if not entries:
+        return cleaned
+
+    df = cleaned.copy()
+    applied = 0
+
+    for entry in entries:
+        if not isinstance(entry, dict) or not entry.get("name"):
+            continue
+        target_name = str(entry["name"]).strip()
+        mask = df["Player Name"].astype(str).str.strip().str.lower() == target_name.lower()
+
+        if mask.any():
+            sp_id = int(df.loc[mask, "spotrac_id"].iloc[0])
+            canonical_name = str(df.loc[mask, "Player Name"].iloc[0])
+            base_team = str(df.loc[mask, "Team"].iloc[-1])
+        else:
+            # Allow adding a brand-new override entry even if Spotrac missed the player
+            sp_id = -abs(hash(target_name.lower()) % 10_000_000) - 100_000
+            canonical_name = target_name
+            base_team = "FA"
+
+        team_ovr = normalize_team_code(entry["team"]) if entry.get("team") else base_team
+        if entry.get("team") and mask.any():
+            df.loc[mask, "Team"] = team_ovr
+
+        fa_year = entry.get("fa_year")
+        if fa_year is not None:
+            fa_yr_int = int(fa_year)
+            # Remove any stale rows at or after fa_year and emit a clean UFA marker
+            drop_mask = (df["spotrac_id"] == sp_id) & (df["Year"] >= fa_yr_int)
+            df = df[~drop_mask].copy()
+            df = pd.concat(
+                [
+                    df,
+                    pd.DataFrame([{
+                        "spotrac_id": sp_id,
+                        "Player Name": canonical_name,
+                        "Year": fa_yr_int,
+                        "Team": team_ovr,
+                        "Payroll": np.nan,
+                        "Status": "UFA",
+                        "Years_of_Service": np.nan,
+                    }]),
+                ],
+                ignore_index=True,
+            )
+
+        salaries = entry.get("salaries") or {}
+        statuses = entry.get("statuses") or {}
+        all_ovr_years = sorted({int(y) for y in salaries.keys()} | {int(y) for y in statuses.keys()})
+        for yr in all_ovr_years:
+            sal_val = salaries.get(yr, salaries.get(str(yr)))
+            st_val = statuses.get(yr, statuses.get(str(yr)))
+            yr_mask = (df["spotrac_id"] == sp_id) & (df["Year"] == yr)
+            if yr_mask.any():
+                if sal_val is not None:
+                    df.loc[yr_mask, "Payroll"] = float(sal_val)
+                if st_val is not None:
+                    df.loc[yr_mask, "Status"] = str(st_val)
+                if entry.get("team"):
+                    df.loc[yr_mask, "Team"] = team_ovr
+            else:
+                df = pd.concat(
+                    [
+                        df,
+                        pd.DataFrame([{
+                            "spotrac_id": sp_id,
+                            "Player Name": canonical_name,
+                            "Year": yr,
+                            "Team": team_ovr,
+                            "Payroll": float(sal_val) if sal_val is not None else np.nan,
+                            "Status": str(st_val) if st_val is not None else "Active",
+                            "Years_of_Service": np.nan,
+                        }]),
+                    ],
+                    ignore_index=True,
+                )
+
+        if entry.get("years_of_service") is not None:
+            yos_mask = (df["spotrac_id"] == sp_id) & (df["Year"] == CURRENT_YEAR)
+            if yos_mask.any():
+                df.loc[yos_mask, "Years_of_Service"] = float(entry["years_of_service"])
+
+        applied += 1
+
+    if applied:
+        logger.info("Applied %d manual contract overrides from %s", applied, override_path.name)
+    return df
 
 
 def _resolve_spotrac_to_fg_id(

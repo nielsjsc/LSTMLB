@@ -1,0 +1,27 @@
+# ==============================================================================
+# BaseballValues — Central Pipeline Configuration
+# ==============================================================================
+# Edit this file to control how `python manage.py daily` and other commands run.
+# No Python edits needed for routine seasonal or operational toggles.
+
+season:
+  current_year: 2026
+  prospect_default_year: 2026
+
+daily:
+  # Scrape only players with recent Spotrac transactions instead of all 30 teams
+  incremental_spotrac: true
+  incremental_days: 3
+
+  # Run independent scrapers concurrently (cuts Phase 1 from ~8-10 min to ~1 min)
+  parallel_scrape: true
+
+  # Skip FanGraphs Selenium injury scrape (MLB 40-man roster already includes IL status)
+  skip_selenium_injuries: true
+
+  # Skip static preseason predictions (Phase 2) & preseason valuation (Phase 3b)
+  # during daily ROS runs. Run `python manage.py rebuild-all` if you want them.
+  run_preseason_on_daily: false
+
+  # Block `manage.py daily --push` automatically if any data-quality invariant fails
+  strict_quality_gate: true

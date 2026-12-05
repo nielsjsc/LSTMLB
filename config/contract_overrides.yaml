@@ -1,0 +1,31 @@
+# ==============================================================================
+# BaseballValues — Permanent Contract & Team Overrides
+# ==============================================================================
+# Use this file whenever Spotrac has a wrong team, missing option, or bad salary.
+# Scrapers NEVER overwrite this file; overrides are applied automatically after
+# Spotrac cleaning inside `salary_cleaner.py`.
+#
+# After editing this file, run:
+#   .\.venv\Scripts\python.exe manage.py apply-overrides
+#
+# Supported fields per player entry:
+#   name:             Exact player name (required, case-insensitive)
+#   team:             3-letter MLB team code (e.g. LAD, NYY, BAL, FA)
+#   fa_year:          First Free Agent year (adds explicit UFA row & drops later rows)
+#   years_of_service: Override current-year service time (e.g. 2.098)
+#   salaries:         Map of {year: annual_dollars} (e.g. 2027: 15000000)
+#   statuses:         Map of {year: status_string} (e.g. 2027: "Club", 2028: "UFA")
+#
+# Example:
+# players:
+#   - name: "Example Player"
+#     team: "BOS"
+#     fa_year: 2030
+#     salaries:
+#       2027: 12000000
+#       2028: 14000000
+#       2029: 16000000
+#     statuses:
+#       2029: "Club"
+
+players: []
