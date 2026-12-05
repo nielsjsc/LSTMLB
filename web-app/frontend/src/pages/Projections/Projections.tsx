@@ -215,29 +215,33 @@ const ProjectionsPage = () => {
               ))}
             </select>
 
-            {playerType === 'hitter' ? (
-              <select
-                value={minG ?? ''}
-                onChange={(e) => updateParams({ minG: e.target.value || undefined, page: undefined })}
-                className="bg-white border border-slate-300 rounded-sm px-2.5 py-1.5 text-xs text-slate-700 focus:outline-none focus:border-navy-600"
-              >
-                <option value="">All Hitters (Any G)</option>
-                <option value="50">50+ Games</option>
-                <option value="100">100+ Games (Regulars)</option>
-                <option value="130">130+ Games (Everyday)</option>
-              </select>
-            ) : (
-              <select
-                value={minIp ?? ''}
-                onChange={(e) => updateParams({ minIp: e.target.value || undefined, page: undefined })}
-                className="bg-white border border-slate-300 rounded-sm px-2.5 py-1.5 text-xs text-slate-700 focus:outline-none focus:border-navy-600"
-              >
-                <option value="">All Pitchers (Any IP)</option>
-                <option value="40">40+ IP</option>
-                <option value="100">100+ IP</option>
-                <option value="150">150+ IP (Starters)</option>
-              </select>
-            )}
+            <div className="flex items-center gap-1.5 border border-slate-300 rounded-sm bg-white px-2 py-1">
+              <span className="text-[11px] font-semibold text-slate-500">
+                Min {playerType === 'hitter' ? 'G' : 'IP'}:
+              </span>
+              {playerType === 'hitter' ? (
+                <input
+                  type="number"
+                  min="0"
+                  max="162"
+                  value={minG ?? ''}
+                  onChange={(e) => updateParams({ minG: e.target.value || undefined, page: undefined })}
+                  placeholder="0"
+                  className="w-12 text-xs text-slate-800 focus:outline-none tabular-nums"
+                />
+              ) : (
+                <input
+                  type="number"
+                  min="0"
+                  max="250"
+                  step="1"
+                  value={minIp ?? ''}
+                  onChange={(e) => updateParams({ minIp: e.target.value || undefined, page: undefined })}
+                  placeholder="0"
+                  className="w-12 text-xs text-slate-800 focus:outline-none tabular-nums"
+                />
+              )}
+            </div>
 
             {hasFilters && (
               <button

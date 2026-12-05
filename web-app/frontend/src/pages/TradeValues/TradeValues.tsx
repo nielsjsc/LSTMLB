@@ -200,8 +200,8 @@ const TradeValues = () => {
               className="bg-white border border-slate-300 rounded-sm px-2.5 py-1.5 text-xs text-slate-700 focus:outline-none focus:border-navy-600"
             >
               <option value="">All Surplus</option>
-              <option value="positive">Positive Surplus (&gt;$0)</option>
-              <option value="negative">Underwater (&lt;$0)</option>
+              <option value="positive">Positive Surplus</option>
+              <option value="negative">Negative Surplus</option>
             </select>
 
             {hasFilters && (
