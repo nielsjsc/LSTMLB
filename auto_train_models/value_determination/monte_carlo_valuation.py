@@ -1033,25 +1033,43 @@ def add_control_horizon_metrics(
             control = p.iloc[0:0]
         else:
             control = p[(p["Year"] >= current_year) & (p["Year"] < fa_year)]
-            # If probable_fa_year declined a near-the-money Team Option (leaving 0
-            # remaining seasons in the offseason) while Monte Carlo values the live
-            # option positively (trade_value > 0), include the Team Option year in
-            # displayed control metrics so the table doesn't show "0y / 0.0 WAR / +$1.9M".
+            # Only when a player has 0 remaining playable control (e.g. offseason
+            # with a near-the-money Team Option right at `fa_year`) AND Monte Carlo
+            # values that live Team Option positively (trade_value > $250K), include
+            # contiguous Team Option year(s) starting at `fa_year` so the table
+            # doesn't show "0y / 0.0 WAR / +$1.9M". Never jump over an Opt-Out or
+            # Player Option (e.g. Bobby Witt Jr.'s 2031 Opt-Out before 2035 Team Options).
             cur_ref = cur_rows.iloc[0] if not cur_rows.empty else p.iloc[-1]
             max_fa = cur_ref["fa_year"] if "fa_year" in p.columns else np.nan
             tv_val = cur_ref["trade_value"] if "trade_value" in p.columns else np.nan
             status_col_name = "Status" if "Status" in p.columns else "Normalized_Status"
+
+            rem_frac_now = 1.0
+            if apply_ros_fraction and games_map:
+                try:
+                    from value_determination.pipelines.ros import _team_remaining_fraction
+                    rem_frac_now = _team_remaining_fraction(team_val, games_map)
+                except Exception:
+                    rem_frac_now = 1.0
+            has_zero_playable = (len(control) == 0) or (len(control) == 1 and rem_frac_now <= 1e-6)
+
             if (
-                pd.notna(max_fa)
+                has_zero_playable
+                and pd.notna(max_fa)
                 and pd.notna(fa_year)
                 and float(max_fa) > float(fa_year)
                 and pd.notna(tv_val)
                 and float(tv_val) > 250_000.0
                 and status_col_name in p.columns
             ):
-                opt_rows = p[(p["Year"] >= fa_year) & (p["Year"] < max_fa)]
-                if not opt_rows.empty and (opt_rows[status_col_name] == "Team Option").any():
-                    fa_year = max_fa
+                ext_fa = float(fa_year)
+                while ext_fa < float(max_fa):
+                    yr_row = p[p["Year"] == ext_fa]
+                    if yr_row.empty or str(yr_row[status_col_name].iloc[0]) != "Team Option":
+                        break
+                    ext_fa += 1.0
+                if ext_fa > float(fa_year):
+                    fa_year = ext_fa
                     control = p[(p["Year"] >= current_year) & (p["Year"] < fa_year)]
 
         future = p[p["Year"] >= current_year]
