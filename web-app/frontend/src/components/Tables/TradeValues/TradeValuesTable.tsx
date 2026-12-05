@@ -107,7 +107,7 @@ const TradeValuesTable: React.FC<TradeValuesTableProps> = ({
         <table className="min-w-full border-collapse">
           <thead>
             <tr className="bg-slate-50 border-b border-slate-200">
-              <th className="pl-3 pr-2 py-2.5 text-right text-[11px] font-semibold text-slate-400 uppercase tracking-wider w-10">
+              <th className="pl-2.5 pr-1.5 py-2 text-right text-[10px] font-semibold text-slate-400 uppercase tracking-wider w-9">
                 #
               </th>
               {HEADERS.map((h) => {
@@ -119,7 +119,7 @@ const TradeValuesTable: React.FC<TradeValuesTableProps> = ({
                     key={h.key}
                     onClick={() => h.sortable && onSort(h.key)}
                     title={tip}
-                    className={`px-3 py-2.5 text-[11px] font-semibold uppercase tracking-wider select-none whitespace-nowrap transition-colors ${
+                    className={`px-2.5 py-2 text-[10px] font-semibold uppercase tracking-wider select-none whitespace-nowrap transition-colors ${
                       h.align === 'right' ? 'text-right' : 'text-left'
                     } ${isSticky ? 'sticky left-0 z-10 bg-slate-50 shadow-[1px_0_0_rgba(15,23,42,0.06)]' : ''} ${
                       h.sortable ? 'cursor-pointer hover:text-slate-900 hover:bg-slate-100/70' : ''
@@ -148,15 +148,15 @@ const TradeValuesTable: React.FC<TradeValuesTableProps> = ({
               return (
                 <tr
                   key={p.fg_id || i}
-                  className={`group hover:bg-slate-50 transition-colors text-[13px] ${
+                  className={`group hover:bg-slate-50 transition-colors text-xs ${
                     isEven ? 'bg-slate-50/40' : 'bg-white'
                   }`}
                 >
-                  <td className="pl-3 pr-2 py-2.5 text-right font-mono text-xs text-slate-400 tabular-nums">
+                  <td className="pl-2.5 pr-1.5 py-1.5 text-right font-mono text-[11px] text-slate-400 tabular-nums">
                     {rank}
                   </td>
                   <td
-                    className={`px-3 py-2.5 whitespace-nowrap font-medium sticky left-0 z-[1] shadow-[1px_0_0_rgba(15,23,42,0.06)] transition-colors ${
+                    className={`px-2.5 py-1.5 whitespace-nowrap font-medium sticky left-0 z-[1] shadow-[1px_0_0_rgba(15,23,42,0.06)] transition-colors ${
                       isEven ? 'bg-[#FBFDFE]' : 'bg-white'
                     } group-hover:bg-slate-50`}
                   >
@@ -167,57 +167,57 @@ const TradeValuesTable: React.FC<TradeValuesTableProps> = ({
                       {p.name}
                     </Link>
                   </td>
-                  <td className="px-3 py-2.5 whitespace-nowrap text-xs font-medium text-slate-600">
+                  <td className="px-2.5 py-1.5 whitespace-nowrap text-xs font-medium text-slate-600">
                     {p.team && p.team !== 'FA' ? (
                       <Link
                         to={`/teams/${p.team.toUpperCase()}`}
                         className="inline-flex items-center gap-1.5 hover:text-accent-blue"
                       >
-                        <TeamLogo team={p.team} size={16} />
+                        <TeamLogo team={p.team} size={15} />
                         <span>{p.team}</span>
                       </Link>
                     ) : (
                       <span className="inline-flex items-center gap-1.5 text-slate-400">
-                        <TeamLogo team="FA" size={16} />
+                        <TeamLogo team="FA" size={15} />
                         <span>FA</span>
                       </span>
                     )}
                   </td>
-                  <td className="px-3 py-2.5 whitespace-nowrap text-xs text-slate-600">{p.position}</td>
-                  <td className="px-3 py-2.5 whitespace-nowrap text-right tabular-nums text-slate-600">
+                  <td className="px-2.5 py-1.5 whitespace-nowrap text-slate-600">{p.position}</td>
+                  <td className="px-2.5 py-1.5 whitespace-nowrap text-right tabular-nums text-slate-600">
                     {p.age != null ? Math.round(p.age) : '—'}
                   </td>
-                  <td className="px-3 py-2.5 whitespace-nowrap text-right tabular-nums text-slate-700">
+                  <td className="px-2.5 py-1.5 whitespace-nowrap text-right tabular-nums text-slate-700">
                     {p.years_control != null ? `${p.years_control}y` : '—'}
                   </td>
-                  <td className="px-3 py-2.5 whitespace-nowrap text-right tabular-nums text-slate-500">
+                  <td className="px-2.5 py-1.5 whitespace-nowrap text-right tabular-nums text-slate-500">
                     {p.control_through || '—'}
                   </td>
-                  <td className="px-3 py-2.5 whitespace-nowrap text-right tabular-nums font-medium text-slate-900">
+                  <td className="px-2.5 py-1.5 whitespace-nowrap text-right tabular-nums font-medium text-slate-900">
                     {p.control_war != null ? p.control_war.toFixed(1) : '—'}
                   </td>
-                  <td className="px-3 py-2.5 whitespace-nowrap text-right tabular-nums text-slate-700">
+                  <td className="px-2.5 py-1.5 whitespace-nowrap text-right tabular-nums text-slate-700">
                     {fmtMillions(p.control_production_value)}
                   </td>
-                  <td className="px-3 py-2.5 whitespace-nowrap text-right tabular-nums text-slate-600">
+                  <td className="px-2.5 py-1.5 whitespace-nowrap text-right tabular-nums text-slate-600">
                     {fmtMillions(p.control_salary_cost)}
                   </td>
                   <td
-                    className={`px-3 py-2.5 whitespace-nowrap text-right tabular-nums font-semibold ${
+                    className={`px-2.5 py-1.5 whitespace-nowrap text-right tabular-nums font-semibold ${
                       isNeg ? 'text-red-700' : 'text-slate-900'
                     }`}
                   >
                     <div className="inline-flex items-center justify-end gap-2">
-                      <div className="w-12 h-1.5 bg-slate-100 rounded-full overflow-hidden hidden lg:block">
+                      <div className="w-11 h-1.5 bg-slate-100 rounded-full overflow-hidden hidden lg:block">
                         <div
                           className={`h-full rounded-full ${isNeg ? 'bg-red-500/75' : 'bg-emerald-600/75'}`}
                           style={{ width: `${barPct}%` }}
                         />
                       </div>
-                      <span className="w-16 text-right">{fmtMillions(p.trade_value, true)}</span>
+                      <span className="w-14 text-right">{fmtMillions(p.trade_value, true)}</span>
                     </div>
                   </td>
-                  <td className="px-3 py-2.5 pr-3 whitespace-nowrap text-right tabular-nums text-xs text-slate-400">
+                  <td className="px-2.5 py-1.5 pr-3 whitespace-nowrap text-right tabular-nums text-[11px] text-slate-400">
                     {fmtRange(p.trade_value_p10, p.trade_value_p90)}
                   </td>
                 </tr>

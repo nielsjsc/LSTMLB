@@ -753,6 +753,8 @@ export const getPlayerMiLBStats = async (playerId: number): Promise<MiLBStatsRes
   sortDirection: 'asc' | 'desc' = 'desc',
   projectionType: 'ros' | 'preseason' = 'ros',
   search?: string,
+  minG?: number,
+  minIp?: number,
 ): Promise<ProjectionResponse> => {
   const params = new URLSearchParams({
       year: year.toString(),
@@ -765,6 +767,8 @@ export const getPlayerMiLBStats = async (playerId: number): Promise<MiLBStatsRes
   if (team) params.append('team', team);
   if (position) params.append('position', position);
   if (search && search.trim()) params.append('search', search.trim());
+  if (minG !== undefined && minG > 0) params.append('min_g', minG.toString());
+  if (minIp !== undefined && minIp > 0) params.append('min_ip', minIp.toString());
   if (sortBy) params.append('sort_by', sortBy);
   if (sortDirection) params.append('sort_direction', sortDirection);
 
@@ -814,6 +818,9 @@ export const getTradeValueRankings = async (
   params: {
     team?: string;
     position?: string;
+    playerType?: 'hitter' | 'pitcher';
+    control?: string;
+    surplus?: string;
     search?: string;
     ageOperator?: '>=' | '<=' | '=';
     ageValue?: number;
@@ -826,6 +833,9 @@ export const getTradeValueRankings = async (
   const {
     team,
     position,
+    playerType,
+    control,
+    surplus,
     search,
     ageOperator,
     ageValue,
@@ -842,6 +852,9 @@ export const getTradeValueRankings = async (
     sort_direction: sortDirection,
     ...(team && { team }),
     ...(position && { position }),
+    ...(playerType && { player_type: playerType }),
+    ...(control && { control }),
+    ...(surplus && { surplus }),
     ...(search && search.trim() && { search: search.trim() }),
     ...(ageValue !== undefined && ageOperator && { age_operator: ageOperator, age_value: ageValue.toString() })
   });

@@ -260,6 +260,9 @@ def get_trade_value_rankings(
     db: Session = Depends(get_db),
     team: Optional[str] = None,
     position: Optional[str] = None,
+    player_type: Optional[str] = None,
+    control: Optional[str] = None,
+    surplus: Optional[str] = None,
     search: Optional[str] = None,
     age_operator: Optional[str] = None,
     age_value: Optional[int] = None,
@@ -280,6 +283,29 @@ def get_trade_value_rankings(
 
         if search and search.strip():
             query = query.filter(Player.name.ilike(f"%{search.strip()}%"))
+
+        if player_type == "hitter":
+            query = query.filter(
+                or_(Player.war_bat.isnot(None), ~Player.position.in_(["SP", "RP", "P", "CL"]))
+            )
+        elif player_type == "pitcher":
+            query = query.filter(
+                or_(Player.war_pit.isnot(None), Player.position.in_(["SP", "RP", "P", "CL"]))
+            )
+
+        if control == "rental":
+            query = query.filter(Player.years_control == 1)
+        elif control == "2plus":
+            query = query.filter(Player.years_control >= 2)
+        elif control == "4plus":
+            query = query.filter(Player.years_control >= 4)
+        elif control == "6plus":
+            query = query.filter(Player.years_control >= 6)
+
+        if surplus == "positive":
+            query = query.filter(Player.trade_value > 0)
+        elif surplus == "negative":
+            query = query.filter(Player.trade_value < 0)
 
         if team:
             if team.upper() == "FA":

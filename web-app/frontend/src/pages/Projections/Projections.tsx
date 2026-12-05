@@ -13,7 +13,7 @@ const TEAMS = [
   'PHI', 'PIT', 'SD', 'SEA', 'SF', 'STL', 'TB', 'TEX', 'TOR', 'WSH', 'FA',
 ];
 
-const HITTER_POSITIONS = ['C', '1B', '2B', '3B', 'SS', 'OF', 'LF', 'CF', 'RF', 'DH'];
+const HITTER_POSITIONS = ['C', '1B', '2B', '3B', 'SS', 'OF', 'DH'];
 const PITCHER_POSITIONS = ['SP', 'RP'];
 const PAGE_SIZE = 50;
 
@@ -26,6 +26,10 @@ const ProjectionsPage = () => {
     searchParams.get('type') === 'pitcher' ? 'pitcher' : 'hitter';
   const team = searchParams.get('team') || undefined;
   const position = searchParams.get('pos') || undefined;
+  const minGRaw = searchParams.get('minG');
+  const minG = playerType === 'hitter' && minGRaw && !isNaN(Number(minGRaw)) ? Number(minGRaw) : undefined;
+  const minIpRaw = searchParams.get('minIp');
+  const minIp = playerType === 'pitcher' && minIpRaw && !isNaN(Number(minIpRaw)) ? Number(minIpRaw) : undefined;
   const q = searchParams.get('q') || '';
   const defaultSort = playerType === 'hitter' ? 'war_bat' : 'war_pit';
   const sortBy = searchParams.get('sort') || defaultSort;
@@ -65,6 +69,8 @@ const ProjectionsPage = () => {
     updateParams({
       type: nextType === 'hitter' ? undefined : 'pitcher',
       pos: undefined,
+      minG: undefined,
+      minIp: undefined,
       sort: undefined,
       dir: undefined,
       page: undefined,
@@ -87,6 +93,8 @@ const ProjectionsPage = () => {
     year !== FIRST_PROJECTION_YEAR ||
       team ||
       position ||
+      minG !== undefined ||
+      minIp !== undefined ||
       q ||
       sortBy !== defaultSort ||
       sortDirection !== 'desc'
@@ -105,6 +113,8 @@ const ProjectionsPage = () => {
     team,
     position,
     search: q || undefined,
+    minG,
+    minIp,
     projectionType: 'ros',
     page,
     pageSize: PAGE_SIZE,
@@ -112,12 +122,14 @@ const ProjectionsPage = () => {
     sortDirection,
   });
 
+  const positions = playerType === 'hitter' ? HITTER_POSITIONS : PITCHER_POSITIONS;
+
   return (
     <div className="bg-white">
       {/* Page Header Band */}
       <div className="bg-slate-50 border-b border-slate-200">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 pt-6 pb-4">
-          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 mb-4">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 pt-5 pb-4">
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 mb-3.5">
             <h1 className="text-2xl sm:text-[28px] font-extrabold text-slate-900 tracking-tight font-display leading-none">
               {year} Projections
             </h1>
@@ -128,8 +140,8 @@ const ProjectionsPage = () => {
             )}
           </div>
 
-          {/* Integrated Filter Strip */}
-          <div className="flex flex-wrap items-center gap-2.5">
+          {/* Filter Row 1: Hitters/Pitchers, Year, Search, Team, Playing-Time Qualifier */}
+          <div className="flex flex-wrap items-center gap-2">
             <div className="inline-flex rounded-sm border border-slate-300 bg-white p-0.5">
               <button
                 onClick={() => handleTypeSwitch('hitter')}
@@ -162,7 +174,7 @@ const ProjectionsPage = () => {
                   page: undefined,
                 });
               }}
-              className="bg-white border border-slate-300 rounded-sm px-2.5 py-1.5 text-[13px] font-semibold text-slate-800 focus:outline-none focus:border-navy-600 tabular-nums"
+              className="bg-white border border-slate-300 rounded-sm px-2.5 py-1.5 text-xs font-semibold text-slate-800 focus:outline-none focus:border-navy-600 tabular-nums"
             >
               {YEARS.map((yr) => (
                 <option key={yr} value={yr}>
@@ -186,14 +198,14 @@ const ProjectionsPage = () => {
                 value={searchInput}
                 onChange={(e) => handleSearchChange(e.target.value)}
                 placeholder="Filter by player..."
-                className="w-full pl-8 pr-3 py-1.5 rounded-sm border border-slate-300 bg-white text-[13px] text-slate-900 placeholder-slate-400 focus:outline-none focus:border-navy-600 transition-colors"
+                className="w-full pl-8 pr-3 py-1.5 rounded-sm border border-slate-300 bg-white text-xs text-slate-900 placeholder-slate-400 focus:outline-none focus:border-navy-600 transition-colors"
               />
             </div>
 
             <select
               value={team || ''}
               onChange={(e) => updateParams({ team: e.target.value || undefined, page: undefined })}
-              className="bg-white border border-slate-300 rounded-sm px-2.5 py-1.5 text-[13px] text-slate-700 focus:outline-none focus:border-navy-600"
+              className="bg-white border border-slate-300 rounded-sm px-2.5 py-1.5 text-xs text-slate-700 focus:outline-none focus:border-navy-600"
             >
               <option value="">All Teams</option>
               {TEAMS.map((t) => (
@@ -203,18 +215,29 @@ const ProjectionsPage = () => {
               ))}
             </select>
 
-            <select
-              value={position || ''}
-              onChange={(e) => updateParams({ pos: e.target.value || undefined, page: undefined })}
-              className="bg-white border border-slate-300 rounded-sm px-2.5 py-1.5 text-[13px] text-slate-700 focus:outline-none focus:border-navy-600"
-            >
-              <option value="">All Positions</option>
-              {(playerType === 'hitter' ? HITTER_POSITIONS : PITCHER_POSITIONS).map((pos) => (
-                <option key={pos} value={pos}>
-                  {pos}
-                </option>
-              ))}
-            </select>
+            {playerType === 'hitter' ? (
+              <select
+                value={minG ?? ''}
+                onChange={(e) => updateParams({ minG: e.target.value || undefined, page: undefined })}
+                className="bg-white border border-slate-300 rounded-sm px-2.5 py-1.5 text-xs text-slate-700 focus:outline-none focus:border-navy-600"
+              >
+                <option value="">All Hitters (Any G)</option>
+                <option value="50">50+ Games</option>
+                <option value="100">100+ Games (Regulars)</option>
+                <option value="130">130+ Games (Everyday)</option>
+              </select>
+            ) : (
+              <select
+                value={minIp ?? ''}
+                onChange={(e) => updateParams({ minIp: e.target.value || undefined, page: undefined })}
+                className="bg-white border border-slate-300 rounded-sm px-2.5 py-1.5 text-xs text-slate-700 focus:outline-none focus:border-navy-600"
+              >
+                <option value="">All Pitchers (Any IP)</option>
+                <option value="40">40+ IP</option>
+                <option value="100">100+ IP</option>
+                <option value="150">150+ IP (Starters)</option>
+              </select>
+            )}
 
             {hasFilters && (
               <button
@@ -225,10 +248,42 @@ const ProjectionsPage = () => {
               </button>
             )}
           </div>
+
+          {/* Filter Row 2: 1-Click Position Strip */}
+          <div className="flex flex-wrap items-center gap-1 mt-2.5 pt-2.5 border-t border-slate-200/80">
+            <span className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider mr-1.5">
+              Pos:
+            </span>
+            <button
+              onClick={() => updateParams({ pos: undefined, page: undefined })}
+              className={`px-2 py-0.5 rounded-sm text-xs font-semibold transition-colors ${
+                !position
+                  ? 'bg-slate-900 text-white'
+                  : 'text-slate-600 hover:bg-slate-200/70 hover:text-slate-900'
+              }`}
+            >
+              All
+            </button>
+            {positions.map((pos) => (
+              <button
+                key={pos}
+                onClick={() =>
+                  updateParams({ pos: position === pos ? undefined : pos, page: undefined })
+                }
+                className={`px-2 py-0.5 rounded-sm text-xs font-semibold transition-colors ${
+                  position === pos
+                    ? 'bg-slate-900 text-white'
+                    : 'text-slate-600 hover:bg-slate-200/70 hover:text-slate-900'
+                }`}
+              >
+                {pos}
+              </button>
+            ))}
+          </div>
         </div>
       </div>
 
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 py-5">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 py-4">
         {error && (
           <div className="text-red-700 bg-red-50 mb-4 rounded-sm px-4 py-2.5 border border-red-200 text-xs">
             {error instanceof Error ? error.message : 'Failed to fetch projections'}

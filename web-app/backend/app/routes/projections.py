@@ -24,6 +24,8 @@ async def get_projections(
     team: Optional[str] = None,
     position: Optional[str] = None,
     search: Optional[str] = None,
+    min_g: Optional[int] = None,
+    min_ip: Optional[float] = None,
     projection_type: Optional[Literal["ros", "preseason"]] = "ros",
     page: int = Query(1, ge=1),
     page_size: int = Query(50, ge=1, le=100),
@@ -42,8 +44,12 @@ async def get_projections(
 
         if player_type == "hitter":
             query = query.filter(Player.war_bat.isnot(None))
+            if min_g is not None and min_g > 0:
+                query = query.filter(Player.g_bat >= min_g)
         else:
             query = query.filter(Player.war_pit.isnot(None))
+            if min_ip is not None and min_ip > 0:
+                query = query.filter(Player.ip >= min_ip)
 
         if team:
             if team.upper() == "FA":
