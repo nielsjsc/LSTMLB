@@ -439,6 +439,28 @@ def _estimate_ip_ceiling(
         if not has_pedigree and career_max_gs < 22 and proj_fip > 4.35:
             skill_mult = float(np.clip(1.0 - (proj_fip - 4.35) * 0.65, 0.50, 1.0))
             ceiling *= skill_mult
+
+        # Return-from-missed-season / severely shortened-season ramp-up:
+        # Pitchers who threw <10 IP (or <60 IP) in the latest completed season
+        # ramp back up over 1-2 years rather than jumping straight to 165+ IP.
+        yrs_ahead = int(projection_year) - int(max_hist_yr)
+        if career_ip >= 40.0 and yrs_ahead in (1, 2):
+            last_rows = pitcher_all[pitcher_all["season"] == max_hist_yr]
+            last_szn_ip = float(last_rows["IP"].sum()) * _get_season_pace_mult(max_hist_yr) if not last_rows.empty else 0.0
+            if last_szn_ip < 10.0:
+                ceiling *= 0.62 if yrs_ahead == 1 else 0.85
+            elif last_szn_ip < 60.0:
+                ceiling *= 0.78 if yrs_ahead == 1 else 0.92
+
+        # Two-way pitcher workload cap (primary hitters with >= 200 PA in trailing 2 seasons
+        # pitch on a managed / 6-man schedule rather than a full 32-GS starter workload).
+        b_hist = _get_batter_hist(fg_id)
+        if b_hist is not None and not b_hist.empty:
+            rec_bat = b_hist[(b_hist["season"] <= max_hist_yr) & (b_hist["season"] >= max_hist_yr - 1)]
+            if not rec_bat.empty and float(rec_bat["PA"].sum()) >= 200.0:
+                tw_cap = 0.65 if yrs_ahead <= 1 else 0.72
+                ceiling *= tw_cap
+
         return float(np.clip(ceiling, MIN_SP_CEILING, MAX_SP_CEILING))
 
     # Relief pitcher: modulate appearances by trailing MLB workload, leverage, & projected FIP
