@@ -762,7 +762,10 @@ def causal_kalman_batter_projections(
         _nk_fn(_safe_resolve_player_name(int(pid), player_names, raw_df)): int(pid)
         for pid in current_ids
     }
+    from core.milb_translations import load_milb_batter_priors
+
     pros = load_recent_prospect_info(cutoff_year, recency_years=3, name_to_fg_fallback=name_to_fg)
+    milb_bat_priors = load_milb_batter_priors(cutoff_year, lookback_years=2)
 
     filt = _run_kalman_panel(
         centered_bat[centered_bat["IDfg"].isin(current_ids)],
@@ -815,6 +818,24 @@ def causal_kalman_batter_projections(
         ], dtype=float)
         d_y0 = np.array([float(r.get(f"_cur_{t}", d_y1[j])) for j, t in enumerate(BATTER_COMPONENTS)], dtype=float)
         d_prior = np.array([float(r.get(f"_prior_{t}", 0.0)) for t in BATTER_COMPONENTS], dtype=float)
+
+        # Output-level Bayesian blend with empirical Ridge+GBDT MiLB->MLB batting ensemble
+        # for early-career MLB hitters (< 600 career MLB PA), replacing the weak FV-only
+        # prior without double-regression.
+        if c_pa < 600.0 and pid in milb_bat_priors:
+            mb = milb_bat_priors[pid]
+            eq_pa = float(mb.get("equiv_pa", 0.0) or 0.0)
+            if eq_pa >= 25.0:
+                milb_conf = min(1.0, eq_pa / 220.0)
+                mlb_unproven = 1.0 - (c_pa / (c_pa + 320.0))
+                tail_fade = min(1.0, max(0.0, (600.0 - c_pa) / 200.0))
+                w_milb = milb_conf * mlb_unproven * tail_fade
+                for stat_name in ("BB%", "K%", "ISO"):
+                    s_idx = BATTER_COMPONENTS.index(stat_name)
+                    d_milb = float(mb[stat_name]) - float(env_anchor[stat_name])
+                    d_y1[s_idx] = (1.0 - w_milb) * d_y1[s_idx] + w_milb * d_milb
+                    d_y0[s_idx] = (1.0 - w_milb) * d_y0[s_idx] + w_milb * d_milb
+                    d_prior[s_idx] = (1.0 - w_milb) * d_prior[s_idx] + w_milb * d_milb
 
         # Epistemic annual persistence factor for horizons >= 2 (~0.985 for veterans, ~0.94 for low-PA rookies)
         epistemic_keep = 0.940 + 0.045 * float(np.clip(c_pa / 1200.0, 0.0, 1.0))

@@ -901,7 +901,7 @@ def _skill_earned_batter_pa(
     skill_pa = float(np.interp(
         eff_wrc,
         [76.0, 86.0, 96.0, 105.0, 118.0, 140.0],
-        [100.0, 210.0, 410.0, 565.0, 635.0, 680.0],
+        [120.0, 260.0, 465.0, 595.0, 650.0, 680.0],
     ))
 
     current_age = age - float(yr_offset)
@@ -955,10 +955,26 @@ def _estimate_single_batter_pa(
             base_pa = skill_pa
         else:
             recent = player.head(TRAILING_YEARS)
+            # Credit trailing-season upper-minors (AAA/AA/A+) PA for early-career MLB
+            # batters (< 600 MLB PA) so mid-season call-ups aren't treated as part-timers.
+            recent_milb_pa = 0.0
+            if career_pa < 600.0:
+                try:
+                    from core.milb_translations import load_milb_batter_priors
+                    mb_map = load_milb_batter_priors(max_hist_yr, lookback_years=1)
+                    mb_rec = mb_map.get(int(fg_id))
+                    if mb_rec:
+                        recent_milb_pa = float(mb_rec.get("recent_milb_pa", 0.0) or 0.0)
+                except Exception:
+                    recent_milb_pa = 0.0
+
             pas, weights = [], []
             bat_weights = [0.55, 0.30, 0.15]
             for idx_w, (_, r) in enumerate(recent.iterrows()):
-                pa_val = float(r["PA"]) * _get_season_pace_mult(int(r["season"]))
+                szn_yr = int(r["season"])
+                pa_val = float(r["PA"]) * _get_season_pace_mult(szn_yr)
+                if szn_yr == max_hist_yr and recent_milb_pa >= 40.0:
+                    pa_val += recent_milb_pa
                 pa_val = min(FULL_SEASON_PA, pa_val)
                 pas.append(pa_val)
                 weights.append(bat_weights[idx_w] if idx_w < len(bat_weights) else 0.10)
@@ -988,12 +1004,12 @@ def _estimate_single_batter_pa(
                     base_pa = 0.35 * trailing_pa + 0.65 * skill_pa
                 else:
                     base_pa = 0.48 * trailing_pa + 0.52 * skill_pa
-                if career_pa < 250.0 and (fv is None or float(fv) < 55.0):
-                    rookie_cap = 390.0 + 0.45 * career_pa + 45.0 * yr_offset
+                if (career_pa + recent_milb_pa) < 300.0 and (fv is None or float(fv) < 55.0):
+                    rookie_cap = 390.0 + 0.45 * (career_pa + recent_milb_pa) + 45.0 * yr_offset
                     base_pa = min(base_pa, rookie_cap)
             elif n_seasons == 2:
-                if fv is not None and float(fv) >= 60.0 and current_age <= 25.0 and career_pa < 600.0 and trailing_pa < skill_pa:
-                    base_pa = 0.25 * trailing_pa + 0.75 * skill_pa
+                if career_pa < 600.0 and current_age <= 26.0 and trailing_pa < skill_pa:
+                    base_pa = 0.30 * trailing_pa + 0.70 * skill_pa
                 else:
                     base_pa = 0.58 * trailing_pa + 0.42 * skill_pa
             else:
