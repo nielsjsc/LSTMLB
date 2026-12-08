@@ -183,10 +183,10 @@ class WARConstants:
         "DH": -17.5,
     }
 
-    # Defensive spectrum drift: past age 28, defenders lose range and migrate
-    # down the defensive spectrum toward corner/DH (-0.8 runs per 150 G per year).
+    # Defensive spectrum drift is disabled (0.0) because marcel_fielding_projections
+    # already applies cumulative defensive aging year-by-year via FIELDING_AGING_CURVE.
     DEFENSIVE_SPECTRUM_DRIFT_AGE_PIVOT = 28.0
-    DEFENSIVE_SPECTRUM_DRIFT_RUNS_PER_YEAR = -0.8
+    DEFENSIVE_SPECTRUM_DRIFT_RUNS_PER_YEAR = 0.0
 
     # Pitcher environment constants (calibrated to 0.00 mean bias vs official FanGraphs fWAR:
     # SP ~0.12 wins/9 IP = 25.5 runs/200 IP; RP ~0.03 wins/9 IP = 9.8 runs/200 IP)

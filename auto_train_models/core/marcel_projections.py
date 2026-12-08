@@ -103,134 +103,77 @@ def _get_smoothed_aging_delta(
     return float(np.mean(neighbors))
 
 
-# Minimum per-year aging floor for defensive stats (runs/150).
-# These are ceiling values on the delta — if the empirical (smoothed) delta is
-# above this threshold, the floor is used instead.  Defence declines faster
-# than offensive production; the floor corrects for noisy empirical curves
-# that can show near-zero decline in the 30s due to small-sample artefacts.
-# Values are calibrated to consensus sabermetric priors:
-#   - ~0.5 runs/yr decline through late-20s
-#   - ~1.0-1.5 runs/yr through early-30s
-#   - ~2.0+ runs/yr from mid-30s onward
-FIELDING_AGING_FLOOR = {
-    # sc_total_runs/150 — the primary total defensive value
-    'sc_total_runs/150': {
-        29: -0.5, 30: -0.75, 31: -1.0, 32: -1.25, 33: -1.5,
-        34: -1.75, 35: -2.0, 36: -2.25, 37: -2.5, 38: -2.75,
-        39: -3.0, 40: -3.25, 41: -3.5, 42: -3.75,
-    },
-    # Range runs — the biggest component of defensive decline
-    'sc_range_runs/150': {
-        29: -0.4, 30: -0.6, 31: -0.8, 32: -1.0, 33: -1.2,
-        34: -1.4, 35: -1.6, 36: -1.8, 37: -2.0, 38: -2.2,
-        39: -2.4, 40: -2.6, 41: -2.8, 42: -3.0,
-    },
-    # Arm / throwing / framing — decline slower
-    'sc_arm_runs/150': {
-        32: -0.3, 33: -0.4, 34: -0.5, 35: -0.6, 36: -0.7,
-        37: -0.8, 38: -0.9, 39: -1.0, 40: -1.1, 41: -1.2, 42: -1.3,
-    },
-    'sc_dp_runs/150': {
-        30: -0.2, 31: -0.3, 32: -0.4, 33: -0.5, 34: -0.6,
-        35: -0.7, 36: -0.8, 37: -0.9, 38: -1.0, 39: -1.1,
-        40: -1.2, 41: -1.3, 42: -1.4,
-    },
-    'sc_framing_runs/150': {
-        32: -0.5, 33: -0.75, 34: -1.0, 35: -1.5, 36: -2.0,
-        37: -2.5, 38: -3.0, 39: -3.5, 40: -4.0, 41: -4.5, 42: -5.0,
-    },
-    'sc_throwing_runs/150': {
-        32: -0.2, 33: -0.3, 34: -0.4, 35: -0.5, 36: -0.6,
-        37: -0.7, 38: -0.8, 39: -0.9, 40: -1.0, 41: -1.1, 42: -1.2,
-    },
-    'sc_blocking_runs/150': {
-        32: -0.2, 33: -0.3, 34: -0.4, 35: -0.5, 36: -0.6,
-        37: -0.7, 38: -0.8, 39: -0.9, 40: -1.0, 41: -1.1, 42: -1.2,
-    },
-    # Traditional stat equivalents (reuse total curve)
-    'UZR/150': {
-        29: -0.5, 30: -0.75, 31: -1.0, 32: -1.25, 33: -1.5,
-        34: -1.75, 35: -2.0, 36: -2.25, 37: -2.5, 38: -2.75,
-        39: -3.0, 40: -3.25, 41: -3.5, 42: -3.75,
-    },
-    'RngR/150': {
-        29: -0.4, 30: -0.6, 31: -0.8, 32: -1.0, 33: -1.2,
-        34: -1.4, 35: -1.6, 36: -1.8, 37: -2.0, 38: -2.2,
-        39: -2.4, 40: -2.6, 41: -2.8, 42: -3.0,
-    },
-    'ARM/150': {
-        32: -0.3, 33: -0.4, 34: -0.5, 35: -0.6, 36: -0.7,
-        37: -0.8, 38: -0.9, 39: -1.0, 40: -1.1, 41: -1.2, 42: -1.3,
-    },
-    'DPR/150': {
-        30: -0.2, 31: -0.3, 32: -0.4, 33: -0.5, 34: -0.6,
-        35: -0.7, 36: -0.8, 37: -0.9, 38: -1.0, 39: -1.1,
-        40: -1.2, 41: -1.3, 42: -1.4,
-    },
-    'DRS/150': {
-        29: -0.5, 30: -0.75, 31: -1.0, 32: -1.25, 33: -1.5,
-        34: -1.75, 35: -2.0, 36: -2.25, 37: -2.5, 38: -2.75,
-        39: -3.0, 40: -3.25, 41: -3.5, 42: -3.75,
-    },
-}
-
-
-# Maximum per-year aging growth for defensive stats (runs/150), applied to
-# ages BEFORE peak (~27). These are ceilings on the delta — if the empirical
-# (smoothed) delta is above this threshold, the cap is used instead.
+# Smooth, sabermetrically-calibrated defensive aging curves (runs/150 per year).
+# Replaces raw empirical Statcast paired deltas (which only span ~9 seasons and
+# suffer from severe small-sample / mean-reversion noise — e.g. -1.5 to -2.0
+# runs/yr for 24-26yo outfielders and -8.8 runs/yr for 31yo catchers).
 #
-# This mirrors FIELDING_AGING_FLOOR but for the opposite failure mode: the
-# delta-method aging curve is derived from very few paired player-seasons at
-# ages 20-24 (almost nobody gets meaningful defensive innings that young),
-# and the players who do and who stick around long enough to have a next
-# season are a survivorship-biased sample of good prospects who kept
-# improving and playing more. That selection effect gets baked into the
-# curve as an oversized "aging" delta. Left unbounded, it compounds across
-# every year of a multi-year projection (see marcel_fielding_projections),
-# producing unrealistic gains for players who debut very young — e.g. a
-# 20-year-old debutant with a mediocre small-sample FRV projecting to
-# near-Gold-Glove defense by their mid-20s.
-#
-# Values are calibrated to be modest relative to the decline-side floor:
-# real defensive development from a rookie-quality debut to peak shouldn't
-# plausibly sum to more than ~3-4 runs/150 total across the whole climb.
-FIELDING_AGING_GROWTH_CAP: Dict[str, Dict[int, float]] = {
+# Calibrated to consensus sabermetric priors (Tango / Steamer / OOPSY):
+#   - Ages 20-26: flat (0.0 runs/yr) — young defenders do not lose range in early 20s
+#   - Ages 27-29: gentle decline (-0.25 to -0.55 runs/yr)
+#   - Ages 30-33: moderate decline (-0.70 to -1.15 runs/yr)
+#   - Ages 34+:   steeper decline (-1.30 to -2.20+ runs/yr)
+FIELDING_AGING_CURVE: Dict[str, Dict[int, float]] = {
     'sc_total_runs/150': {
-        20: 0.20, 21: 0.20, 22: 0.15, 23: 0.15, 24: 0.10, 25: 0.05, 26: 0.00,
+        27: -0.25, 28: -0.40, 29: -0.55, 30: -0.70, 31: -0.85,
+        32: -1.00, 33: -1.15, 34: -1.30, 35: -1.45, 36: -1.60,
+        37: -1.75, 38: -1.90, 39: -2.05, 40: -2.20, 41: -2.35, 42: -2.50,
     },
     'sc_range_runs/150': {
-        20: 0.15, 21: 0.15, 22: 0.12, 23: 0.10, 24: 0.08, 25: 0.05, 26: 0.00,
+        27: -0.20, 28: -0.32, 29: -0.44, 30: -0.56, 31: -0.68,
+        32: -0.80, 33: -0.92, 34: -1.04, 35: -1.16, 36: -1.28,
+        37: -1.40, 38: -1.52, 39: -1.64, 40: -1.76, 41: -1.88, 42: -2.00,
     },
     'sc_arm_runs/150': {
-        20: 0.10, 21: 0.10, 22: 0.08, 23: 0.05, 24: 0.05, 25: 0.00, 26: 0.00,
+        30: -0.15, 31: -0.20, 32: -0.25, 33: -0.30, 34: -0.35,
+        35: -0.40, 36: -0.45, 37: -0.50, 38: -0.55, 39: -0.60,
+        40: -0.65, 41: -0.70, 42: -0.75,
     },
     'sc_dp_runs/150': {
-        20: 0.08, 21: 0.08, 22: 0.05, 23: 0.05, 24: 0.00, 25: 0.00, 26: 0.00,
+        30: -0.15, 31: -0.20, 32: -0.25, 33: -0.30, 34: -0.35,
+        35: -0.40, 36: -0.45, 37: -0.50, 38: -0.55, 39: -0.60,
+        40: -0.65, 41: -0.70, 42: -0.75,
     },
     'sc_framing_runs/150': {
-        20: 0.15, 21: 0.15, 22: 0.12, 23: 0.10, 24: 0.08, 25: 0.05, 26: 0.00,
+        30: -0.30, 31: -0.45, 32: -0.60, 33: -0.80, 34: -1.00,
+        35: -1.25, 36: -1.50, 37: -1.75, 38: -2.00, 39: -2.25,
+        40: -2.50, 41: -2.75, 42: -3.00,
     },
     'sc_throwing_runs/150': {
-        20: 0.08, 21: 0.08, 22: 0.05, 23: 0.05, 24: 0.00, 25: 0.00, 26: 0.00,
+        30: -0.15, 31: -0.20, 32: -0.25, 33: -0.30, 34: -0.35,
+        35: -0.40, 36: -0.45, 37: -0.50, 38: -0.55, 39: -0.60,
+        40: -0.65, 41: -0.70, 42: -0.75,
     },
     'sc_blocking_runs/150': {
-        20: 0.08, 21: 0.08, 22: 0.05, 23: 0.05, 24: 0.00, 25: 0.00, 26: 0.00,
+        30: -0.15, 31: -0.20, 32: -0.25, 33: -0.30, 34: -0.35,
+        35: -0.40, 36: -0.45, 37: -0.50, 38: -0.55, 39: -0.60,
+        40: -0.65, 41: -0.70, 42: -0.75,
     },
-    # Traditional stat equivalents (reuse total curve caps)
+    # Traditional stat equivalents
     'UZR/150': {
-        20: 0.20, 21: 0.20, 22: 0.15, 23: 0.15, 24: 0.10, 25: 0.05, 26: 0.00,
+        27: -0.25, 28: -0.40, 29: -0.55, 30: -0.70, 31: -0.85,
+        32: -1.00, 33: -1.15, 34: -1.30, 35: -1.45, 36: -1.60,
+        37: -1.75, 38: -1.90, 39: -2.05, 40: -2.20, 41: -2.35, 42: -2.50,
     },
     'RngR/150': {
-        20: 0.15, 21: 0.15, 22: 0.12, 23: 0.10, 24: 0.08, 25: 0.05, 26: 0.00,
+        27: -0.20, 28: -0.32, 29: -0.44, 30: -0.56, 31: -0.68,
+        32: -0.80, 33: -0.92, 34: -1.04, 35: -1.16, 36: -1.28,
+        37: -1.40, 38: -1.52, 39: -1.64, 40: -1.76, 41: -1.88, 42: -2.00,
     },
     'ARM/150': {
-        20: 0.10, 21: 0.10, 22: 0.08, 23: 0.05, 24: 0.05, 25: 0.00, 26: 0.00,
+        30: -0.15, 31: -0.20, 32: -0.25, 33: -0.30, 34: -0.35,
+        35: -0.40, 36: -0.45, 37: -0.50, 38: -0.55, 39: -0.60,
+        40: -0.65, 41: -0.70, 42: -0.75,
     },
     'DPR/150': {
-        20: 0.08, 21: 0.08, 22: 0.05, 23: 0.05, 24: 0.00, 25: 0.00, 26: 0.00,
+        30: -0.15, 31: -0.20, 32: -0.25, 33: -0.30, 34: -0.35,
+        35: -0.40, 36: -0.45, 37: -0.50, 38: -0.55, 39: -0.60,
+        40: -0.65, 41: -0.70, 42: -0.75,
     },
     'DRS/150': {
-        20: 0.20, 21: 0.20, 22: 0.15, 23: 0.15, 24: 0.10, 25: 0.05, 26: 0.00,
+        27: -0.25, 28: -0.40, 29: -0.55, 30: -0.70, 31: -0.85,
+        32: -1.00, 33: -1.15, 34: -1.30, 35: -1.45, 36: -1.60,
+        37: -1.75, 38: -1.90, 39: -2.05, 40: -2.20, 41: -2.35, 42: -2.50,
     },
 }
 
@@ -242,39 +185,23 @@ def _get_defensive_aging_delta(
     window: int = 3,
 ) -> float:
     """
-    Get an aging delta for a defensive stat, bounded on both sides of peak.
+    Get a smooth parametric aging delta for a defensive stat.
 
-    Same smoothing logic as _get_smoothed_aging_delta, but:
-      - enforces a MINIMUM per-year decline after peak ages using
-        FIELDING_AGING_FLOOR (if the smoothed empirical delta is above/
-        less-negative-than the floor, the floor is used instead).
-      - enforces a MAXIMUM per-year growth before peak ages using
-        FIELDING_AGING_GROWTH_CAP (if the smoothed empirical delta is
-        above the cap, the cap is used instead).
-
-    Both bounds exist for the same reason: the empirical delta-method curve
-    is noisiest — and most prone to selection-bias artefacts — at the
-    extreme ends of the observed age range, and an unconstrained per-year
-    delta compounds across every year of a multi-year projection.
+    Uses FIELDING_AGING_CURVE directly (flat 0.0 through age 26, gentle decline
+    27-29, moderate 30-33, steeper 34+) to avoid the severe small-sample noise
+    and mean-reversion bias present in raw paired Statcast fielding deltas.
     """
-    smoothed = _get_smoothed_aging_delta(raw_deltas, age, window=window)
+    curve_map = FIELDING_AGING_CURVE.get(stat)
+    if curve_map:
+        min_age = min(curve_map.keys())
+        max_age = max(curve_map.keys())
+        if age < min_age:
+            return 0.0
+        if age > max_age:
+            return curve_map[max_age] - 0.15 * (age - max_age)
+        return curve_map[age]
 
-    floor_map = FIELDING_AGING_FLOOR.get(stat, {})
-    if floor_map:
-        max_floor_age = max(floor_map.keys())
-        if age > max_floor_age:
-            last_floor = floor_map[max_floor_age]
-            # Continue accelerating decline at 0.25 runs/yr beyond last entry
-            floor = last_floor - 0.25 * (age - max_floor_age)
-            return min(smoothed, floor)
-        elif age in floor_map:
-            return min(smoothed, floor_map[age])
-
-    cap_map = FIELDING_AGING_GROWTH_CAP.get(stat, {})
-    if cap_map and age in cap_map:
-        return min(smoothed, cap_map[age])
-
-    return smoothed
+    return _get_smoothed_aging_delta(raw_deltas, age, window=window)
 
 
 # ============================================================================
@@ -287,59 +214,56 @@ SEASON_WEIGHTS = [5, 4, 3]
 
 # Regression toward league average (0 for defense). This is how many
 # "innings worth of league average" we add to the denominator.
-# Lower = less regression (trust the data more).
-# Higher = more regression (pull toward 0 more).
-#
-# Values derived from empirical YoY stabilization analysis:
-#   stab_inn = avg_inn * (1 - r) / r, where r = year-to-year correlation
-# Infield statcast metrics are much noisier (r≈0.42) than outfield (r≈0.56)
-# or catcher (r≈0.51), so they need substantially more regression.
+# Higher = stronger noise shrinkage toward 0 (league average).
 FIELDING_REGRESSION_INNINGS = {
     'outfield': {
-        'sc_total_runs/150': 550,    # stab=535, r=0.555
-        'sc_range_runs/150': 550,    # stab=532, r=0.557
-        'sc_arm_runs/150': 2000,     # stab=2032, r=0.247 (very noisy)
+        'sc_total_runs/150': 950,
+        'sc_range_runs/150': 950,
+        'sc_arm_runs/150': 2000,
     },
     'infield': {
-        'sc_total_runs/150': 1100,   # stab=1114, r=0.416
-        'sc_range_runs/150': 1150,   # stab=1152, r=0.408
-        'sc_arm_runs/150': 2000,     # stab=inf, r=-0.16 (pure noise)
-        'sc_dp_runs/150': 2000,      # stab=3672, r=0.178 (near noise)
+        'sc_total_runs/150': 1250,
+        'sc_range_runs/150': 1250,
+        'sc_arm_runs/150': 2000,
+        'sc_dp_runs/150': 2000,
     },
     'catcher': {
-        'sc_total_runs/150': 600,    # stab=616, r=0.505
-        'sc_framing_runs/150': 700,  # stab=699, r=0.473
-        'sc_throwing_runs/150': 1050, # stab=1055, r=0.373
-        'sc_blocking_runs/150': 550,  # stab=557, r=0.526
+        'sc_total_runs/150': 850,
+        'sc_framing_runs/150': 900,
+        'sc_throwing_runs/150': 1200,
+        'sc_blocking_runs/150': 850,
     },
 }
 
 # Reliability multipliers applied AFTER the Marcel weighted average.
-# Even with proper regression innings, full-season players (~1300 inn) have
-# so much data that the regression is negligible (<7%).  These multipliers
-# provide the additional shrinkage needed.
-#
-# Calibrated via out-of-sample grid search: for each player-year, compute
-# Marcel base through year N, multiply by α, and find α that minimises RMSE
-# predicting actual year N+1 fielding (2016-2025 statcast data, N≥1200 pairs).
+# Single-season fielding metrics are notoriously noisy; stronger shrinkage
+# prevents 1-year Statcast swings from anchoring multi-year projections.
 FIELDING_RELIABILITY = {
     'outfield': {
-        'sc_total_runs/150': 0.85,
-        'sc_range_runs/150': 0.85,
-        'sc_arm_runs/150': 0.75,
+        'sc_total_runs/150': 0.75,
+        'sc_range_runs/150': 0.75,
+        'sc_arm_runs/150': 0.65,
     },
     'infield': {
-        'sc_total_runs/150': 0.85,
-        'sc_range_runs/150': 0.85,
+        'sc_total_runs/150': 0.75,
+        'sc_range_runs/150': 0.75,
         'sc_arm_runs/150': 0.25,
-        'sc_dp_runs/150': 0.60,
+        'sc_dp_runs/150': 0.55,
     },
     'catcher': {
-        'sc_total_runs/150': 0.85,
-        'sc_framing_runs/150': 0.85,
-        'sc_throwing_runs/150': 0.75,
-        'sc_blocking_runs/150': 0.75,
+        'sc_total_runs/150': 0.75,
+        'sc_framing_runs/150': 0.80,
+        'sc_throwing_runs/150': 0.70,
+        'sc_blocking_runs/150': 0.70,
     },
+}
+
+# Cross-position outfield pooling weights: when projecting LF or RF, incorporate
+# innings from the opposite corner OF (0.75x) and CF (0.50x) so split-corner
+# outfielders (e.g. young players rotating LF/RF) keep their full OF sample.
+OUTFIELD_CROSS_POS_WEIGHTS: Dict[str, Dict[str, float]] = {
+    'LF': {'LF': 1.0, 'RF': 0.75, 'CF': 0.50},
+    'RF': {'RF': 1.0, 'LF': 0.75, 'CF': 0.50},
 }
 
 SMALL_SAMPLE_FULL_SEASON_INN = {
@@ -616,12 +540,20 @@ def marcel_fielding_projections(
         logger.info(f"Marcel {group_name}: {len(player_position_pairs)} player-position pairs")
 
         for player_id, position in player_position_pairs:
-            # Get historical data at this position (within the group)
-            player_hist = group_df[
-                (group_df['IDfg'] == player_id) &
-                (group_df['Season'] <= cutoff_year) &
-                (group_df['Pos'] == position)
-            ].copy()
+            # Get historical data at this position (with cross-corner pooling for LF/RF)
+            cross_weights = OUTFIELD_CROSS_POS_WEIGHTS.get(position)
+            if cross_weights:
+                player_hist = group_df[
+                    (group_df['IDfg'] == player_id) &
+                    (group_df['Season'] <= cutoff_year) &
+                    (group_df['Pos'].isin(cross_weights.keys()))
+                ].copy()
+            else:
+                player_hist = group_df[
+                    (group_df['IDfg'] == player_id) &
+                    (group_df['Season'] <= cutoff_year) &
+                    (group_df['Pos'] == position)
+                ].copy()
             # Require only the primary total-fielding stat (stats[0], e.g. sc_total_runs/150)
             # to be non-null; sub-components like sc_dp_runs/150 or sc_arm_runs/150 are legitimately
             # NaN for many positions and are handled per-stat inside _compute_marcel_weighted_average.
@@ -639,14 +571,32 @@ def marcel_fielding_projections(
             last_age = float(_valid_ages.iloc[-1]) if not _valid_ages.empty else 27.0
             last_season = player_hist['Season'].iloc[-1]
 
-            # Build recent seasons list (newest first)
-            recent = player_hist.tail(len(SEASON_WEIGHTS)).iloc[::-1]
-            seasons_data = []
-            for _, row in recent.iterrows():
-                s = {'Inn': row['Inn']}
-                for stat in stats:
-                    s[stat] = row[stat]
-                seasons_data.append(s)
+            # Build recent seasons list (newest first), aggregating pooled corner-OF rows per season
+            if cross_weights:
+                player_hist['_eff_inn'] = player_hist['Inn'].fillna(0.0) * player_hist['Pos'].map(cross_weights).fillna(0.0)
+                seasons_unique = sorted(player_hist['Season'].unique())[-len(SEASON_WEIGHTS):][::-1]
+                seasons_data = []
+                for yr in seasons_unique:
+                    yr_rows = player_hist[player_hist['Season'] == yr]
+                    eff_total = float(yr_rows['_eff_inn'].sum())
+                    if eff_total <= 0:
+                        continue
+                    s = {'Inn': eff_total}
+                    for stat in stats:
+                        valid = yr_rows[yr_rows[stat].notna() & (yr_rows['_eff_inn'] > 0)]
+                        if not valid.empty:
+                            s[stat] = float((valid[stat] * valid['_eff_inn']).sum() / valid['_eff_inn'].sum())
+                        else:
+                            s[stat] = np.nan
+                    seasons_data.append(s)
+            else:
+                recent = player_hist.tail(len(SEASON_WEIGHTS)).iloc[::-1]
+                seasons_data = []
+                for _, row in recent.iterrows():
+                    s = {'Inn': row['Inn']}
+                    for stat in stats:
+                        s[stat] = row[stat]
+                    seasons_data.append(s)
 
             # Compute Marcel base projection
             base = _compute_marcel_weighted_average(
