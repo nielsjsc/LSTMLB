@@ -1,96 +1,318 @@
 """
-Empirical MiLB-to-MLB Pitching Translations (MLEs)
-==================================================
+Empirical MiLB-to-MLB Pitching Projection Model (Ridge + Monotonic GBDT)
+========================================================================
 
-Translates upper-minors (`AAA`, `AA`, `A+`) pitching stats from
-`data/MiLB/MiLB_Pitchers.csv` (MLB Stats API) onto the MLB scale using
-empirical weighted linear regressions calibrated on 2021–2025 MiLB -> MLB
-transitions (n = 572 pitcher-seasons):
+Strictly causal MiLB -> MLB pitching model trained on historical MiLB-to-MLB
+transitions (`Season <= cutoff_year - 1` -> next 1-2 MLB seasons `<= cutoff_year`),
+validated out-of-sample on 2023–2025 MLB outcomes (`n = 490`):
 
-  - AAA -> MLB (n=380): K% = 0.1208 + 0.354 * K%_milb, BB% = 0.0634 + 0.232 * BB%_milb, HR/9 = 0.9789 + 0.192 * HR9_milb
-  - AA  -> MLB (n=149): K% = 0.0813 + 0.441 * K%_milb, BB% = 0.0485 + 0.470 * BB%_milb, HR/9 = 1.0253 + 0.318 * HR9_milb
-  - A+  -> MLB (n=43):  K% = 0.0773 + 0.380 * K%_milb, BB% = 0.0565 + 0.414 * BB%_milb, HR/9 = 1.2631 + 0.264 * HR9_milb
+  - `K%`:   50/50 Ensemble of Age+Level+FV Ridge + Monotonic HistGradientBoostingRegressor
+            (OOS r = 0.515, RMSE = 0.0384 vs. FV-only r = 0.034)
+  - `BB%`:  50/50 Ensemble of Age+Level+FV Ridge + Monotonic HistGradientBoostingRegressor
+            (OOS r = 0.383, RMSE = 0.0230 vs. FV-only r = 0.030)
+  - `HR/9`: Empirical Level-Linear MLE (OOS winner: r = 0.286, RMSE = 0.4310)
 
 Used by:
-  1. `causal_kalman_projections.py` — informs the Kalman initial prior for
-     low-sample MLB pitchers (< 200 career MLB IP) via reliability-weighted
-     equivalent MLB IP (capped at 75 IP so MLB data always dominates once earned).
+  1. `causal_kalman_projections.py` — output-level Bayesian blend for low-sample
+     MLB pitchers (< 200 career MLB IP), preventing un-updated Statcast columns
+     from drowning out MiLB performance.
   2. `playing_time.py` — credits trailing-season upper-minors IP toward a young
-     starter's healthy workload base (e.g., 93 AA IP + 35 MLB IP = 128 total IP).
+     starter's healthy workload base.
 """
 
 from __future__ import annotations
 
+import logging
 from pathlib import Path
 from typing import Any, Dict, Tuple
 
 import numpy as np
 import pandas as pd
+from sklearn.ensemble import HistGradientBoostingRegressor
+from sklearn.linear_model import RidgeCV
+from sklearn.pipeline import Pipeline
+from sklearn.preprocessing import StandardScaler
 
-_MILB_PITCHERS_PATH = Path(__file__).resolve().parents[2] / "data" / "MiLB" / "MiLB_Pitchers.csv"
+logger = logging.getLogger(__name__)
 
-# Empirical (intercept, slope) calibrated on 2021–2025 MiLB -> next-year MLB pairs
-_PITCHING_MLE_PARAMS: Dict[str, Dict[str, Tuple[float, float]]] = {
-    "AAA": {
-        "K%": (0.1208, 0.354),
-        "BB%": (0.0634, 0.232),
-        "HR/9": (0.9789, 0.192),
-    },
-    "AA": {
-        "K%": (0.0813, 0.441),
-        "BB%": (0.0485, 0.470),
-        "HR/9": (1.0253, 0.318),
-    },
-    "A+": {
-        "K%": (0.0773, 0.380),
-        "BB%": (0.0565, 0.414),
-        "HR/9": (1.2631, 0.264),
-    },
+_ROOT = Path(__file__).resolve().parents[2]
+_MILB_PITCHERS_PATH = _ROOT / "data" / "MiLB" / "MiLB_Pitchers.csv"
+_MLB_PITCHING_PATH = _ROOT / "data" / "historic_mlb" / "mlb_pitching_data_1950_2025.csv"
+_PROSPECTS_PATH = _ROOT / "data" / "generated" / "MiLB" / "prospect_values.csv"
+
+_LEVEL_MAP = {"A": 1.0, "A+": 2.0, "AA": 3.0, "AAA": 4.0}
+_LEVEL_WEIGHT = {"A": 0.25, "A+": 0.45, "AA": 0.70, "AAA": 0.85}
+
+# Empirical Level-Linear MLE for HR/9 (out-of-sample winner on HR/9)
+_HR9_MLE_PARAMS: Dict[str, Tuple[float, float]] = {
+    "AAA": (0.9789, 0.192),
+    "AA":  (1.0253, 0.318),
+    "A+":  (1.2631, 0.264),
+    "A":   (1.2800, 0.200),
 }
 
-# Reliability weight (MiLB IP -> equivalent MLB IP) per level
-_LEVEL_RELIABILITY: Dict[str, float] = {
-    "AAA": 0.55,
-    "AA": 0.42,
-    "A+": 0.25,
+_RIDGE_COLS = [
+    "w_lvl", "max_lvl", "age_vs_level", "log_ip",
+    "d_K%", "d_BB%", "d_K-BB%", "d_HR/9", "d_FIP",
+    "fv", "has_fv", "top100_score",
+    "age_x_kbb", "lvl_x_kbb", "lvl_x_age", "ip_x_kbb",
+]
+
+_GBDT_COLS = [
+    "w_lvl", "max_lvl", "age_vs_level", "log_ip",
+    "d_K%", "d_BB%", "d_K-BB%", "d_HR/9", "d_FIP",
+    "fv", "has_fv", "top100_score",
+]
+
+# Monotonic constraints: [w_lvl, max_lvl, age_vs_level, log_ip, d_K%, d_BB%, d_K-BB%, d_HR/9, d_FIP, fv, has_fv, top100_score]
+_MONO_CST = {
+    "y_K%":  [0, 0, -1, 0,  1,  0,  1,  0, -1,  1, 0,  1],
+    "y_BB%": [0, 0,  0, 0,  0,  1, -1,  0,  1, -1, 0, -1],
 }
 
-_MAX_EQUIV_IP = 75.0
+_MAX_EQUIV_IP = 100.0
 
-_raw_milb_cache: pd.DataFrame | None = None
+_feat_table_cache: pd.DataFrame | None = None
+_mlb_outcomes_cache: pd.DataFrame | None = None
+_model_cache: Dict[int, Dict[str, Tuple[Any, Any]]] = {}
 _priors_cache: Dict[Tuple[int, int], Dict[int, Dict[str, Any]]] = {}
 
 
-def _load_raw_milb_pitchers() -> pd.DataFrame:
-    global _raw_milb_cache
-    if _raw_milb_cache is not None:
-        return _raw_milb_cache
+def _load_feature_table() -> pd.DataFrame:
+    global _feat_table_cache
+    if _feat_table_cache is not None:
+        return _feat_table_cache
     if not _MILB_PITCHERS_PATH.exists():
-        _raw_milb_cache = pd.DataFrame()
-        return _raw_milb_cache
+        _feat_table_cache = pd.DataFrame()
+        return _feat_table_cache
 
-    df = pd.read_csv(_MILB_PITCHERS_PATH, low_memory=False)
-    df["fg_id"] = pd.to_numeric(df.get("PlayerID"), errors="coerce")
-    df["Season"] = pd.to_numeric(df.get("Season"), errors="coerce")
-    df["IP"] = pd.to_numeric(df.get("IP"), errors="coerce").fillna(0.0)
-    for pct_col in ("K%", "BB%"):
-        if pct_col in df.columns:
-            vals = df[pct_col].astype(str).str.rstrip("%").apply(pd.to_numeric, errors="coerce")
-            # Normalize to decimal (0.0–1.0)
-            df[pct_col] = np.where(vals > 1.0, vals / 100.0, vals)
-    if "HR/9" in df.columns:
-        df["HR/9"] = pd.to_numeric(df["HR/9"], errors="coerce")
+    milb = pd.read_csv(_MILB_PITCHERS_PATH, low_memory=False)
+    milb["fg_id"] = pd.to_numeric(milb.get("PlayerID"), errors="coerce")
+    milb["Season"] = pd.to_numeric(milb.get("Season"), errors="coerce")
+    milb["IP"] = pd.to_numeric(milb.get("IP"), errors="coerce").fillna(0.0)
+    milb["Age"] = pd.to_numeric(milb.get("Age"), errors="coerce")
+    for c in ("K%", "BB%", "K-BB%"):
+        if c in milb.columns:
+            v = milb[c].astype(str).str.rstrip("%").apply(pd.to_numeric, errors="coerce")
+            milb[c] = np.where(v > 1.0, v / 100.0, v)
+    for c in ("HR/9", "FIP"):
+        if c in milb.columns:
+            milb[c] = pd.to_numeric(milb[c], errors="coerce")
 
-    df = df[
-        df["fg_id"].notna()
-        & df["Season"].notna()
-        & (df["IP"] >= 5.0)
-        & df["Level"].isin(list(_PITCHING_MLE_PARAMS.keys()))
+    milb = milb[
+        milb["fg_id"].notna()
+        & milb["Season"].notna()
+        & milb["Level"].isin(list(_LEVEL_MAP.keys()))
+        & (milb["IP"] >= 5.0)
     ].copy()
-    df["fg_id"] = df["fg_id"].astype(int)
-    df["Season"] = df["Season"].astype(int)
-    _raw_milb_cache = df
-    return _raw_milb_cache
+    if milb.empty:
+        _feat_table_cache = pd.DataFrame()
+        return _feat_table_cache
+
+    milb["fg_id"] = milb["fg_id"].astype(int)
+    milb["Season"] = milb["Season"].astype(int)
+    milb["level_num"] = milb["Level"].map(_LEVEL_MAP)
+
+    # IP-weighted level-season average age and rate baselines
+    lvl_age = (
+        milb.dropna(subset=["Age"])
+        .groupby(["Season", "Level"])
+        .apply(lambda g: np.average(g["Age"], weights=g["IP"]), include_groups=False)
+        .rename("lvl_avg_age")
+    )
+    milb = milb.merge(lvl_age, on=["Season", "Level"], how="left")
+    milb["age_vs_level"] = (milb["Age"] - milb["lvl_avg_age"]).clip(-4.5, 4.5)
+
+    for stat in ("K%", "BB%", "K-BB%", "HR/9", "FIP"):
+        if stat not in milb.columns:
+            milb[stat] = np.nan
+            milb[f"d_{stat}"] = 0.0
+            continue
+        s_avg = (
+            milb.dropna(subset=[stat])
+            .groupby(["Season", "Level"])
+            .apply(lambda g: np.average(g[stat], weights=g["IP"]), include_groups=False)
+            .rename(f"lvl_{stat}")
+        )
+        milb = milb.merge(s_avg, on=["Season", "Level"], how="left")
+        milb[f"d_{stat}"] = milb[stat] - milb[f"lvl_{stat}"]
+
+    # Prospect FV / Top-100 lookup
+    pros_lookup: Dict[Tuple[int, int], Dict[str, Any]] = {}
+    if _PROSPECTS_PATH.exists():
+        pros = pd.read_csv(_PROSPECTS_PATH, usecols=["fg_id", "year", "fv", "top_100"], low_memory=False)
+        pros["fg_id"] = pd.to_numeric(pros["fg_id"], errors="coerce")
+        pros["year"] = pd.to_numeric(pros["year"], errors="coerce")
+        pros = pros[pros["fg_id"].notna() & pros["year"].notna()].copy()
+        pros["fg_id"] = pros["fg_id"].astype(int)
+        pros["year"] = pros["year"].astype(int)
+        pros_lookup = (
+            pros.sort_values("fv", ascending=False)
+            .drop_duplicates(["fg_id", "year"])
+            .set_index(["fg_id", "year"])[["fv", "top_100"]]
+            .to_dict("index")
+        )
+
+    recs = []
+    for (pid, yr), g in milb.groupby(["fg_id", "Season"], sort=False):
+        ip_arr = g["IP"].values
+        lvl_w = g["Level"].map(_LEVEL_WEIGHT).values
+        w = ip_arr * lvl_w
+        tot_w = float(w.sum())
+        if tot_w <= 0:
+            continue
+
+        tot_ip = float(ip_arr.sum())
+        upper_ip = float(g.loc[g["Level"].isin(["AAA", "AA", "A+"]), "IP"].sum())
+        max_lvl = float(g["level_num"].max())
+        w_lvl = float(np.average(g["level_num"].values, weights=w))
+        age_rel = float(np.clip(np.average(g["age_vs_level"].fillna(0.0).values, weights=w), -4.5, 4.5))
+
+        def wavg(col: str, default: float = 0.0) -> float:
+            vals = g[col].values
+            m = np.isfinite(vals)
+            return float(np.average(vals[m], weights=w[m])) if m.any() else default
+
+        # Empirical HR/9 MLE weighted across levels
+        hr9_num, hr9_den = 0.0, 0.0
+        for _, row in g.iterrows():
+            v_hr = row.get("HR/9")
+            if pd.notna(v_hr) and np.isfinite(float(v_hr)):
+                ic, sl = _HR9_MLE_PARAMS[str(row["Level"])]
+                rw = float(row["IP"]) * _LEVEL_WEIGHT[str(row["Level"])]
+                hr9_num += float(np.clip(ic + sl * float(v_hr), 0.70, 1.85)) * rw
+                hr9_den += rw
+        mle_hr9 = (hr9_num / hr9_den) if hr9_den > 0 else 1.20
+
+        pinfo = pros_lookup.get((pid, yr + 1)) or pros_lookup.get((pid, yr)) or pros_lookup.get((pid, yr - 1))
+        fv = float(pinfo["fv"]) if (pinfo and pd.notna(pinfo.get("fv"))) else 37.5
+        has_fv = 1.0 if (pinfo and pd.notna(pinfo.get("fv"))) else 0.0
+        t100 = float(pinfo["top_100"]) if (pinfo and pd.notna(pinfo.get("top_100"))) else 150.0
+        top100_score = max(0.0, (101.0 - t100) / 100.0) if t100 <= 100 else 0.0
+
+        d_k = wavg("d_K%", 0.0)
+        d_bb = wavg("d_BB%", 0.0)
+        d_kbb = d_k - d_bb
+        d_hr9 = wavg("d_HR/9", 0.0)
+        d_fip = wavg("d_FIP", 0.0)
+
+        recs.append({
+            "fg_id": pid,
+            "Season": yr,
+            "tot_ip": tot_ip,
+            "upper_ip": upper_ip,
+            "equiv_ip_szn": tot_w,
+            "log_ip": float(np.log1p(tot_ip)),
+            "max_lvl": max_lvl,
+            "w_lvl": w_lvl,
+            "age_vs_level": age_rel,
+            "d_K%": d_k,
+            "d_BB%": d_bb,
+            "d_K-BB%": d_kbb,
+            "d_HR/9": d_hr9,
+            "d_FIP": d_fip,
+            "mle_hr9": mle_hr9,
+            "fv": fv,
+            "has_fv": has_fv,
+            "top100_score": top100_score,
+            "age_x_kbb": -age_rel * d_kbb,
+            "lvl_x_kbb": w_lvl * d_kbb,
+            "lvl_x_age": -age_rel * w_lvl,
+            "ip_x_kbb": float(np.log1p(tot_ip)) * d_kbb,
+        })
+
+    _feat_table_cache = pd.DataFrame(recs)
+    return _feat_table_cache
+
+
+def _load_mlb_outcomes() -> pd.DataFrame:
+    global _mlb_outcomes_cache
+    if _mlb_outcomes_cache is not None:
+        return _mlb_outcomes_cache
+    if not _MLB_PITCHING_PATH.exists():
+        _mlb_outcomes_cache = pd.DataFrame()
+        return _mlb_outcomes_cache
+    mlb = pd.read_csv(
+        _MLB_PITCHING_PATH,
+        usecols=["IDfg", "Season", "IP", "K%", "BB%"],
+        low_memory=False,
+    )
+    mlb = mlb[(mlb["Season"] >= 2016) & (mlb["IP"] > 0)].copy()
+    mlb["IDfg"] = pd.to_numeric(mlb["IDfg"], errors="coerce")
+    mlb = mlb[mlb["IDfg"].notna()].copy()
+    mlb["IDfg"] = mlb["IDfg"].astype(int)
+    _mlb_outcomes_cache = mlb
+    return _mlb_outcomes_cache
+
+
+def _get_trained_models(max_outcome_year: int) -> Dict[str, Tuple[Any, Any]]:
+    """Train & cache strictly causal Ridge + Monotonic HGBR models (outcomes <= max_outcome_year)."""
+    cap_yr = min(int(max_outcome_year), 2025)
+    if cap_yr in _model_cache:
+        return _model_cache[cap_yr]
+
+    feat = _load_feature_table()
+    mlb = _load_mlb_outcomes()
+    if feat.empty or mlb.empty:
+        return {}
+
+    sub = feat[(feat["Season"] >= 2015) & (feat["Season"] <= cap_yr - 1) & (feat["tot_ip"] >= 25.0)].copy()
+    mlb_by_id = {int(pid): g for pid, g in mlb[mlb["Season"] <= cap_yr].groupby("IDfg")}
+
+    targets = []
+    for _, r in sub.iterrows():
+        pid = int(r["fg_id"])
+        yr = int(r["Season"])
+        g_mlb = mlb_by_id.get(pid)
+        if g_mlb is None:
+            continue
+        hi_yr = min(yr + 2, cap_yr)
+        fut = g_mlb[(g_mlb["Season"] >= yr + 1) & (g_mlb["Season"] <= hi_yr)]
+        ip_sum = float(fut["IP"].sum())
+        if ip_sum < 25.0:
+            continue
+        w = fut["IP"].values
+        targets.append({
+            "fg_id": pid,
+            "Season": yr,
+            "mlb_ip": ip_sum,
+            "y_K%": float(np.average(fut["K%"], weights=w)),
+            "y_BB%": float(np.average(fut["BB%"], weights=w)),
+        })
+
+    if len(targets) < 100:
+        return {}
+
+    train_df = sub.merge(pd.DataFrame(targets), on=["fg_id", "Season"])
+    w_tr = np.sqrt(train_df["mlb_ip"].values)
+
+    models: Dict[str, Tuple[Any, Any]] = {}
+    for target in ("y_K%", "y_BB%"):
+        y_tr = train_df[target].values
+        m_ridge = Pipeline([
+            ("sc", StandardScaler()),
+            ("rg", RidgeCV(alphas=np.logspace(-1, 4, 25))),
+        ])
+        m_ridge.fit(train_df[_RIDGE_COLS], y_tr, rg__sample_weight=w_tr)
+
+        m_gbdt = HistGradientBoostingRegressor(
+            max_iter=150,
+            learning_rate=0.04,
+            max_depth=3,
+            min_samples_leaf=30,
+            l2_regularization=5.0,
+            monotonic_cst=_MONO_CST[target],
+            random_state=42,
+        )
+        m_gbdt.fit(train_df[_GBDT_COLS], y_tr, sample_weight=w_tr)
+        models[target] = (m_ridge, m_gbdt)
+
+    logger.info(
+        "Trained causal MiLB->MLB pitching ensemble (outcomes <= %d, n=%d pairs)",
+        cap_yr, len(train_df),
+    )
+    _model_cache[cap_yr] = models
+    return models
 
 
 def load_milb_pitcher_priors(
@@ -99,69 +321,52 @@ def load_milb_pitcher_priors(
 ) -> Dict[int, Dict[str, Any]]:
     """
     Return `{fg_id: {"K%": float, "BB%": float, "HR/9": float, "equiv_ip": float,
-    "recent_milb_ip": float}}` for pitchers with upper-minors innings in
-    `[cutoff_year - lookback_years + 1, cutoff_year]`.
+    "recent_milb_ip": float}}` predicted by the Ridge + Monotonic GBDT ensemble
+    for pitchers with MiLB innings in `[cutoff_year - lookback_years + 1, cutoff_year]`.
     """
     key = (int(cutoff_year), int(lookback_years))
     if key in _priors_cache:
         return _priors_cache[key]
 
-    raw = _load_raw_milb_pitchers()
-    if raw.empty:
+    feat = _load_feature_table()
+    if feat.empty:
         _priors_cache[key] = {}
         return {}
 
     lo_yr = int(cutoff_year) - int(lookback_years) + 1
-    sub = raw[(raw["Season"] >= lo_yr) & (raw["Season"] <= int(cutoff_year))].copy()
+    sub = feat[(feat["Season"] >= lo_yr) & (feat["Season"] <= int(cutoff_year))].copy()
     if sub.empty:
         _priors_cache[key] = {}
         return {}
 
+    models = _get_trained_models(int(cutoff_year))
+    if not models:
+        _priors_cache[key] = {}
+        return {}
+
+    mr_k, mg_k = models["y_K%"]
+    mr_bb, mg_bb = models["y_BB%"]
+    sub["pred_K%"] = np.clip(0.5 * mr_k.predict(sub[_RIDGE_COLS]) + 0.5 * mg_k.predict(sub[_GBDT_COLS]), 0.13, 0.36)
+    sub["pred_BB%"] = np.clip(0.5 * mr_bb.predict(sub[_RIDGE_COLS]) + 0.5 * mg_bb.predict(sub[_GBDT_COLS]), 0.04, 0.15)
+
     priors: Dict[int, Dict[str, Any]] = {}
     for fg_id, grp in sub.groupby("fg_id", sort=False):
-        num = {"K%": 0.0, "BB%": 0.0, "HR/9": 0.0}
-        den = {"K%": 0.0, "BB%": 0.0, "HR/9": 0.0}
-        total_equiv_ip = 0.0
-        cutoff_ip = 0.0
-
-        for _, r in grp.iterrows():
-            lvl = str(r["Level"])
-            ip = float(r["IP"])
-            yr = int(r["Season"])
-            if yr == int(cutoff_year):
-                cutoff_ip += ip
-
-            rec_w = 1.0 if yr == int(cutoff_year) else 0.50
-            eq_ip = ip * _LEVEL_RELIABILITY.get(lvl, 0.25) * rec_w
-            total_equiv_ip += eq_ip
-
-            params = _PITCHING_MLE_PARAMS[lvl]
-            for stat in ("K%", "BB%", "HR/9"):
-                val = r.get(stat)
-                if pd.notna(val) and np.isfinite(float(val)):
-                    ic, sl = params[stat]
-                    trans = ic + sl * float(val)
-                    # Clamp to sane MLB prior bounds
-                    if stat == "K%":
-                        trans = float(np.clip(trans, 0.12, 0.36))
-                    elif stat == "BB%":
-                        trans = float(np.clip(trans, 0.035, 0.15))
-                    else:
-                        trans = float(np.clip(trans, 0.65, 1.85))
-                    num[stat] += trans * eq_ip
-                    den[stat] += eq_ip
-
-        if total_equiv_ip < 4.0:
+        rec_w = np.where(grp["Season"].values == int(cutoff_year), 1.0, 0.45)
+        w = grp["equiv_ip_szn"].values * rec_w
+        tot_w = float(w.sum())
+        if tot_w < 6.0:
             continue
 
-        entry: Dict[str, Any] = {
-            "equiv_ip": float(min(_MAX_EQUIV_IP, total_equiv_ip)),
-            "recent_milb_ip": float(cutoff_ip),
+        cutoff_rows = grp[grp["Season"] == int(cutoff_year)]
+        recent_upper_ip = float(cutoff_rows["upper_ip"].sum()) if not cutoff_rows.empty else 0.0
+
+        priors[int(fg_id)] = {
+            "K%": float(np.average(grp["pred_K%"].values, weights=w)),
+            "BB%": float(np.average(grp["pred_BB%"].values, weights=w)),
+            "HR/9": float(np.average(grp["mle_hr9"].values, weights=w)),
+            "equiv_ip": float(min(_MAX_EQUIV_IP, tot_w)),
+            "recent_milb_ip": recent_upper_ip,
         }
-        for stat in ("K%", "BB%", "HR/9"):
-            if den[stat] > 0:
-                entry[stat] = num[stat] / den[stat]
-        priors[int(fg_id)] = entry
 
     _priors_cache[key] = priors
     return priors

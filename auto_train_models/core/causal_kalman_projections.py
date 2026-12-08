@@ -521,21 +521,6 @@ def _run_kalman_panel(
         m = prior_m.copy()
         P = tau2_vec.copy()
 
-        # Optional empirical MiLB MLE prior update for low-sample MLB pitchers (< 200 IP)
-        if milb_priors and env_anchor and c_vol < 200.0 and pid in milb_priors:
-            mp = milb_priors[pid]
-            eq_ip = float(mp.get("equiv_ip", 0.0) or 0.0)
-            if eq_ip >= 4.0:
-                for col_idx, col_name in enumerate(active_cols):
-                    if col_name in mp and col_name in env_anchor:
-                        obs_c = float(mp[col_name]) - float(env_anchor[col_name])
-                        R_m = season_var_vec[col_idx] + sigma_obs2_vec[col_idx] / eq_ip
-                        K_m = P[col_idx] / (P[col_idx] + R_m)
-                        m[col_idx] = m[col_idx] + K_m * (obs_c - m[col_idx])
-                        P[col_idx] = (1.0 - 0.65 * K_m) * P[col_idx]
-                        prior_m[col_idx] = m[col_idx]
-                        has_informative_prior = True
-
         prev_yr = None
         prev_age = None
         for row_k in range(s_i, e_i):
@@ -1123,6 +1108,43 @@ def causal_kalman_pitcher_projections(
                     d_y1[k_idx] -= 0.025
                     d_y1[bb_idx] += 0.008
                     hol_y1 += 0.42
+
+        # Output-level Bayesian blend with empirical Ridge+GBDT MiLB->MLB ensemble
+        # for low-sample MLB pitchers (< 200 career MLB IP) so un-updated Statcast
+        # columns (SwStr%, Stuff+, botERA) don't drown out upper-minors dominance.
+        if c_ip < 200.0 and pid in milb_priors:
+            mp = milb_priors[pid]
+            eq_ip = float(mp.get("equiv_ip", 0.0) or 0.0)
+            if eq_ip >= 6.0:
+                w_milb = (eq_ip / (c_ip + eq_ip)) * max(0.0, 1.0 - c_ip / 200.0)
+                k_idx = PITCHER_COMPONENTS.index("K%")
+                bb_idx = PITCHER_COMPONENTS.index("BB%")
+                hrfb_idx = PITCHER_COMPONENTS.index("HR/FB")
+
+                dk_milb = float(mp["K%"]) - float(anc["K%"])
+                dbb_milb = float(mp["BB%"]) - float(anc["BB%"])
+                d_y1[k_idx] = (1.0 - w_milb) * d_y1[k_idx] + w_milb * dk_milb
+                d_y0[k_idx] = (1.0 - w_milb) * d_y0[k_idx] + w_milb * dk_milb
+                d_prior[k_idx] = (1.0 - w_milb) * d_prior[k_idx] + w_milb * dk_milb
+
+                d_y1[bb_idx] = (1.0 - w_milb) * d_y1[bb_idx] + w_milb * dbb_milb
+                d_y0[bb_idx] = (1.0 - w_milb) * d_y0[bb_idx] + w_milb * dbb_milb
+                d_prior[bb_idx] = (1.0 - w_milb) * d_prior[bb_idx] + w_milb * dbb_milb
+
+                # Convert MiLB MLE HR/9 into implied HR/FB delta and reconstruct MiLB FIP
+                fb_cur = float(np.clip(anc["FB%"] + d_y1[PITCHER_COMPONENTS.index("FB%")], 0.20, 0.55))
+                hbp_cur = float(np.clip(anc["HBP%"] + d_y1[PITCHER_COMPONENTS.index("HBP%")], 0.003, 0.025))
+                babip_cur = float(np.clip(anc["BABIP"] + d_y1[PITCHER_COMPONENTS.index("BABIP")], 0.25, 0.34))
+                bip_m = max(1.0 - float(mp["K%"]) - float(mp["BB%"]) - hbp_cur, 0.25)
+                bf_m = _derive_bf_per_ip(float(mp["K%"]), float(mp["BB%"]), hbp_cur, float(mp["HR/9"]) / 38.0, babip_cur)
+                hrfb_milb = float(np.clip(float(mp["HR/9"]) / max(9.0 * bf_m * fb_cur * bip_m, 0.1), 0.05, 0.20))
+                dhrfb_milb = hrfb_milb - float(anc["HR/FB"])
+                d_y1[hrfb_idx] = (1.0 - w_milb) * d_y1[hrfb_idx] + w_milb * dhrfb_milb
+                d_y0[hrfb_idx] = (1.0 - w_milb) * d_y0[hrfb_idx] + w_milb * dhrfb_milb
+                d_prior[hrfb_idx] = (1.0 - w_milb) * d_prior[hrfb_idx] + w_milb * dhrfb_milb
+
+                fip_milb = float(_reconstruct_fip(float(mp["K%"]), float(mp["BB%"]), hbp_cur, hrfb_milb, fb_cur, bf_m))
+                hol_y1 = (1.0 - w_milb) * hol_y1 + w_milb * fip_milb
 
         # Compute Year-1 SIERA for reliever gmLI projection
         gb1, fb1, _ = _normalize_batted_ball(
