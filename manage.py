@@ -102,9 +102,17 @@ def cmd_daily(args: argparse.Namespace, cfg: Dict[str, Any]) -> None:
 
     run_step("Phase 1: Parallel scrape & merge", scrape_cmd)
 
+    if daily_cfg.get("refresh_projections", True):
+        cutoff = int(cfg.get("season", {}).get("current_year", 2026))
+        run_step(
+            f"Phase 2: Refresh all projection models (cutoff={cutoff})",
+            [PYTHON, "scripts/predict_models.py", "--model-type", "all", "--cutoff-year", str(cutoff)],
+            cwd=PROJECT_ROOT / "auto_train_models",
+        )
+
     if daily_cfg.get("run_preseason_on_daily", False):
         run_step(
-            "Phase 2 & 3b: Preseason predictions & valuation",
+            "Phase 2b & 3b: Preseason predictions & valuation",
             [PYTHON, str(PROJECT_ROOT / "scrapers" / "daily_pipeline.py"), "--predict", "--value"],
         )
 
@@ -158,11 +166,18 @@ def main() -> None:
     sub.add_parser("check", help="Run strict data-quality gate + 9 valuation unit tests")
     sub.add_parser("push", help="Push local DB to production server")
 
+    p_studio = sub.add_parser("studio", help="Launch local BaseballValues Data Ops Studio web app (127.0.0.1)")
+    p_studio.add_argument("--port", type=int, default=8787, help="Local port (default: 8787)")
+    p_studio.add_argument("--no-open", action="store_true", help="Do not auto-open the browser")
+
     args = parser.parse_args()
     cfg = load_config()
     t_start = time.perf_counter()
 
-    if args.command == "daily":
+    if args.command == "studio":
+        _launch_studio(port=args.port, open_browser=not args.no_open)
+        return
+    elif args.command == "daily":
         cmd_daily(args, cfg)
     elif args.command == "apply-overrides":
         cmd_apply_overrides(args, cfg)
@@ -174,6 +189,41 @@ def main() -> None:
         cmd_push()
 
     print(f"\nAll done in {time.perf_counter() - t_start:.1f}s.")
+
+
+def _launch_studio(port: int = 8787, open_browser: bool = True) -> None:
+    """Ensure the Studio SPA is built, start FastAPI on 127.0.0.1:<port>, and open browser."""
+    import threading
+    import webbrowser
+
+    frontend_dir = PROJECT_ROOT / "ops_studio" / "frontend"
+    dist_index = frontend_dir / "dist" / "index.html"
+    src_dir = frontend_dir / "src"
+
+    needs_build = not dist_index.exists()
+    if not needs_build and src_dir.exists():
+        dist_mtime = dist_index.stat().st_mtime
+        newest_src = max((p.stat().st_mtime for p in src_dir.rglob("*") if p.is_file()), default=0.0)
+        needs_build = newest_src > dist_mtime
+
+    if needs_build and (frontend_dir / "package.json").exists():
+        npm_cmd = "npm.cmd" if os.name == "nt" else "npm"
+        if not (frontend_dir / "node_modules").exists():
+            run_step("Install Data Ops Studio frontend dependencies", [npm_cmd, "install"], cwd=frontend_dir)
+        run_step("Build Data Ops Studio frontend", [npm_cmd, "run", "build"], cwd=frontend_dir)
+
+    url = f"http://127.0.0.1:{port}"
+    print(f"\n🚀 BaseballValues Data Ops Studio running at {url} (local-only, Ctrl+C to stop)\n")
+
+    if open_browser:
+        def _open():
+            time.sleep(1.2)
+            webbrowser.open(url)
+        threading.Thread(target=_open, daemon=True).start()
+
+    import uvicorn
+    sys.path.insert(0, str(PROJECT_ROOT))
+    uvicorn.run("ops_studio.backend.app:app", host="127.0.0.1", port=port, log_level="warning")
 
 
 if __name__ == "__main__":

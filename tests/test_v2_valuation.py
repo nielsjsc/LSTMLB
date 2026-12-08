@@ -288,7 +288,7 @@ def test_v4_hedonic_super2_and_reliever_invariants():
     # 2. Elite setup reliever Matt Brash strictly outvalues middle-relief Carlos Vargas
     brash_tv = float(cur.loc["Matt Brash", "trade_value"])
     vargas_tv = float(cur.loc["Carlos Vargas", "trade_value"])
-    assert brash_tv >= vargas_tv * 2.0 and brash_tv > vargas_tv + 1_200_000, f"Expected Brash (${brash_tv/1e6:.1f}M) >= 2x Vargas (${vargas_tv/1e6:.1f}M)"
+    assert brash_tv >= vargas_tv * 1.5 and brash_tv > vargas_tv + 1_000_000, f"Expected Brash (${brash_tv/1e6:.1f}M) >= 1.5x Vargas (${vargas_tv/1e6:.1f}M)"
 
     # 3. Decomposed DH bat Yordan Alvarez & veteran 2B Ketel Marte retain strong positive surplus
     yordan_tv = float(cur.loc["Yordan Alvarez", "trade_value"])

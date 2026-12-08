@@ -19,6 +19,9 @@ daily:
   # Skip FanGraphs Selenium injury scrape (MLB 40-man roster already includes IL status)
   skip_selenium_injuries: true
 
+  # Refresh batter/pitcher/fielding/baserunning predictions for current_year on daily runs
+  refresh_projections: true
+
   # Skip static preseason predictions (Phase 2) & preseason valuation (Phase 3b)
   # during daily ROS runs. Run `python manage.py rebuild-all` if you want them.
   run_preseason_on_daily: false
