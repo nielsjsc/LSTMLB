@@ -73,5 +73,25 @@ class TestOpsStudioAndGuardrails(unittest.TestCase):
         asyncio.run(_verify())
 
 
+    def test_04_mlb_calendar_context(self):
+        from datetime import datetime
+        from ops_studio.services.health import get_mlb_calendar_context
+
+        dec = get_mlb_calendar_context(datetime(2026, 12, 8))
+        self.assertEqual(dec["phase"], "offseason")
+        self.assertEqual(dec["target_season"], 2027)
+        self.assertEqual(dec["default_cutoff_year"], 2026)
+
+        feb = get_mlb_calendar_context(datetime(2027, 2, 15))
+        self.assertEqual(feb["phase"], "offseason")
+        self.assertEqual(feb["target_season"], 2027)
+        self.assertEqual(feb["default_cutoff_year"], 2026)
+
+        jul = get_mlb_calendar_context(datetime(2027, 7, 10))
+        self.assertEqual(jul["phase"], "in_season")
+        self.assertEqual(jul["target_season"], 2027)
+        self.assertEqual(jul["default_cutoff_year"], 2027)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -104,6 +104,85 @@ def _file_meta(path: Path) -> Dict[str, Any]:
     }
 
 
+def get_mlb_calendar_context(now: Optional[datetime] = None) -> Dict[str, Any]:
+    """Infer MLB season phase, target projection season, and cutoff year from the system clock.
+
+    - Nov 1 – Dec 31 of year Y: Offseason -> Y is complete, projecting (Y+1) Preseason (cutoff=Y).
+    - Jan 1 – Mar 26 of year Y: Offseason / Spring Training -> projecting Y Preseason (cutoff=Y-1).
+    - Mar 27 – Oct 31 of year Y: In-Season -> projecting Y ROS + (Y+1)+ (cutoff=Y).
+    """
+    dt = now or datetime.now()
+    y, m, d = dt.year, dt.month, dt.day
+
+    if m >= 11:
+        phase = "offseason"
+        phase_label = f"Offseason · {dt.strftime('%b %Y')}"
+        completed_season = y
+        target_season = y + 1
+        primary = {
+            "id": "primary",
+            "label": f"{target_season} Preseason ({target_season}–{target_season + 14})",
+            "short_tag": f"{target_season}–{target_season + 14}",
+            "cutoff_year": completed_season,
+            "summary": f"Uses full {completed_season} actuals -> {target_season}–{target_season + 14} projections",
+        }
+        secondary = {
+            "id": "secondary",
+            "label": f"{y} Archive ({y}–{y + 14})",
+            "short_tag": f"{y}–{y + 14}",
+            "cutoff_year": y - 1,
+            "summary": f"Uses stats through {y - 1} -> static {y} Opening Day archive",
+        }
+    elif m < 3 or (m == 3 and d < 27):
+        phase = "spring_training" if m == 3 else "offseason"
+        phase_label = f"{'Spring Training' if m == 3 else 'Offseason'} · {dt.strftime('%b %Y')}"
+        completed_season = y - 1
+        target_season = y
+        primary = {
+            "id": "primary",
+            "label": f"{target_season} Preseason ({target_season}–{target_season + 14})",
+            "short_tag": f"{target_season}–{target_season + 14}",
+            "cutoff_year": completed_season,
+            "summary": f"Uses full {completed_season} actuals -> {target_season}–{target_season + 14} projections",
+        }
+        secondary = {
+            "id": "secondary",
+            "label": f"{y - 1} Archive ({y - 1}–{y + 13})",
+            "short_tag": f"{y - 1}–{y + 13}",
+            "cutoff_year": y - 2,
+            "summary": f"Uses stats through {y - 2} -> static {y - 1} archive",
+        }
+    else:
+        phase = "in_season"
+        phase_label = f"In-Season · {dt.strftime('%b %Y')}"
+        completed_season = y - 1
+        target_season = y
+        primary = {
+            "id": "primary",
+            "label": f"{y} In-Season ROS ({y}–{y + 15})",
+            "short_tag": f"{y}–{y + 15} ROS",
+            "cutoff_year": y,
+            "summary": f"Uses live {y} actuals -> {y} ROS & {y + 1}–{y + 15} projections",
+        }
+        secondary = {
+            "id": "secondary",
+            "label": f"{y} Preseason ({y}–{y + 14})",
+            "short_tag": f"{y}–{y + 14} Pre",
+            "cutoff_year": y - 1,
+            "summary": f"Uses stats through {y - 1} -> static {y} Opening Day baseline",
+        }
+
+    return {
+        "date": dt.strftime("%Y-%m-%d"),
+        "phase": phase,
+        "phase_label": phase_label,
+        "completed_season": completed_season,
+        "target_season": target_season,
+        "default_cutoff_year": primary["cutoff_year"],
+        "modes": [primary, secondary],
+    }
+
+
 def get_system_overview() -> Dict[str, Any]:
     """High-level status cards for the Data Ops Studio header & home."""
     db_info = _file_meta(DB_PATH)
@@ -142,6 +221,7 @@ def get_system_overview() -> Dict[str, Any]:
 
     return {
         "current_year": datetime.now().year,
+        "calendar": get_mlb_calendar_context(),
         "db_counts": db_counts,
         "files": key_files,
         "remote": {
