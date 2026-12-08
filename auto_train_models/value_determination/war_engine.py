@@ -122,11 +122,11 @@ def calculate_pitcher_war(
 
     is_rp = str(role).upper().strip() == "RP"
     park_factor = get_park_factor(team)
-    # Causal Kalman / Marcel FIP is already regressed toward neutral pitch physics (Stuff+/botERA/SIERA);
-    # apply residual HR-component park factor (28% of runs PF) rather than dividing the entire FIP + 3.15 constant
-    eff_pf = 1.0 + 0.28 * ((park_factor if park_factor > 0 else 1.0) - 1.0)
-    park_adjusted_fip = fip / eff_pf
-    raw_fip_runs = (LG_FIP - park_adjusted_fip) / 9.0 * ip
+    pf = park_factor if park_factor > 0 else 1.0
+    # Causal Kalman FIP is already park-neutral (driven by neutral pitch physics & MLB-wide
+    # component baselines), so compute park-neutral WAR directly from `fip`, then apply home
+    # park factor only to displayed FIP / ERA / HR/9 (FanGraphs/OOPSY standard).
+    raw_fip_runs = (LG_FIP - fip) / 9.0 * ip
 
     if is_rp:
         gmli_raw = rate_stats.get("gmLI", 1.0) if rate_stats else 1.0
@@ -159,7 +159,15 @@ def calculate_pitcher_war(
         "Role": role,
     }
     if rate_stats:
-        components.update(rate_stats)
+        disp_rates = dict(rate_stats)
+        if pf != 1.0:
+            if "FIP" in disp_rates and pd.notna(disp_rates["FIP"]):
+                disp_rates["FIP"] = float(disp_rates["FIP"]) * (1.0 + 0.65 * (pf - 1.0))
+            if "ERA" in disp_rates and pd.notna(disp_rates["ERA"]):
+                disp_rates["ERA"] = float(disp_rates["ERA"]) * pf
+            if "HR/9" in disp_rates and pd.notna(disp_rates["HR/9"]):
+                disp_rates["HR/9"] = float(disp_rates["HR/9"]) * (1.0 + 1.20 * (pf - 1.0))
+        components.update(disp_rates)
     return float(war), components
 
 
@@ -290,11 +298,9 @@ def calculate_wrc_plus(
     lg_woba: float = LG_WOBA,
     woba_scale: float = WOBA_SCALE,
 ) -> float:
-    """Calculate park-adjusted wRC+ using wOBA residual park factor."""
+    """Calculate park-neutral wRC+ from park-neutral projected wOBA."""
     wraa_per_pa = (woba - lg_woba) / woba_scale
-    park_factor = get_woba_residual_factor(team)
-    park_adjustment = lg_runs_per_pa - (park_factor * lg_runs_per_pa)
-    numerator = (wraa_per_pa + lg_runs_per_pa) + park_adjustment
+    numerator = wraa_per_pa + lg_runs_per_pa
     return float((numerator / lg_wrc_per_pa) * 100.0)
 
 
@@ -401,11 +407,10 @@ def _compute_batter_war_from_lookups(
         }
 
     team = row.get("Team", "")
-    park_factor = 1.0 if pd.isna(team) else get_woba_residual_factor(str(team))
-
     woba = float(row["wOBA"])
-    wraa = ((woba - LG_WOBA) / WOBA_SCALE) * pa
-    batting_runs = wraa + (RPA - (RPA * park_factor)) * pa
+    # Causal Kalman batter wOBA is park-neutral; compute batting_runs directly without
+    # double-penalizing hitter-friendly parks (BOS, COL, CIN) in WAR.
+    batting_runs = ((woba - LG_WOBA) / WOBA_SCALE) * pa
 
     if bsr_entry is not None:
         bsr = calculate_baserunning_value(bsr_entry, games)
@@ -427,7 +432,8 @@ def _compute_batter_war_from_lookups(
         def_value = dh_penalty
 
     off = batting_runs + bsr
-    rep_level = 570.0 * RPW * pa / LG_PA
+    # FanGraphs standard replacement level: 20.0 runs per 600 PA
+    rep_level = 20.0 * (pa / 600.0)
     rar = off + def_value + rep_level
     war = rar / RPW
 

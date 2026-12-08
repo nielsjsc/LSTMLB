@@ -689,3 +689,39 @@ def load_milb_batter_priors(
 
     _bat_priors_cache[key] = priors
     return priors
+
+
+_upper_pa_lookup_cache: Dict[Tuple[int, int], float] | None = None
+
+
+def get_milb_upper_pa(fg_id: int, season: int) -> float:
+    """Fast O(1) lookup of AAA/AA/A+ MiLB PA for `(fg_id, season)` without training models."""
+    global _upper_pa_lookup_cache
+    if _upper_pa_lookup_cache is None:
+        feat = _load_batter_feature_table()
+        if feat.empty:
+            _upper_pa_lookup_cache = {}
+        else:
+            _upper_pa_lookup_cache = {
+                (int(r["fg_id"]), int(r["Season"])): float(r["upper_pa"])
+                for _, r in feat[["fg_id", "Season", "upper_pa"]].iterrows()
+            }
+    return _upper_pa_lookup_cache.get((int(fg_id), int(season)), 0.0)
+
+
+_upper_ip_lookup_cache: Dict[Tuple[int, int], float] | None = None
+
+
+def get_milb_upper_ip(fg_id: int, season: int) -> float:
+    """Fast O(1) lookup of AAA/AA/A+ MiLB IP for `(fg_id, season)` without training models."""
+    global _upper_ip_lookup_cache
+    if _upper_ip_lookup_cache is None:
+        feat = _load_feature_table()
+        if feat.empty:
+            _upper_ip_lookup_cache = {}
+        else:
+            _upper_ip_lookup_cache = {
+                (int(r["fg_id"]), int(r["Season"])): float(r["upper_ip"])
+                for _, r in feat[["fg_id", "Season", "upper_ip"]].iterrows()
+            }
+    return _upper_ip_lookup_cache.get((int(fg_id), int(season)), 0.0)

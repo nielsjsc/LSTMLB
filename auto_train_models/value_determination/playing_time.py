@@ -404,14 +404,11 @@ def _estimate_ip_ceiling(
         # arms aren't artificially capped as if they only threw 35 IP all year.
         if career_ip < 150.0:
             try:
-                from core.milb_translations import load_milb_pitcher_priors
-                mp_map = load_milb_pitcher_priors(max_hist_yr, lookback_years=1)
-                mp_rec = mp_map.get(int(fg_id))
-                if mp_rec:
-                    milb_ip = float(mp_rec.get("recent_milb_ip", 0.0) or 0.0)
-                    if milb_ip >= 20.0:
-                        est_milb_gs = int(round(milb_ip / 5.0))
-                        career_max_gs = min(28, career_max_gs + est_milb_gs)
+                from core.milb_translations import get_milb_upper_ip
+                milb_ip = get_milb_upper_ip(int(fg_id), max_hist_yr)
+                if milb_ip >= 20.0:
+                    est_milb_gs = int(round(milb_ip / 5.0))
+                    career_max_gs = min(28, career_max_gs + est_milb_gs)
             except Exception:
                 pass
 
@@ -955,26 +952,25 @@ def _estimate_single_batter_pa(
             base_pa = skill_pa
         else:
             recent = player.head(TRAILING_YEARS)
-            # Credit trailing-season upper-minors (AAA/AA/A+) PA for early-career MLB
-            # batters (< 600 MLB PA) so mid-season call-ups aren't treated as part-timers.
+            # Credit upper-minors (AAA/AA/A+) PA across each season in the 3-yr window
+            # for early-career MLB batters (< 800 MLB PA) so mid-season debuts (e.g.
+            # 303 MLB PA + 265 AAA PA = 568 PA) aren't treated as part-timers.
             recent_milb_pa = 0.0
-            if career_pa < 600.0:
-                try:
-                    from core.milb_translations import load_milb_batter_priors
-                    mb_map = load_milb_batter_priors(max_hist_yr, lookback_years=1)
-                    mb_rec = mb_map.get(int(fg_id))
-                    if mb_rec:
-                        recent_milb_pa = float(mb_rec.get("recent_milb_pa", 0.0) or 0.0)
-                except Exception:
-                    recent_milb_pa = 0.0
-
             pas, weights = [], []
             bat_weights = [0.55, 0.30, 0.15]
             for idx_w, (_, r) in enumerate(recent.iterrows()):
                 szn_yr = int(r["season"])
                 pa_val = float(r["PA"]) * _get_season_pace_mult(szn_yr)
-                if szn_yr == max_hist_yr and recent_milb_pa >= 40.0:
-                    pa_val += recent_milb_pa
+                if career_pa < 800.0:
+                    try:
+                        from core.milb_translations import get_milb_upper_pa
+                        szn_milb_pa = get_milb_upper_pa(int(fg_id), szn_yr)
+                        if szn_yr == max_hist_yr:
+                            recent_milb_pa = szn_milb_pa
+                        if szn_milb_pa >= 40.0:
+                            pa_val += szn_milb_pa
+                    except Exception:
+                        pass
                 pa_val = min(FULL_SEASON_PA, pa_val)
                 pas.append(pa_val)
                 weights.append(bat_weights[idx_w] if idx_w < len(bat_weights) else 0.10)
@@ -1015,6 +1011,12 @@ def _estimate_single_batter_pa(
             else:
                 w_hist = 0.58 if skill_pa >= 550.0 else 0.65
                 base_pa = w_hist * trailing_pa + (1.0 - w_hist) * skill_pa
+
+            # Future-year durability recovery for young/prime regulars (< age 30) coming
+            # off injury-shortened seasons so they aren't permanently frozen at 120 G.
+            if yr_offset >= 1 and base_pa < skill_pa and age <= 30.0 and skill_pa >= 480.0:
+                rec_w = min(0.65, 0.18 * float(yr_offset))
+                base_pa = (1.0 - rec_w) * base_pa + rec_w * skill_pa
 
     # Sub-regular non-prospects gradually lose MLB playing time to roster competition
     wrc_approx = 100.0 + ((proj_woba - 0.313) / 1.232) / 0.117 * 100.0 + _POS_PT_BONUS.get(primary_pos, 0.0)
