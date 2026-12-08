@@ -1110,13 +1110,17 @@ def causal_kalman_pitcher_projections(
                     hol_y1 += 0.42
 
         # Output-level Bayesian blend with empirical Ridge+GBDT MiLB->MLB ensemble
-        # for low-sample MLB pitchers (< 200 career MLB IP) so un-updated Statcast
-        # columns (SwStr%, Stuff+, botERA) don't drown out upper-minors dominance.
-        if c_ip < 200.0 and pid in milb_priors:
+        # for low-sample MLB pitchers (< 250 career MLB IP). Replaces the weak FV-only
+        # prior (OOS r=0.03) with the MiLB ensemble (OOS r=0.515 on K%) in proportion
+        # to how little real MLB IP the pitcher has accumulated, avoiding double-regression.
+        if c_ip < 250.0 and pid in milb_priors:
             mp = milb_priors[pid]
             eq_ip = float(mp.get("equiv_ip", 0.0) or 0.0)
             if eq_ip >= 6.0:
-                w_milb = (eq_ip / (c_ip + eq_ip)) * max(0.0, 1.0 - c_ip / 200.0)
+                milb_conf = min(1.0, eq_ip / 45.0)
+                mlb_unproven = 1.0 - (c_ip / (c_ip + 110.0))
+                tail_fade = min(1.0, max(0.0, (250.0 - c_ip) / 100.0))
+                w_milb = milb_conf * mlb_unproven * tail_fade
                 k_idx = PITCHER_COMPONENTS.index("K%")
                 bb_idx = PITCHER_COMPONENTS.index("BB%")
                 hrfb_idx = PITCHER_COMPONENTS.index("HR/FB")
