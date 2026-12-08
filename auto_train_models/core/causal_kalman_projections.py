@@ -444,6 +444,8 @@ def _run_kalman_panel(
     max_lookback_years: int = 5,
     include_next_year_aging: bool = True,
     fh_betas: Optional[Dict[str, np.ndarray]] = None,
+    milb_priors: Optional[Dict[int, dict]] = None,
+    env_anchor: Optional[Dict[str, float]] = None,
 ) -> pd.DataFrame:
     all_hist = centered_df[
         (centered_df["Season"] <= cutoff_year)
@@ -518,6 +520,21 @@ def _run_kalman_panel(
             has_informative_prior = abs(z0) > 1e-6
         m = prior_m.copy()
         P = tau2_vec.copy()
+
+        # Optional empirical MiLB MLE prior update for low-sample MLB pitchers (< 200 IP)
+        if milb_priors and env_anchor and c_vol < 200.0 and pid in milb_priors:
+            mp = milb_priors[pid]
+            eq_ip = float(mp.get("equiv_ip", 0.0) or 0.0)
+            if eq_ip >= 4.0:
+                for col_idx, col_name in enumerate(active_cols):
+                    if col_name in mp and col_name in env_anchor:
+                        obs_c = float(mp[col_name]) - float(env_anchor[col_name])
+                        R_m = season_var_vec[col_idx] + sigma_obs2_vec[col_idx] / eq_ip
+                        K_m = P[col_idx] / (P[col_idx] + R_m)
+                        m[col_idx] = m[col_idx] + K_m * (obs_c - m[col_idx])
+                        P[col_idx] = (1.0 - 0.65 * K_m) * P[col_idx]
+                        prior_m[col_idx] = m[col_idx]
+                        has_informative_prior = True
 
         prev_yr = None
         prev_age = None
@@ -1034,26 +1051,29 @@ def causal_kalman_pitcher_projections(
         )
         _PITCHER_FIT_CACHE[max_train_co] = (sp_hyper, rp_hyper, sp_fh, rp_fh, sp_models, rp_models)
 
+    from core.milb_translations import load_milb_pitcher_priors
+
     pros = load_recent_prospect_info(cutoff_year + 1, recency_years=3)
+    milb_priors = load_milb_pitcher_priors(cutoff_year, lookback_years=2)
     target_ids = set(player_roles.keys())
     sub_pit = centered_pit[centered_pit["IDfg"].isin(target_ids)]
+
+    anchor_cols = PITCHER_COMPONENTS + ["botERA", "SIERA", "xERA"]
+    sp_anchor = _get_target_env_anchor(sp_env, anchor_cols, cutoff_year=cutoff_year)
+    rp_anchor = _get_target_env_anchor(rp_env, anchor_cols, cutoff_year=cutoff_year)
 
     filt_sp = _run_kalman_panel(
         sub_pit, list(sp_hyper.keys()), sp_hyper, "IP", cutoff_year=cutoff_year,
         good_signs=PITCHER_GOOD_SIGN, aging_curves_group=pitching_curves,
         prospect_lookup=pros, stab_vol=150.0, include_next_year_aging=True,
-        fh_betas=sp_fh,
+        fh_betas=sp_fh, milb_priors=milb_priors, env_anchor=sp_anchor,
     ).set_index("IDfg")
     filt_rp = _run_kalman_panel(
         sub_pit, list(rp_hyper.keys()), rp_hyper, "IP", cutoff_year=cutoff_year,
         good_signs=PITCHER_GOOD_SIGN, aging_curves_group=pitching_curves,
         prospect_lookup=pros, stab_vol=70.0, include_next_year_aging=True,
-        fh_betas=rp_fh,
+        fh_betas=rp_fh, milb_priors=milb_priors, env_anchor=rp_anchor,
     ).set_index("IDfg")
-
-    anchor_cols = PITCHER_COMPONENTS + ["botERA", "SIERA", "xERA"]
-    sp_anchor = _get_target_env_anchor(sp_env, anchor_cols, cutoff_year=cutoff_year)
-    rp_anchor = _get_target_env_anchor(rp_env, anchor_cols, cutoff_year=cutoff_year)
     age_step_pit = _build_aging_step_table(PITCHER_COMPONENTS, pitching_curves, PITCHER_GOOD_SIGN)
     zero_step = np.zeros(len(PITCHER_COMPONENTS), dtype=float)
 
@@ -1089,6 +1109,20 @@ def causal_kalman_pitcher_projections(
             + 0.35 * (anc["SIERA"] + float(r.get("SIERA", 0.0) or 0.0))
             + 0.25 * (anc["xERA"] + float(r.get("xERA", 0.0) or 0.0))
         )
+
+        # RP -> SP conversion penalty: relievers who convert to starting lose velocity
+        # and face lineups 2nd/3rd time through (+~0.42 FIP vs their trailing RP baseline).
+        if role == "SP" and not p_hist_raw.empty and "GS" in p_hist_raw.columns and "G" in p_hist_raw.columns:
+            prior_3 = p_hist_raw[(p_hist_raw["Season"] < cutoff_year) & (p_hist_raw["Season"] >= cutoff_year - 3)]
+            if len(prior_3) >= 2:
+                tot_prior_ip = float(prior_3["IP"].sum())
+                rp_prior_ip = float(prior_3.loc[prior_3["GS"] < prior_3["G"] * 0.5, "IP"].sum())
+                if tot_prior_ip >= 60.0 and (rp_prior_ip / tot_prior_ip) >= 0.75:
+                    k_idx = PITCHER_COMPONENTS.index("K%")
+                    bb_idx = PITCHER_COMPONENTS.index("BB%")
+                    d_y1[k_idx] -= 0.025
+                    d_y1[bb_idx] += 0.008
+                    hol_y1 += 0.42
 
         # Compute Year-1 SIERA for reliever gmLI projection
         gb1, fb1, _ = _normalize_batted_ball(

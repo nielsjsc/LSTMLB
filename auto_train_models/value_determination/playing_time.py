@@ -46,7 +46,7 @@ SEASON_2020_GAMES = 60
 
 # ── Pitcher IP ceiling parameters ────────────────────────────────────────────
 MIN_SP_CEILING = 70.0
-MAX_SP_CEILING = 220.0
+MAX_SP_CEILING = 195.0
 MIN_RP_CEILING = 25.0
 DEFAULT_RP_CEILING = 62.0
 MAX_RP_CEILING = 90.0
@@ -399,6 +399,22 @@ def _estimate_ip_ceiling(
     pitcher = pitcher_all[pitcher_all["IP"] >= MIN_IP_THRESHOLD]
 
     if role == "SP":
+        # Credit trailing-season upper-minors (AAA/AA/A+) workload for low-sample MLB
+        # starters (e.g., 93 AA IP + 35 MLB IP = 128 total IP -> ~25 starts) so debuting
+        # arms aren't artificially capped as if they only threw 35 IP all year.
+        if career_ip < 150.0:
+            try:
+                from core.milb_translations import load_milb_pitcher_priors
+                mp_map = load_milb_pitcher_priors(max_hist_yr, lookback_years=1)
+                mp_rec = mp_map.get(int(fg_id))
+                if mp_rec:
+                    milb_ip = float(mp_rec.get("recent_milb_ip", 0.0) or 0.0)
+                    if milb_ip >= 20.0:
+                        est_milb_gs = int(round(milb_ip / 5.0))
+                        career_max_gs = min(28, career_max_gs + est_milb_gs)
+            except Exception:
+                pass
+
         # Unpedigreed fringe starters (FIP > 4.40, < 18 career max GS) don't automatically ramp to 32 GS
         if not has_pedigree and career_max_gs < 18 and proj_fip > 4.40:
             ramp = 1 if proj_fip <= 4.60 else 0
@@ -440,20 +456,9 @@ def _estimate_ip_ceiling(
             skill_mult = float(np.clip(1.0 - (proj_fip - 4.35) * 0.65, 0.50, 1.0))
             ceiling *= skill_mult
 
-        # Return-from-missed-season / severely shortened-season ramp-up:
-        # Pitchers who threw <10 IP (or <60 IP) in the latest completed season
-        # ramp back up over 1-2 years rather than jumping straight to 165+ IP.
-        yrs_ahead = int(projection_year) - int(max_hist_yr)
-        if career_ip >= 40.0 and yrs_ahead in (1, 2):
-            last_rows = pitcher_all[pitcher_all["season"] == max_hist_yr]
-            last_szn_ip = float(last_rows["IP"].sum()) * _get_season_pace_mult(max_hist_yr) if not last_rows.empty else 0.0
-            if last_szn_ip < 10.0:
-                ceiling *= 0.62 if yrs_ahead == 1 else 0.85
-            elif last_szn_ip < 60.0:
-                ceiling *= 0.78 if yrs_ahead == 1 else 0.92
-
         # Two-way pitcher workload cap (primary hitters with >= 200 PA in trailing 2 seasons
         # pitch on a managed / 6-man schedule rather than a full 32-GS starter workload).
+        yrs_ahead = int(projection_year) - int(max_hist_yr)
         b_hist = _get_batter_hist(fg_id)
         if b_hist is not None and not b_hist.empty:
             rec_bat = b_hist[(b_hist["season"] <= max_hist_yr) & (b_hist["season"] >= max_hist_yr - 1)]
@@ -820,7 +825,26 @@ def estimate_playing_time(
         )
         il_fraction = max(0.0, 1.0 - il_days / FULL_SEASON_DAYS) if il_days > 0 else 1.0
         hist_fraction = max(0.20, 1.0 - hist_days_lost / FULL_SEASON_DAYS)
-        ip_final = ceiling * min(il_fraction, hist_fraction)
+
+        # Return-from-missed-season ramp-up (combined via min() so we never double-discount
+        # on top of `_history_injury_discount`).
+        return_ramp = 1.0
+        if role == "SP":
+            max_hist_yr = int(anchor_year) if (include_anchor_season and int(projection_year) > int(anchor_year)) else int(anchor_year) - 1
+            yrs_ahead = int(projection_year) - max_hist_yr
+            if yrs_ahead in (1, 2):
+                p_h = _get_pitcher_hist(fg_id)
+                if p_h is not None and not p_h.empty:
+                    p_all = p_h[p_h["season"] <= max_hist_yr]
+                    if float(p_all["IP"].sum()) >= 40.0:
+                        last_r = p_all[p_all["season"] == max_hist_yr]
+                        last_ip = float(last_r["IP"].sum()) * _get_season_pace_mult(max_hist_yr) if not last_r.empty else 0.0
+                        if last_ip < 10.0:
+                            return_ramp = 0.62 if yrs_ahead == 1 else 0.85
+                        elif last_ip < 50.0:
+                            return_ramp = 0.82 if yrs_ahead == 1 else 0.94
+
+        ip_final = ceiling * min(il_fraction, hist_fraction, return_ramp)
         if role == "SP" and age > SP_AGE_AVAIL_PIVOT:
             sp_age_pen = max(0.75, 1.0 - SP_AGE_AVAIL_SLOPE * (age - SP_AGE_AVAIL_PIVOT))
             ip_final *= sp_age_pen
