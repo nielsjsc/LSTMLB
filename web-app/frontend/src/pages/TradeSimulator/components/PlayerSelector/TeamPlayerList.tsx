@@ -5,29 +5,23 @@ import { formatCurrency, getPositionBadgeClasses } from '../../../../utils/trade
 import TeamLogo from '../../../../components/TeamLogo';
 
 interface TeamPlayerListProps {
-  /** The club whose roster is shown here and who is SENDING these assets */
-  team: string;
-  /** The partner club RECEIVING these assets (used in 2-team mode) */
-  otherTeam: string;
-  /** Optional list of 2 destination clubs for 3-team mode */
-  destinationTeams?: string[];
-  /** Currently targeted destination club when clicking assets below */
-  activeDestination?: string;
-  onActiveDestinationChange?: (dest: string) => void;
-  /** Map from asset key (`p:${id}` or `m:${mlbam||fg}`) to destination team code */
-  assetDestinations?: Record<string, string>;
-  /** Toggle an outgoing asset's destination between the two partner clubs */
-  onAssetDestinationToggle?: (asset: Player | Prospect, isProspect: boolean) => void;
+  /** The club RECEIVING the assets listed in this column */
+  receivingTeam: string;
+  /** The partner club(s) whose rosters can be browsed to send players to receivingTeam */
+  sourceTeams: string[];
+  /** All available MLB players across the sourceTeams */
   availablePlayers: Player[];
+  /** All available prospects across the sourceTeams */
   availableProspects: Prospect[];
-  sendingAssets: Array<{ asset: Player | Prospect; isProspect: boolean }>;
+  /** Assets currently being RECEIVED by receivingTeam */
+  receivingAssets: Array<{ asset: Player | Prospect; isProspect: boolean }>;
+  /** Tokens (`p:${id}` / `m:${mlbam||fg}`) already included anywhere in the trade (cannot be double-picked) */
+  usedAssetTokens: Set<string>;
   onAssetSelect: (asset: Player | Prospect, isProspect: boolean) => void;
   onAssetRemove: (asset: Player | Prospect, isProspect: boolean) => void;
-  cashSentM: number;
-  onCashSentChange: (cashM: number) => void;
-  /** Optional directional cash sent per destination club in 3-team mode */
-  cashSentByDest?: Record<string, number>;
-  onCashSentByDestChange?: (dest: string, cashM: number) => void;
+  /** Cash received by receivingTeam from each source team (in $M) */
+  cashFromSourceM: Record<string, number>;
+  onCashFromSourceChange: (sourceTeam: string, cashM: number) => void;
 }
 
 const POS_FILTERS = ['ALL', 'SP', 'RP', 'C', 'IF', 'OF'] as const;
@@ -45,53 +39,41 @@ const matchesPosFilter = (pos: string | null | undefined, filter: PosFilter): bo
   return true;
 };
 
+const assetToken = (candidate: Player | Prospect, isProspect: boolean): string =>
+  isProspect
+    ? `p:${(candidate as Prospect).id}`
+    : `m:${(candidate as Player).mlbam_id || (candidate as Player).fg_id}`;
+
+const assetOwner = (candidate: Player | Prospect, isProspect: boolean): string =>
+  (isProspect ? (candidate as Prospect).org : (candidate as Player).team)?.toLowerCase() || '';
+
 const TeamPlayerList: React.FC<TeamPlayerListProps> = ({
-  team,
-  otherTeam,
-  destinationTeams,
-  activeDestination,
-  onActiveDestinationChange,
-  assetDestinations,
-  onAssetDestinationToggle,
+  receivingTeam,
+  sourceTeams,
   availablePlayers,
   availableProspects,
-  sendingAssets,
+  receivingAssets,
+  usedAssetTokens,
   onAssetSelect,
   onAssetRemove,
-  cashSentM,
-  onCashSentChange,
-  cashSentByDest,
-  onCashSentByDestChange,
+  cashFromSourceM,
+  onCashFromSourceChange,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [activeTab, setActiveTab] = useState<'mlb' | 'prospects'>('mlb');
   const [posFilter, setPosFilter] = useState<PosFilter>('ALL');
   const [sortMode, setSortMode] = useState<SortMode>('value');
+  const [selectedSource, setSelectedSource] = useState<string>(sourceTeams[0] || '');
   const inputRef = useRef<HTMLInputElement>(null);
 
-  const isMultiDest = Boolean(destinationTeams && destinationTeams.length >= 2);
-  const currentDest = activeDestination || destinationTeams?.[0] || otherTeam;
-  const totalCashSentM =
-    isMultiDest && cashSentByDest
-      ? Object.values(cashSentByDest).reduce((s, v) => s + (v || 0), 0)
-      : cashSentM;
+  const isMultiSource = sourceTeams.length > 1;
+  const activeSource = sourceTeams.includes(selectedSource) ? selectedSource : sourceTeams[0] || '';
 
-  const assetKey = (candidate: Player | Prospect, isProspect: boolean) =>
-    isProspect
-      ? `p:${(candidate as Prospect).id}`
-      : `m:${(candidate as Player).mlbam_id || (candidate as Player).fg_id}`;
-
-  const isSelected = (candidate: Player | Prospect, isProspect: boolean) =>
-    sendingAssets.some((a) => {
-      if (a.isProspect !== isProspect) return false;
-      if (isProspect) return (a.asset as Prospect).id === (candidate as Prospect).id;
-      const pA = a.asset as Player;
-      const pB = candidate as Player;
-      return (pA.mlbam_id && pA.mlbam_id === pB.mlbam_id) || pA.fg_id === pB.fg_id;
-    });
+  const totalCashReceivedM = sourceTeams.reduce((sum, src) => sum + (cashFromSourceM[src] || 0), 0);
 
   const filteredPlayers = availablePlayers
-    .filter((p) => !isSelected(p, false))
+    .filter((p) => (p.team || '').toLowerCase() === activeSource.toLowerCase())
+    .filter((p) => !usedAssetTokens.has(assetToken(p, false)))
     .filter((p) => matchesPosFilter(p.position, posFilter))
     .filter((p) => p.name.toLowerCase().includes(searchQuery.toLowerCase()))
     .sort((a, b) => {
@@ -101,72 +83,55 @@ const TeamPlayerList: React.FC<TeamPlayerListProps> = ({
     });
 
   const filteredProspects = availableProspects
-    .filter((p) => !isSelected(p, true))
+    .filter((p) => (p.org || '').toLowerCase() === activeSource.toLowerCase())
+    .filter((p) => !usedAssetTokens.has(assetToken(p, true)))
     .filter((p) => matchesPosFilter(p.position, posFilter))
     .filter((p) => p.name.toLowerCase().includes(searchQuery.toLowerCase()))
     .sort((a, b) => (b.trade_value || 0) - (a.trade_value || 0));
 
   const packageSum =
-    sendingAssets.reduce((sum, { asset }) => sum + (asset.trade_value ?? 0), 0) +
-    totalCashSentM * 1_000_000;
+    receivingAssets.reduce((sum, { asset }) => sum + (asset.trade_value ?? 0), 0) +
+    totalCashReceivedM * 1_000_000;
 
   return (
-    <div className="bg-white border border-slate-200 flex flex-col overflow-hidden">
+    <div className="bg-white border border-hairline flex flex-col overflow-hidden">
       {/* Panel Header */}
-      <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-2">
+      <div className="px-4 py-3 bg-paper border-b border-hairline flex items-center justify-between gap-2">
         <div className="flex items-center gap-2.5 min-w-0">
-          <TeamLogo team={team} size={22} />
+          <TeamLogo team={receivingTeam} size={22} />
           <div className="min-w-0">
-            <h3 className="font-display font-bold text-slate-900 text-sm uppercase tracking-wide">
-              {team.toUpperCase()} Sends
+            <h3 className="font-bold text-ink text-sm uppercase tracking-wide">
+              {receivingTeam.toUpperCase()} Receives
             </h3>
-            {isMultiDest && destinationTeams ? (
-              <div className="flex items-center gap-1 mt-0.5">
-                <span className="text-[10.5px] text-slate-500">To:</span>
-                {destinationTeams.map((dest) => (
-                  <button
-                    key={dest}
-                    type="button"
-                    onClick={() => onActiveDestinationChange?.(dest)}
-                    className={`px-1.5 py-px text-[10px] font-mono font-semibold border transition-colors ${
-                      currentDest === dest
-                        ? 'bg-navy-700 text-white border-navy-700'
-                        : 'bg-white text-slate-600 border-slate-300 hover:border-slate-500'
-                    }`}
-                  >
-                    {dest.toUpperCase()}
-                  </button>
-                ))}
-              </div>
-            ) : (
-              <p className="text-[11px] text-slate-500">
-                Going to {otherTeam.toUpperCase()}
-              </p>
-            )}
+            <p className="text-[11px] text-slate-500">
+              From {sourceTeams.map((s) => s.toUpperCase()).join(' / ')}
+            </p>
           </div>
         </div>
-        <div className="text-right tabular-nums shrink-0">
-          <div className="text-sm font-bold text-slate-900">
-            {sendingAssets.length > 0 || totalCashSentM > 0 ? formatCurrency(packageSum) : '$0.0M'}
+        <div className="text-right font-mono tabular-nums shrink-0">
+          <div className="text-sm font-bold text-ink">
+            {receivingAssets.length > 0 || totalCashReceivedM > 0
+              ? formatCurrency(packageSum)
+              : '$0.0M'}
           </div>
-          <div className="text-[11px] text-slate-500">
-            {sendingAssets.length} {sendingAssets.length === 1 ? 'asset' : 'assets'}
-            {totalCashSentM > 0 ? ` + $${totalCashSentM.toFixed(1)}M cash` : ''}
+          <div className="text-[10.5px] font-sans text-slate-500">
+            {receivingAssets.length} {receivingAssets.length === 1 ? 'asset' : 'assets'}
+            {totalCashReceivedM > 0 ? ` + $${totalCashReceivedM.toFixed(1)}M cash` : ''}
           </div>
         </div>
       </div>
 
       <div className="p-4 flex flex-col gap-3 flex-1">
-        {/* Selected Outgoing Assets */}
+        {/* Incoming Assets Acquired by this Club */}
         <div className="space-y-1.5 min-h-[48px]">
-          {sendingAssets.length === 0 ? (
-            <div className="flex items-center justify-center h-[48px] bg-slate-50 border border-slate-200 px-3">
+          {receivingAssets.length === 0 ? (
+            <div className="flex items-center justify-center h-[48px] bg-paper border border-hairline px-3">
               <p className="text-slate-500 text-xs text-center">
-                Select {team.toUpperCase()} players below to send to {currentDest.toUpperCase()}
+                Select players below to send to {receivingTeam.toUpperCase()}
               </p>
             </div>
           ) : (
-            sendingAssets.map(({ asset, isProspect }) => {
+            receivingAssets.map(({ asset, isProspect }) => {
               const tv = asset.trade_value ?? 0;
               const isPos = tv >= 0;
               const linkId = isProspect
@@ -179,17 +144,15 @@ const TeamPlayerList: React.FC<TeamPlayerListProps> = ({
                 : `/players/${linkId}`;
               const mlbPlayer = !isProspect ? (asset as Player) : null;
               const prospect = isProspect ? (asset as Prospect) : null;
-              const destCode = isMultiDest
-                ? assetDestinations?.[assetKey(asset, isProspect)] || currentDest
-                : null;
+              const fromTeam = assetOwner(asset, isProspect);
 
               return (
                 <div
                   key={`${isProspect ? 'p' : 'm'}-${linkId}-${asset.name}`}
-                  className="flex items-center gap-2 px-3 py-2 rounded border border-gray-200 bg-[#FAF9F6] hover:bg-gray-50 transition-colors"
+                  className="flex items-center gap-2 px-3 py-2 border border-hairline bg-paper hover:bg-slate-50 transition-colors"
                 >
                   <span
-                    className={`shrink-0 px-1.5 py-0.5 rounded text-[10px] font-bold uppercase ${getPositionBadgeClasses(
+                    className={`shrink-0 px-1.5 py-0.5 text-[10px] font-mono font-bold uppercase ${getPositionBadgeClasses(
                       asset.position
                     )}`}
                   >
@@ -197,13 +160,20 @@ const TeamPlayerList: React.FC<TeamPlayerListProps> = ({
                   </span>
 
                   <div className="flex-1 min-w-0">
-                    <Link
-                      to={playerHref}
-                      className="text-xs font-semibold text-accent-blue hover:underline truncate block"
-                    >
-                      {asset.name}
-                    </Link>
-                    <div className="text-[11px] text-gray-500 truncate">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <Link
+                        to={playerHref}
+                        className="text-xs font-semibold text-navy-700 hover:underline truncate"
+                      >
+                        {asset.name}
+                      </Link>
+                      {isMultiSource && fromTeam && (
+                        <span className="shrink-0 text-[10px] font-mono px-1 py-px border border-slate-300 bg-white text-slate-600">
+                          from {fromTeam.toUpperCase()}
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-[11px] text-slate-500 truncate">
                       {isProspect ? (
                         <>
                           Prospect
@@ -221,30 +191,15 @@ const TeamPlayerList: React.FC<TeamPlayerListProps> = ({
                     </div>
                   </div>
 
-                  {isMultiDest && destCode && (
-                    <button
-                      type="button"
-                      onClick={() => onAssetDestinationToggle?.(asset, isProspect)}
-                      title="Click to switch destination club"
-                      className="shrink-0 px-1.5 py-0.5 text-[10px] font-mono font-semibold border border-slate-300 bg-white hover:border-navy-700 hover:text-navy-700 text-slate-700 transition-colors"
-                    >
-                      &rarr; {destCode.toUpperCase()}
-                    </button>
-                  )}
-
-                  <div className="text-right tabular-nums shrink-0 mr-1">
-                    <span
-                      className={`text-xs font-bold ${
-                        isPos ? 'text-emerald-700' : 'text-red-700'
-                      }`}
-                    >
+                  <div className="text-right font-mono tabular-nums shrink-0 mr-1">
+                    <span className={`text-xs font-semibold ${isPos ? 'text-gain' : 'text-loss'}`}>
                       {formatCurrency(tv)}
                     </span>
                   </div>
 
                   <button
                     onClick={() => onAssetRemove(asset, isProspect)}
-                    className="shrink-0 w-6 h-6 flex items-center justify-center rounded text-gray-400 hover:text-red-600 hover:bg-red-50 transition-colors"
+                    className="shrink-0 w-6 h-6 flex items-center justify-center text-slate-400 hover:text-loss hover:bg-red-50 transition-colors"
                     title="Remove asset"
                     aria-label={`Remove ${asset.name}`}
                   >
@@ -258,81 +213,104 @@ const TeamPlayerList: React.FC<TeamPlayerListProps> = ({
           )}
         </div>
 
-        {/* Cash / Salary Retention Control */}
-        <div className="flex items-center justify-between gap-2 px-3 py-2 rounded border border-gray-200 bg-gray-50/70">
-          <label
-            htmlFor={`cash-${team}`}
-            className="text-[11px] font-medium text-gray-600"
-            title="Cash considerations or salary retained by this club (shifts surplus 1:1)"
-          >
-            {isMultiDest ? `Cash to ${currentDest.toUpperCase()} ($M)` : 'Cash / Salary Retained ($M)'}
-          </label>
-          <div className="flex items-center gap-1.5">
-            <span className="text-xs text-gray-400 font-mono">$</span>
-            <input
-              id={`cash-${team}`}
-              type="number"
-              min="0"
-              max="200"
-              step="1"
-              value={(isMultiDest ? cashSentByDest?.[currentDest] : cashSentM) || ''}
-              onChange={(e) => {
-                const v = parseFloat(e.target.value);
-                const clean = isNaN(v) || v < 0 ? 0 : Math.min(v, 200);
-                if (isMultiDest && onCashSentByDestChange) {
-                  onCashSentByDestChange(currentDest, clean);
-                } else {
-                  onCashSentChange(clean);
-                }
-              }}
-              placeholder="0"
-              className="w-16 bg-white border border-gray-200 rounded px-2 py-1 text-xs text-right font-mono text-gray-900 focus:outline-none focus:border-gray-400 tabular-nums"
-            />
-            <span className="text-[11px] text-gray-400">M</span>
-            {((isMultiDest ? cashSentByDest?.[currentDest] : cashSentM) || 0) > 0 && (
-              <button
-                onClick={() =>
-                  isMultiDest && onCashSentByDestChange
-                    ? onCashSentByDestChange(currentDest, 0)
-                    : onCashSentChange(0)
-                }
-                className="text-[10px] text-gray-400 hover:text-red-600 ml-0.5"
-                title="Clear cash"
-              >
-                &times;
-              </button>
-            )}
-          </div>
-        </div>
+        {/* Partner Roster Picker */}
+        <div className="pt-2.5 border-t border-hairline">
+          {/* Source Club Switcher (3-Team Mode) */}
+          {isMultiSource && (
+            <div className="flex items-center justify-between gap-2 mb-2">
+              <span className="text-[10.5px] font-mono uppercase tracking-wider text-slate-500">
+                Add from:
+              </span>
+              <div className="inline-flex border border-slate-300 bg-white">
+                {sourceTeams.map((src, idx) => (
+                  <button
+                    key={src}
+                    type="button"
+                    onClick={() => {
+                      setSelectedSource(src);
+                      setSearchQuery('');
+                    }}
+                    className={`px-2.5 py-1 text-[11px] font-mono font-semibold flex items-center gap-1.5 transition-colors ${
+                      idx > 0 ? 'border-l border-slate-300' : ''
+                    } ${
+                      activeSource === src
+                        ? 'bg-navy-700 text-white'
+                        : 'text-slate-600 hover:text-ink hover:bg-paper'
+                    }`}
+                  >
+                    <TeamLogo team={src} size={13} />
+                    {src.toUpperCase()}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
 
-        {/* Roster Picker */}
-        <div className="pt-2 border-t border-gray-100">
-          <div className="flex mb-2 bg-gray-100 rounded p-0.5 border border-gray-200">
+          {/* Cash received from active source club */}
+          <div className="flex items-center justify-between gap-2 px-3 py-1.5 mb-2.5 border border-hairline bg-paper">
+            <label
+              htmlFor={`cash-${receivingTeam}-${activeSource}`}
+              className="text-[11px] font-medium text-slate-600"
+              title="Cash considerations or salary retained sent by this club"
+            >
+              Cash from {activeSource.toUpperCase()} ($M)
+            </label>
+            <div className="flex items-center gap-1.5">
+              <span className="text-xs text-slate-400 font-mono">$</span>
+              <input
+                id={`cash-${receivingTeam}-${activeSource}`}
+                type="number"
+                min="0"
+                max="200"
+                step="1"
+                value={cashFromSourceM[activeSource] || ''}
+                onChange={(e) => {
+                  const v = parseFloat(e.target.value);
+                  onCashFromSourceChange(activeSource, isNaN(v) || v < 0 ? 0 : Math.min(v, 200));
+                }}
+                placeholder="0"
+                className="w-16 bg-white border border-slate-300 px-2 py-0.5 text-xs text-right font-mono text-ink focus:outline-none focus:border-navy-700 tabular-nums"
+              />
+              <span className="text-[11px] text-slate-400">M</span>
+              {(cashFromSourceM[activeSource] || 0) > 0 && (
+                <button
+                  onClick={() => onCashFromSourceChange(activeSource, 0)}
+                  className="text-[10px] text-slate-400 hover:text-loss ml-0.5"
+                  title="Clear cash"
+                >
+                  &times;
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* MLB / Prospects Tab */}
+          <div className="flex mb-2 bg-paper p-0.5 border border-hairline">
             <button
               onClick={() => {
                 setActiveTab('mlb');
                 setSearchQuery('');
               }}
-              className={`flex-1 text-xs font-semibold py-1 rounded-sm transition-colors ${
+              className={`flex-1 text-xs font-semibold py-1 transition-colors ${
                 activeTab === 'mlb'
-                  ? 'bg-white text-gray-900 shadow-sm'
-                  : 'text-gray-500 hover:text-gray-800'
+                  ? 'bg-white text-ink border border-hairline'
+                  : 'text-slate-500 hover:text-ink'
               }`}
             >
-              {team.toUpperCase()} MLB ({filteredPlayers.length})
+              {activeSource.toUpperCase()} MLB ({filteredPlayers.length})
             </button>
             <button
               onClick={() => {
                 setActiveTab('prospects');
                 setSearchQuery('');
               }}
-              className={`flex-1 text-xs font-semibold py-1 rounded-sm transition-colors ${
+              className={`flex-1 text-xs font-semibold py-1 transition-colors ${
                 activeTab === 'prospects'
-                  ? 'bg-white text-gray-900 shadow-sm'
-                  : 'text-gray-500 hover:text-gray-800'
+                  ? 'bg-white text-ink border border-hairline'
+                  : 'text-slate-500 hover:text-ink'
               }`}
             >
-              {team.toUpperCase()} Prospects ({filteredProspects.length})
+              {activeSource.toUpperCase()} Prospects ({filteredProspects.length})
             </button>
           </div>
 
@@ -343,10 +321,10 @@ const TeamPlayerList: React.FC<TeamPlayerListProps> = ({
                 <button
                   key={pf}
                   onClick={() => setPosFilter(pf)}
-                  className={`px-2 py-0.5 rounded text-[10px] font-semibold transition-colors ${
+                  className={`px-2 py-0.5 text-[10px] font-mono font-semibold transition-colors ${
                     posFilter === pf
                       ? 'bg-navy-700 text-white'
-                      : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+                      : 'bg-paper text-slate-600 hover:bg-slate-200'
                   }`}
                 >
                   {pf}
@@ -357,7 +335,7 @@ const TeamPlayerList: React.FC<TeamPlayerListProps> = ({
               <select
                 value={sortMode}
                 onChange={(e) => setSortMode(e.target.value as SortMode)}
-                className="text-[11px] bg-white border border-gray-200 rounded px-1.5 py-0.5 text-gray-600 focus:outline-none focus:border-gray-400"
+                className="text-[11px] bg-white border border-hairline px-1.5 py-0.5 text-slate-600 focus:outline-none focus:border-slate-400"
               >
                 <option value="value">Sort: Surplus</option>
                 <option value="control">Sort: Control</option>
@@ -368,7 +346,7 @@ const TeamPlayerList: React.FC<TeamPlayerListProps> = ({
 
           <div className="relative mb-2">
             <svg
-              className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-gray-400 pointer-events-none"
+              className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400 pointer-events-none"
               fill="none"
               viewBox="0 0 24 24"
               stroke="currentColor"
@@ -381,50 +359,53 @@ const TeamPlayerList: React.FC<TeamPlayerListProps> = ({
               type="text"
               placeholder={
                 activeTab === 'mlb'
-                  ? `Search ${team.toUpperCase()} MLB players...`
-                  : `Search ${team.toUpperCase()} prospects...`
+                  ? `Search ${activeSource.toUpperCase()} MLB players...`
+                  : `Search ${activeSource.toUpperCase()} prospects...`
               }
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full bg-white border border-gray-200 rounded pl-8 pr-3 py-1.5 text-xs text-gray-800 placeholder:text-gray-400 focus:outline-none focus:border-gray-400 transition-colors"
+              className="w-full bg-white border border-hairline pl-8 pr-3 py-1.5 text-xs text-ink placeholder:text-slate-400 focus:outline-none focus:border-navy-700 transition-colors"
             />
           </div>
 
-          <div className="bg-white border border-gray-200 rounded max-h-[280px] overflow-y-auto divide-y divide-gray-100">
+          <div className="bg-white border border-hairline max-h-[280px] overflow-y-auto divide-y divide-hairline/70">
             {activeTab === 'mlb' ? (
               filteredPlayers.length === 0 ? (
-                <div className="px-4 py-6 text-center text-gray-400 text-xs">No matching MLB players</div>
+                <div className="px-4 py-6 text-center text-slate-400 text-xs">No matching MLB players</div>
               ) : (
                 filteredPlayers.slice(0, 60).map((player) => {
                   const tv = player.trade_value;
                   const isPos = (tv ?? 0) >= 0;
                   return (
                     <button
-                      key={player.mlbam_id || player.fg_id}
-                      onClick={() => {
-                        onAssetSelect(player, false);
-                        setSearchQuery('');
-                      }}
-                      className="w-full flex items-center gap-2.5 px-3 py-2 text-left hover:bg-amber-50/50 transition-colors"
+                      key={`m-${player.mlbam_id || player.fg_id || player.id}`}
+                      type="button"
+                      onClick={() => onAssetSelect(player, false)}
+                      className="w-full px-3 py-2 text-left hover:bg-paper flex items-center justify-between gap-2 transition-colors group"
                     >
-                      <span
-                        className={`shrink-0 px-1.5 py-0.5 rounded text-[10px] font-bold uppercase ${getPositionBadgeClasses(
-                          player.position
-                        )}`}
-                      >
-                        {player.position}
-                      </span>
-                      <span className="flex-1 text-xs font-medium text-gray-900 truncate">
-                        {player.name}
-                      </span>
-                      {player.years_control != null && (
-                        <span className="text-[11px] text-gray-400 tabular-nums shrink-0">
-                          {player.years_control}y
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span
+                          className={`shrink-0 px-1.5 py-0.5 text-[10px] font-mono font-bold uppercase ${getPositionBadgeClasses(
+                            player.position
+                          )}`}
+                        >
+                          {player.position || '—'}
                         </span>
-                      )}
+                        <div className="min-w-0">
+                          <div className="text-xs font-semibold text-ink group-hover:text-navy-700 truncate">
+                            {player.name}
+                          </div>
+                          <div className="text-[10.5px] text-slate-500 truncate">
+                            {player.years_control != null
+                              ? `${player.years_control}y ctrl`
+                              : player.status || 'MLB'}
+                            {player.age ? ` · Age ${Math.round(player.age)}` : ''}
+                          </div>
+                        </div>
+                      </div>
                       <span
-                        className={`text-xs font-semibold tabular-nums w-16 text-right shrink-0 ${
-                          tv == null ? 'text-gray-400' : isPos ? 'text-emerald-700' : 'text-red-700'
+                        className={`text-xs font-mono font-semibold tabular-nums shrink-0 ${
+                          isPos ? 'text-ink' : 'text-loss'
                         }`}
                       >
                         {formatCurrency(tv)}
@@ -434,31 +415,35 @@ const TeamPlayerList: React.FC<TeamPlayerListProps> = ({
                 })
               )
             ) : filteredProspects.length === 0 ? (
-              <div className="px-4 py-6 text-center text-gray-400 text-xs">No matching prospects</div>
+              <div className="px-4 py-6 text-center text-slate-400 text-xs">No matching prospects</div>
             ) : (
               filteredProspects.slice(0, 60).map((prospect) => (
                 <button
-                  key={prospect.id}
-                  onClick={() => {
-                    onAssetSelect(prospect, true);
-                    setSearchQuery('');
-                  }}
-                  className="w-full flex items-center gap-2.5 px-3 py-2 text-left hover:bg-amber-50/50 transition-colors"
+                  key={`p-${prospect.id}`}
+                  type="button"
+                  onClick={() => onAssetSelect(prospect, true)}
+                  className="w-full px-3 py-2 text-left hover:bg-paper flex items-center justify-between gap-2 transition-colors group"
                 >
-                  <span
-                    className={`shrink-0 px-1.5 py-0.5 rounded text-[10px] font-bold uppercase ${getPositionBadgeClasses(
-                      prospect.position
-                    )}`}
-                  >
-                    {prospect.position}
-                  </span>
-                  <span className="flex-1 text-xs font-medium text-gray-900 truncate">
-                    {prospect.name}
-                  </span>
-                  <span className="text-[10px] text-gray-600 bg-gray-100 border border-gray-200 px-1.5 py-0.5 rounded font-mono shrink-0">
-                    FV {prospect.fv}
-                  </span>
-                  <span className="text-xs font-semibold text-emerald-700 tabular-nums w-16 text-right shrink-0">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span
+                      className={`shrink-0 px-1.5 py-0.5 text-[10px] font-mono font-bold uppercase ${getPositionBadgeClasses(
+                        prospect.position
+                      )}`}
+                    >
+                      {prospect.position || '—'}
+                    </span>
+                    <div className="min-w-0">
+                      <div className="text-xs font-semibold text-ink group-hover:text-navy-700 truncate">
+                        {prospect.name}
+                      </div>
+                      <div className="text-[10.5px] text-slate-500 truncate">
+                        {prospect.fv ? `FV ${prospect.fv}` : 'Prospect'}
+                        {prospect.level ? ` · ${prospect.level}` : ''}
+                        {prospect.top_100 ? ` · #${prospect.top_100}` : ''}
+                      </div>
+                    </div>
+                  </div>
+                  <span className="text-xs font-mono font-semibold text-ink tabular-nums shrink-0">
                     {formatCurrency(prospect.trade_value)}
                   </span>
                 </button>

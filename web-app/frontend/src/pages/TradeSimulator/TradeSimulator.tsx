@@ -106,9 +106,6 @@ const TradeAnalyzer = () => {
   const [copied, setCopied] = useState(false);
   const [quickPlayerQuery, setQuickPlayerQuery] = useState('');
 
-  // Per-club active destination target in 3-team mode
-  const [destChoice, setDestChoice] = useState<Record<SideKey, string>>({ A: '', B: '', C: '' });
-
   useEffect(() => {
     document.title = 'MLB Trade Simulator | BaseballValues';
   }, []);
@@ -168,34 +165,32 @@ const TradeAnalyzer = () => {
     [initialLoading, isThreeTeam, cInParam, players, prospects, teamA, teamB]
   );
 
-  // Outgoing assets per club in 3-team mode + destination map
-  const { teamASending, teamBSending, teamCSending, assetDestMap } = useMemo(() => {
-    const destMap: Record<string, string> = {};
+  // Outgoing assets per club in 3-team mode + global set of already-picked tokens
+  const { teamASending, teamBSending, teamCSending, usedAssetTokens } = useMemo(() => {
+    const used = new Set<string>();
     const aOut: AssetEntry[] = [];
     const bOut: AssetEntry[] = [];
     const cOut: AssetEntry[] = [];
 
-    const register = (items: AssetEntry[], receiverTeam: string | null) => {
-      if (!receiverTeam) return;
+    const register = (items: AssetEntry[]) => {
       for (const item of items) {
         const owner = getAssetOwnerTeam(item.asset, item.isProspect);
-        const tok = encodeAssetToken(item.asset, item.isProspect);
-        destMap[tok] = receiverTeam;
+        used.add(encodeAssetToken(item.asset, item.isProspect));
         if (owner === teamA) aOut.push(item);
         else if (owner === teamB) bOut.push(item);
         else if (owner === teamC) cOut.push(item);
       }
     };
 
-    register(teamAReceiving, teamA);
-    register(teamBReceiving, teamB);
-    register(teamCReceiving, teamC);
+    register(teamAReceiving);
+    register(teamBReceiving);
+    register(teamCReceiving);
 
     return {
       teamASending: aOut,
       teamBSending: bOut,
       teamCSending: cOut,
-      assetDestMap: destMap,
+      usedAssetTokens: used,
     };
   }, [teamAReceiving, teamBReceiving, teamCReceiving, teamA, teamB, teamC]);
 
@@ -567,21 +562,6 @@ const TradeAnalyzer = () => {
     });
   };
 
-  const handleToggleAssetDestination = (
-    senderSide: SideKey,
-    asset: Player | Prospect,
-    isProspect: boolean
-  ) => {
-    const tok = encodeAssetToken(asset, isProspect);
-    const currentDestTeam = assetDestMap[tok];
-    const partnerSides: SideKey[] =
-      senderSide === 'A' ? ['B', 'C'] : senderSide === 'B' ? ['A', 'C'] : ['A', 'B'];
-    const teamOf = (s: SideKey) => (s === 'A' ? teamA : s === 'B' ? teamB : teamC);
-    const targetSide =
-      currentDestTeam === teamOf(partnerSides[0]) ? partnerSides[1] : partnerSides[0];
-    handleAssetAdd(targetSide, asset, isProspect);
-  };
-
   const handleResetTrade = () => {
     const next = new URLSearchParams();
     if (isThreeTeam) next.set('mode', '3');
@@ -662,23 +642,6 @@ const TradeAnalyzer = () => {
   const allTeamsReady = isThreeTeam ? Boolean(teamA && teamB && teamC) : Boolean(teamA && teamB);
   const hasAssets =
     teamAReceiving.length > 0 || teamBReceiving.length > 0 || teamCReceiving.length > 0;
-
-  // Resolve active destination for each club in 3-team mode
-  const activeDestA =
-    destChoice.A && (destChoice.A === teamB || destChoice.A === teamC)
-      ? destChoice.A
-      : teamB || '';
-  const activeDestB =
-    destChoice.B && (destChoice.B === teamA || destChoice.B === teamC)
-      ? destChoice.B
-      : teamA || '';
-  const activeDestC =
-    destChoice.C && (destChoice.C === teamA || destChoice.C === teamB)
-      ? destChoice.C
-      : teamA || '';
-
-  const sideKeyForTeam = (code: string): SideKey =>
-    code === teamA ? 'A' : code === teamB ? 'B' : 'C';
 
   return (
     <div className="bg-white">
@@ -862,134 +825,112 @@ const TradeAnalyzer = () => {
                   <MultiTeamValueDisplay analysis={multiAnalysis} />
                 )}
 
-                {/* Roster Pickers */}
+                {/* Receiving Club Panels — each column shows what that club RECEIVES and browses partner rosters */}
                 {isThreeTeam && teamA && teamB && teamC ? (
                   <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
                     <TeamPlayerList
-                      team={teamA}
-                      otherTeam={activeDestA}
-                      destinationTeams={[teamB, teamC]}
-                      activeDestination={activeDestA}
-                      onActiveDestinationChange={(d) => setDestChoice((prev) => ({ ...prev, A: d }))}
-                      assetDestinations={assetDestMap}
-                      onAssetDestinationToggle={(asset, isP) =>
-                        handleToggleAssetDestination('A', asset, isP)
-                      }
-                      availablePlayers={players.filter(
-                        (p) => p.team?.toLowerCase() === teamA.toLowerCase()
-                      )}
-                      availableProspects={prospects.filter(
-                        (p) => p.org?.toLowerCase() === teamA.toLowerCase()
-                      )}
-                      sendingAssets={teamASending}
-                      onAssetSelect={(asset, isP) =>
-                        handleAssetAdd(sideKeyForTeam(activeDestA), asset, isP)
-                      }
-                      onAssetRemove={(asset, isP) => handleAssetRemove('ANY', asset, isP)}
-                      cashSentM={0}
-                      onCashSentChange={() => {}}
-                      cashSentByDest={{ [teamB]: cashAB, [teamC]: cashAC }}
-                      onCashSentByDestChange={(dest, nextM) =>
-                        dest === teamB
-                          ? writeTradeToUrl({ cAB: nextM })
-                          : writeTradeToUrl({ cAC: nextM })
-                      }
-                    />
-
-                    <TeamPlayerList
-                      team={teamB}
-                      otherTeam={activeDestB}
-                      destinationTeams={[teamA, teamC]}
-                      activeDestination={activeDestB}
-                      onActiveDestinationChange={(d) => setDestChoice((prev) => ({ ...prev, B: d }))}
-                      assetDestinations={assetDestMap}
-                      onAssetDestinationToggle={(asset, isP) =>
-                        handleToggleAssetDestination('B', asset, isP)
-                      }
-                      availablePlayers={players.filter(
-                        (p) => p.team?.toLowerCase() === teamB.toLowerCase()
-                      )}
-                      availableProspects={prospects.filter(
-                        (p) => p.org?.toLowerCase() === teamB.toLowerCase()
-                      )}
-                      sendingAssets={teamBSending}
-                      onAssetSelect={(asset, isP) =>
-                        handleAssetAdd(sideKeyForTeam(activeDestB), asset, isP)
-                      }
-                      onAssetRemove={(asset, isP) => handleAssetRemove('ANY', asset, isP)}
-                      cashSentM={0}
-                      onCashSentChange={() => {}}
-                      cashSentByDest={{ [teamA]: cashBA, [teamC]: cashBC }}
-                      onCashSentByDestChange={(dest, nextM) =>
-                        dest === teamA
+                      receivingTeam={teamA}
+                      sourceTeams={[teamB, teamC]}
+                      availablePlayers={players.filter((p) => {
+                        const t = p.team?.toLowerCase();
+                        return t === teamB || t === teamC;
+                      })}
+                      availableProspects={prospects.filter((p) => {
+                        const o = p.org?.toLowerCase();
+                        return o === teamB || o === teamC;
+                      })}
+                      receivingAssets={teamAReceiving}
+                      usedAssetTokens={usedAssetTokens}
+                      onAssetSelect={(asset, isP) => handleAssetAdd('A', asset, isP)}
+                      onAssetRemove={(asset, isP) => handleAssetRemove('A', asset, isP)}
+                      cashFromSourceM={{ [teamB]: cashBA, [teamC]: cashCA }}
+                      onCashFromSourceChange={(src, nextM) =>
+                        src === teamB
                           ? writeTradeToUrl({ cBA: nextM })
-                          : writeTradeToUrl({ cBC: nextM })
+                          : writeTradeToUrl({ cCA: nextM })
                       }
                     />
 
                     <TeamPlayerList
-                      team={teamC}
-                      otherTeam={activeDestC}
-                      destinationTeams={[teamA, teamB]}
-                      activeDestination={activeDestC}
-                      onActiveDestinationChange={(d) => setDestChoice((prev) => ({ ...prev, C: d }))}
-                      assetDestinations={assetDestMap}
-                      onAssetDestinationToggle={(asset, isP) =>
-                        handleToggleAssetDestination('C', asset, isP)
-                      }
-                      availablePlayers={players.filter(
-                        (p) => p.team?.toLowerCase() === teamC.toLowerCase()
-                      )}
-                      availableProspects={prospects.filter(
-                        (p) => p.org?.toLowerCase() === teamC.toLowerCase()
-                      )}
-                      sendingAssets={teamCSending}
-                      onAssetSelect={(asset, isP) =>
-                        handleAssetAdd(sideKeyForTeam(activeDestC), asset, isP)
-                      }
-                      onAssetRemove={(asset, isP) => handleAssetRemove('ANY', asset, isP)}
-                      cashSentM={0}
-                      onCashSentChange={() => {}}
-                      cashSentByDest={{ [teamA]: cashCA, [teamB]: cashCB }}
-                      onCashSentByDestChange={(dest, nextM) =>
-                        dest === teamA
-                          ? writeTradeToUrl({ cCA: nextM })
+                      receivingTeam={teamB}
+                      sourceTeams={[teamA, teamC]}
+                      availablePlayers={players.filter((p) => {
+                        const t = p.team?.toLowerCase();
+                        return t === teamA || t === teamC;
+                      })}
+                      availableProspects={prospects.filter((p) => {
+                        const o = p.org?.toLowerCase();
+                        return o === teamA || o === teamC;
+                      })}
+                      receivingAssets={teamBReceiving}
+                      usedAssetTokens={usedAssetTokens}
+                      onAssetSelect={(asset, isP) => handleAssetAdd('B', asset, isP)}
+                      onAssetRemove={(asset, isP) => handleAssetRemove('B', asset, isP)}
+                      cashFromSourceM={{ [teamA]: cashAB, [teamC]: cashCB }}
+                      onCashFromSourceChange={(src, nextM) =>
+                        src === teamA
+                          ? writeTradeToUrl({ cAB: nextM })
                           : writeTradeToUrl({ cCB: nextM })
+                      }
+                    />
+
+                    <TeamPlayerList
+                      receivingTeam={teamC}
+                      sourceTeams={[teamA, teamB]}
+                      availablePlayers={players.filter((p) => {
+                        const t = p.team?.toLowerCase();
+                        return t === teamA || t === teamB;
+                      })}
+                      availableProspects={prospects.filter((p) => {
+                        const o = p.org?.toLowerCase();
+                        return o === teamA || o === teamB;
+                      })}
+                      receivingAssets={teamCReceiving}
+                      usedAssetTokens={usedAssetTokens}
+                      onAssetSelect={(asset, isP) => handleAssetAdd('C', asset, isP)}
+                      onAssetRemove={(asset, isP) => handleAssetRemove('C', asset, isP)}
+                      cashFromSourceM={{ [teamA]: cashAC, [teamB]: cashBC }}
+                      onCashFromSourceChange={(src, nextM) =>
+                        src === teamA
+                          ? writeTradeToUrl({ cAC: nextM })
+                          : writeTradeToUrl({ cBC: nextM })
                       }
                     />
                   </div>
                 ) : teamA && teamB ? (
                   <div className="grid md:grid-cols-2 gap-4">
                     <TeamPlayerList
-                      team={teamA}
-                      otherTeam={teamB}
-                      availablePlayers={players.filter(
-                        (p) => p.team?.toLowerCase() === teamA.toLowerCase()
-                      )}
-                      availableProspects={prospects.filter(
-                        (p) => p.org?.toLowerCase() === teamA.toLowerCase()
-                      )}
-                      sendingAssets={teamBReceiving}
-                      onAssetSelect={(asset, isProspect) => handleAssetAdd('B', asset, isProspect)}
-                      onAssetRemove={(asset, isProspect) => handleAssetRemove('B', asset, isProspect)}
-                      cashSentM={bCashM}
-                      onCashSentChange={(nextM) => writeTradeToUrl({ bCash: nextM })}
-                    />
-
-                    <TeamPlayerList
-                      team={teamB}
-                      otherTeam={teamA}
+                      receivingTeam={teamA}
+                      sourceTeams={[teamB]}
                       availablePlayers={players.filter(
                         (p) => p.team?.toLowerCase() === teamB.toLowerCase()
                       )}
                       availableProspects={prospects.filter(
                         (p) => p.org?.toLowerCase() === teamB.toLowerCase()
                       )}
-                      sendingAssets={teamAReceiving}
+                      receivingAssets={teamAReceiving}
+                      usedAssetTokens={usedAssetTokens}
                       onAssetSelect={(asset, isProspect) => handleAssetAdd('A', asset, isProspect)}
                       onAssetRemove={(asset, isProspect) => handleAssetRemove('A', asset, isProspect)}
-                      cashSentM={aCashM}
-                      onCashSentChange={(nextM) => writeTradeToUrl({ aCash: nextM })}
+                      cashFromSourceM={{ [teamB]: aCashM }}
+                      onCashFromSourceChange={(_src, nextM) => writeTradeToUrl({ aCash: nextM })}
+                    />
+
+                    <TeamPlayerList
+                      receivingTeam={teamB}
+                      sourceTeams={[teamA]}
+                      availablePlayers={players.filter(
+                        (p) => p.team?.toLowerCase() === teamA.toLowerCase()
+                      )}
+                      availableProspects={prospects.filter(
+                        (p) => p.org?.toLowerCase() === teamA.toLowerCase()
+                      )}
+                      receivingAssets={teamBReceiving}
+                      usedAssetTokens={usedAssetTokens}
+                      onAssetSelect={(asset, isProspect) => handleAssetAdd('B', asset, isProspect)}
+                      onAssetRemove={(asset, isProspect) => handleAssetRemove('B', asset, isProspect)}
+                      cashFromSourceM={{ [teamA]: bCashM }}
+                      onCashFromSourceChange={(_src, nextM) => writeTradeToUrl({ bCash: nextM })}
                     />
                   </div>
                 ) : null}
