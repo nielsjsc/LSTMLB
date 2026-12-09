@@ -885,6 +885,9 @@ def _load_cots_salary() -> Dict[tuple, int]:
                         continue
                     if tfs <= 0:
                         continue
+                    # Cot's CSVs store league-minimum / sub-$1M salaries in $K (e.g., 555 -> $555,000)
+                    if tfs < 50_000:
+                        tfs *= 1_000
                     name_lc = name.lower()
                     key = (name_lc, team, year)
                     # Keep the maximum (main contract, not deferred splits)
@@ -1203,6 +1206,8 @@ def _link_prospect_ids(trades: List[Dict[str, Any]], db=None) -> None:
         db = SessionLocal()
         close_db = True
     try:
+        from app.models.historical import HistoricalPlayer
+
         active_prospects = (
             db.query(Prospect)
             .filter(Prospect.year == PROSPECT_DEFAULT_YEAR, Prospect.has_mlb == False)  # noqa: E712
@@ -1210,6 +1215,8 @@ def _link_prospect_ids(trades: List[Dict[str, Any]], db=None) -> None:
         )
         mlb_player_ids = {
             int(r[0]) for r in db.query(Player.mlbam_id).filter(Player.mlbam_id.isnot(None)).distinct().all()
+        } | {
+            int(r[0]) for r in db.query(HistoricalPlayer.mlbam).filter(HistoricalPlayer.mlbam.isnot(None)).distinct().all()
         }
         milb_hit_rows = db.query(MiLBHittingStats).order_by(MiLBHittingStats.season.desc(), MiLBHittingStats.pa.desc()).all()
         milb_pit_rows = db.query(MiLBPitchingStats).order_by(MiLBPitchingStats.season.desc(), MiLBPitchingStats.ip.desc()).all()
