@@ -13,8 +13,10 @@ if str(backend_dir) not in sys.path:
 # Change to absolute imports
 from app.database import get_db
 from app.models.prospect import Prospect
+from app.models.player import Player
 from app.models.milb_stats import MiLBHittingStats, MiLBPitchingStats
-from app.config import PROSPECT_YEARS, PROSPECT_DEFAULT_YEAR, PROSPECT_YEAR_START, PROSPECT_YEAR_END
+from app.config import CURRENT_YEAR, PROSPECT_YEARS, PROSPECT_DEFAULT_YEAR, PROSPECT_YEAR_START, PROSPECT_YEAR_END
+from sqlalchemy import and_
 from typing import Optional, List
 
 router = APIRouter()
@@ -45,7 +47,58 @@ async def get_prospects(
     db: Session = Depends(get_db),
 ) -> dict:
     try:
-        query = db.query(Prospect)
+        use_live_mlb = (year == PROSPECT_DEFAULT_YEAR) and (not slim)
+
+        if use_live_mlb:
+            # On the most current prospect list, debuted prospects (has_mlb=True)
+            # display and sort by their live MLB ROS trade_value so the list matches
+            # their /players/{mlbam_id} page. Historical lists keep value-at-the-time.
+            mlb_sub = (
+                db.query(
+                    Player.mlbam_id.label("mlb_mlbam_id"),
+                    func.max(Player.trade_value).label("mlb_trade_value"),
+                    func.max(Player.trade_value_p10).label("mlb_trade_value_p10"),
+                    func.max(Player.trade_value_p50).label("mlb_trade_value_p50"),
+                    func.max(Player.trade_value_p90).label("mlb_trade_value_p90"),
+                )
+                .filter(
+                    Player.year == CURRENT_YEAR,
+                    Player.projection_type == "ros",
+                    Player.mlbam_id.isnot(None),
+                    Player.trade_value.isnot(None),
+                )
+                .group_by(Player.mlbam_id)
+                .subquery()
+            )
+            eff_tv = case(
+                (and_(Prospect.has_mlb == True, mlb_sub.c.mlb_trade_value.isnot(None)), mlb_sub.c.mlb_trade_value),  # noqa: E712
+                else_=Prospect.trade_value,
+            )
+            eff_p10 = case(
+                (and_(Prospect.has_mlb == True, mlb_sub.c.mlb_trade_value.isnot(None)), mlb_sub.c.mlb_trade_value_p10),  # noqa: E712
+                else_=Prospect.trade_value_p10,
+            )
+            eff_p50 = case(
+                (and_(Prospect.has_mlb == True, mlb_sub.c.mlb_trade_value.isnot(None)), mlb_sub.c.mlb_trade_value_p50),  # noqa: E712
+                else_=Prospect.trade_value_p50,
+            )
+            eff_p90 = case(
+                (and_(Prospect.has_mlb == True, mlb_sub.c.mlb_trade_value.isnot(None)), mlb_sub.c.mlb_trade_value_p90),  # noqa: E712
+                else_=Prospect.trade_value_p90,
+            )
+            query = db.query(
+                Prospect,
+                eff_tv.label("eff_tv"),
+                eff_p10.label("eff_p10"),
+                eff_p50.label("eff_p50"),
+                eff_p90.label("eff_p90"),
+                mlb_sub.c.mlb_trade_value.label("mlb_tv_raw"),
+            ).outerjoin(mlb_sub, Prospect.mlbam_id == mlb_sub.c.mlb_mlbam_id)
+        else:
+            eff_tv = Prospect.trade_value
+            eff_p10 = Prospect.trade_value_p10
+            eff_p90 = Prospect.trade_value_p90
+            query = db.query(Prospect)
 
         if player_type == "pitcher":
             query = query.filter(Prospect.position.ilike("%p%"))
@@ -91,9 +144,9 @@ async def get_prospects(
             "eta": Prospect.eta,
             "age": Prospect.age,
             "fv": Prospect.fv,
-            "trade_value": Prospect.trade_value,
-            "trade_value_p10": Prospect.trade_value_p10,
-            "trade_value_p90": Prospect.trade_value_p90,
+            "trade_value": eff_tv,
+            "trade_value_p10": eff_p10,
+            "trade_value_p90": eff_p90,
             "composite": Prospect.composite,
             "top_100": Prospect.top_100,
             "org_rank": Prospect.org_rank,
@@ -115,10 +168,28 @@ async def get_prospects(
             else:
                 query = query.order_by(nullslast(sort_attr.asc()))
         else:
-            query = query.order_by(nullslast(Prospect.trade_value.desc()))
+            query = query.order_by(nullslast(eff_tv.desc()))
 
         total_count = query.count()
-        prospects = query.offset((page - 1) * page_size).limit(page_size).all()
+        raw_rows = query.offset((page - 1) * page_size).limit(page_size).all()
+
+        # Unpack rows and attach effective MLB values when on the current list
+        live_overrides: dict = {}
+        if use_live_mlb:
+            prospects = []
+            for row in raw_rows:
+                p = row[0]
+                prospects.append(p)
+                if p.has_mlb and row.mlb_tv_raw is not None:
+                    live_overrides[p.id] = {
+                        "trade_value": row.eff_tv,
+                        "trade_value_p10": row.eff_p10,
+                        "trade_value_p50": row.eff_p50,
+                        "trade_value_p90": row.eff_p90,
+                        "value_source": "mlb",
+                    }
+        else:
+            prospects = raw_rows
 
         stats_by_fg = {}
         if view in ("stats", "all_stats") and not slim:
@@ -236,6 +307,7 @@ async def get_prospects(
         else:
             players_list = []
             for p in prospects:
+                ovr = live_overrides.get(p.id)
                 entry = {
                     "id": p.id,
                     "fg_id": p.fg_id,
@@ -249,10 +321,11 @@ async def get_prospects(
                     "age": p.age,
                     "fv": p.fv,
                     "has_mlb": p.has_mlb,
-                    "trade_value": p.trade_value,
-                    "trade_value_p10": p.trade_value_p10,
-                    "trade_value_p50": p.trade_value_p50,
-                    "trade_value_p90": p.trade_value_p90,
+                    "trade_value": ovr["trade_value"] if ovr else p.trade_value,
+                    "trade_value_p10": ovr["trade_value_p10"] if ovr else p.trade_value_p10,
+                    "trade_value_p50": ovr["trade_value_p50"] if ovr else p.trade_value_p50,
+                    "trade_value_p90": ovr["trade_value_p90"] if ovr else p.trade_value_p90,
+                    "value_source": "mlb" if ovr else "prospect",
                     "composite": p.composite,
                     "top_100": p.top_100,
                     "org_rank": p.org_rank,

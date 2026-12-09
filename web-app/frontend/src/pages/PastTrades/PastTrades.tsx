@@ -22,10 +22,10 @@ const fmtDollars = (n: number | null | undefined, signed = false) => {
 };
 
 const STAGE_META: Record<EvaluationConfidence, { label: string; cls: string }> = {
-  definitive: { label: 'Final', cls: 'bg-gray-100 text-gray-600 border-gray-200' },
-  maturing: { label: 'Developing', cls: 'bg-sky-50 text-sky-700 border-sky-200' },
-  early: { label: 'Early', cls: 'bg-amber-50 text-amber-800 border-amber-200' },
-  projected: { label: 'Projected', cls: 'bg-indigo-50 text-indigo-700 border-indigo-200' },
+  definitive: { label: 'Final', cls: 'text-slate-600 border-slate-300 bg-white' },
+  maturing: { label: 'Developing', cls: 'text-slate-600 border-slate-300 bg-white' },
+  early: { label: 'Early', cls: 'text-slate-600 border-slate-300 bg-white' },
+  projected: { label: 'Projected', cls: 'text-slate-600 border-slate-300 border-dashed bg-paper' },
 };
 
 const MLB_TEAMS = [
@@ -70,26 +70,26 @@ function TradeCard({ trade }: { trade: PastTradeSummary }) {
       className="block bg-white border border-slate-200 hover:border-slate-300 transition-colors overflow-hidden group"
     >
       {/* Card Header */}
-      <div className="px-4 py-2.5 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+      <div className="px-4 py-2 bg-paper border-b border-hairline flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2 flex-wrap">
-          <span className="text-xs font-semibold text-gray-800 tabular-nums">
+          <span className="text-xs font-semibold text-ink tabular-nums">
             {fmtDate(trade.date)}
           </span>
-          <span className={`text-[10px] font-medium px-1.5 py-0.5 rounded border ${stage.cls}`}>
+          <span className={`text-[10px] font-mono uppercase tracking-wider px-1.5 py-px border ${stage.cls}`}>
             {stage.label}
           </span>
           {trade.n_teams > 2 && (
-            <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-gray-100 text-gray-600 border border-gray-200">
+            <span className="text-[10px] font-mono uppercase tracking-wider px-1.5 py-px border border-slate-300 text-slate-600 bg-white">
               {trade.n_teams}-Team
             </span>
           )}
           {trade.has_cash && (
-            <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-gray-100 text-gray-500 border border-gray-200">
+            <span className="text-[10px] font-mono uppercase tracking-wider px-1.5 py-px border border-slate-200 text-slate-500">
               Cash
             </span>
           )}
           {trade.has_ptbnl && (
-            <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-gray-100 text-gray-500 border border-gray-200">
+            <span className="text-[10px] font-mono uppercase tracking-wider px-1.5 py-px border border-slate-200 text-slate-500">
               PTBNL
             </span>
           )}
@@ -98,20 +98,20 @@ function TradeCard({ trade }: { trade: PastTradeSummary }) {
         <div className="flex items-center gap-3 text-xs tabular-nums">
           {!isClose && trade.winner ? (
             <span className="inline-flex items-center gap-1.5">
-              <span className="font-semibold text-gray-900">{trade.winner}</span>
-              <span className="font-semibold text-emerald-700">
+              <span className="font-semibold text-ink">{trade.winner}</span>
+              <span className="font-mono font-semibold text-gain">
                 +{fmtDollars(absSurplusGap)}
               </span>
             </span>
           ) : (
-            <span className="text-gray-500 font-medium">Even value</span>
+            <span className="text-slate-500 font-medium">Even value</span>
           )}
-          <span className="text-gray-300">|</span>
-          <span className="text-gray-500">
+          <span className="text-slate-300">|</span>
+          <span className="text-slate-500 font-mono text-[11px]">
             {fmtWar(isProjected ? (trade.projected_total_war ?? trade.total_trade_war) : trade.total_trade_war)}{' '}
             {isProjected ? 'proj WAR' : 'WAR'}
           </span>
-          <span className="text-gray-300 group-hover:text-gray-500 transition-colors">&rarr;</span>
+          <span className="text-slate-300 group-hover:text-ink transition-colors">&rarr;</span>
         </div>
       </div>
 
@@ -174,7 +174,7 @@ function TradeCard({ trade }: { trade: PastTradeSummary }) {
                       <div className="flex items-center gap-1.5 min-w-0">
                         <span className="text-gray-800 font-medium truncate">{p.name}</span>
                         {p.prospect_fv && (
-                          <span className="text-[10px] font-mono font-semibold px-1 py-0.25 rounded bg-amber-50 text-amber-800 border border-amber-200/80 shrink-0">
+                          <span className="text-[10px] font-mono font-medium px-1 py-px border border-slate-300 text-slate-600 shrink-0">
                             FV {p.prospect_fv}
                           </span>
                         )}
@@ -208,8 +208,9 @@ function TradeCard({ trade }: { trade: PastTradeSummary }) {
 export default function PastTrades() {
   const [searchParams, setSearchParams] = useSearchParams();
 
-  const viewMode: 'notable' | 'all' = searchParams.get('view') === 'all' ? 'all' : 'notable';
-  const defaultSort = viewMode === 'notable' ? 'surplus_diff' : 'date';
+  // Default to All Trades sorted by Most Recent; Notable also defaults to Most Recent
+  const viewMode: 'all' | 'notable' = searchParams.get('view') === 'notable' ? 'notable' : 'all';
+  const defaultSort = 'date';
   const sortBy = searchParams.get('sort') || defaultSort;
   const sortDir: 'asc' | 'desc' = searchParams.get('dir') === 'asc' ? 'asc' : 'desc';
   const teamFilter = searchParams.get('team') || '';
@@ -248,7 +249,7 @@ export default function PastTrades() {
   };
 
   const hasFilters = Boolean(
-    viewMode !== 'notable' ||
+    viewMode !== 'all' ||
       teamFilter ||
       yearFilter !== '' ||
       confidenceFilter ||
@@ -281,42 +282,42 @@ export default function PastTrades() {
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 py-7">
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 mb-4">
-        <h1 className="text-2xl font-bold text-gray-900 tracking-tight font-display">
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 pb-3 mb-4 border-b-2 border-navy-700">
+        <h1 className="text-[28px] font-bold text-ink tracking-tight font-display leading-none">
           Past Trades
         </h1>
-        <div className="text-xs text-gray-500 tabular-nums shrink-0">
+        <div className="text-xs font-mono text-slate-500 tabular-nums shrink-0">
           {loading ? 'Updating…' : `${total.toLocaleString()} trades`}
         </div>
       </div>
 
-      {/* Filter Toolbar */}
-      <div className="bg-white border border-gray-200 rounded-md px-3.5 py-2.5 mb-4 shadow-card">
+      {/* Filter Toolbar — flat architectural strip */}
+      <div className="bg-paper border border-hairline px-3.5 py-2.5 mb-5">
         <div className="flex flex-wrap items-center gap-2.5">
-          <div className="inline-flex rounded border border-gray-200 bg-gray-50 p-0.5">
+          <div className="inline-flex border border-slate-300 bg-white">
             <button
               onClick={() =>
                 updateParams({ view: undefined, sort: undefined, dir: undefined, page: undefined })
               }
-              className={`px-3 py-1 rounded-sm text-xs font-semibold transition-colors ${
-                viewMode === 'notable'
-                  ? 'bg-navy-700 text-white shadow-sm'
-                  : 'text-gray-600 hover:text-gray-900'
-              }`}
-            >
-              Notable
-            </button>
-            <button
-              onClick={() =>
-                updateParams({ view: 'all', sort: undefined, dir: undefined, page: undefined })
-              }
-              className={`px-3 py-1 rounded-sm text-xs font-semibold transition-colors ${
+              className={`px-3 py-1 text-xs font-semibold transition-colors ${
                 viewMode === 'all'
-                  ? 'bg-navy-700 text-white shadow-sm'
-                  : 'text-gray-600 hover:text-gray-900'
+                  ? 'bg-navy-700 text-white'
+                  : 'text-slate-600 hover:text-ink'
               }`}
             >
               All Trades
+            </button>
+            <button
+              onClick={() =>
+                updateParams({ view: 'notable', sort: undefined, dir: undefined, page: undefined })
+              }
+              className={`px-3 py-1 text-xs font-semibold border-l border-slate-300 transition-colors ${
+                viewMode === 'notable'
+                  ? 'bg-navy-700 text-white'
+                  : 'text-slate-600 hover:text-ink'
+              }`}
+            >
+              Notable
             </button>
           </div>
 

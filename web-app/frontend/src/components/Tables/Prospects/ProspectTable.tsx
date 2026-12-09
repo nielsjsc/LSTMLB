@@ -136,12 +136,25 @@ const ProspectsTable: React.FC<ProspectsTableProps> = ({
     switch (key) {
       case 'name': {
         const href = getPlayerHref(p);
-        return href ? (
-          <Link to={href} className="text-slate-900 hover:text-accent-blue font-semibold transition-colors">
-            {p.name}
-          </Link>
-        ) : (
-          <span className="text-slate-800 font-medium">{p.name}</span>
+        const isLiveMlb = (p as unknown as { value_source?: string }).value_source === 'mlb';
+        return (
+          <span className="inline-flex items-center gap-1.5">
+            {href ? (
+              <Link to={href} className="text-ink hover:text-navy-700 hover:underline font-semibold transition-colors">
+                {p.name}
+              </Link>
+            ) : (
+              <span className="text-ink font-medium">{p.name}</span>
+            )}
+            {isLiveMlb && (
+              <span
+                title="Showing current MLB valuation"
+                className="text-[9px] font-mono font-semibold uppercase tracking-wider px-1 py-px border border-slate-300 text-slate-600"
+              >
+                MLB
+              </span>
+            )}
+          </span>
         );
       }
       case 'org':
