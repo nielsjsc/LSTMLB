@@ -191,14 +191,9 @@ def _load_current_season_stats(idfg: int, db: Session = None) -> Optional[Dict[s
     # Attach actual current-season production_value, salary_cost, and annual_surplus
     # (so completed/late-season rows don't show $0.0M from the 0%-remaining ROS projection)
     if result:
-        try:
-            auto_train_dir = _PROJECT_ROOT / "auto_train_models"
-            if str(auto_train_dir) not in sys.path:
-                sys.path.insert(0, str(auto_train_dir))
-            from value_determination.config import Config
-
-            actual_salary = 0.0
-            if db is not None:
+        actual_salary = None
+        if db is not None:
+            try:
                 pre_row = (
                     db.query(Player.salary_cost)
                     .filter(
@@ -222,35 +217,51 @@ def _load_current_season_stats(idfg: int, db: Session = None) -> Optional[Dict[s
                     )
                     if ros_row and ros_row[0] is not None:
                         actual_salary = float(ros_row[0])
+            except Exception as e:
+                logger.warning(f"Failed to query current-season salary for {idfg}: {e}")
 
-            bat_entry = result.get("batting")
-            if bat_entry and bat_entry.get("war") is not None:
-                b_war = float(bat_entry["war"])
-                b_val = (
-                    float(Config.Market.calculate_production_value(b_war, CURRENT_YEAR, player_role="Batter"))
-                    if b_war > 0
-                    else 0.0
-                )
-                bat_entry["production_value"] = round(b_val, 2)
-                bat_entry["salary_cost"] = round(actual_salary, 2)
-                bat_entry["annual_surplus"] = round(b_val - actual_salary, 2)
+        calc_fn = None
+        try:
+            auto_train_dir = _PROJECT_ROOT / "auto_train_models"
+            if auto_train_dir.exists() and str(auto_train_dir) not in sys.path:
+                sys.path.insert(0, str(auto_train_dir))
+            from value_determination.config import Config
+            calc_fn = Config.Market.calculate_production_value
+        except Exception:
+            calc_fn = None
 
-            pit_entry = result.get("pitching")
-            if pit_entry and pit_entry.get("war") is not None:
-                p_war = float(pit_entry["war"])
-                p_g = float(pit_entry.get("g") or 0)
-                p_gs = float(pit_entry.get("gs") or 0)
-                p_role = "SP" if (p_gs >= 5 and p_g > 0 and p_gs >= 0.4 * p_g) else "RP"
-                p_val = (
-                    float(Config.Market.calculate_production_value(p_war, CURRENT_YEAR, player_role=p_role))
-                    if p_war > 0
-                    else 0.0
-                )
-                pit_entry["production_value"] = round(p_val, 2)
-                pit_entry["salary_cost"] = round(actual_salary, 2)
-                pit_entry["annual_surplus"] = round(p_val - actual_salary, 2)
-        except Exception as e:
-            logger.warning(f"Failed to compute current-season production value for {idfg}: {e}")
+        def _populate_entry_value(entry: dict, role: str) -> None:
+            if not entry:
+                return
+            pre_val = entry.get("war_value")
+            pre_sal = entry.get("salary")
+            sal = float(pre_sal) if pre_sal is not None else float(actual_salary or 0.0)
+            if pre_val is not None:
+                val = float(pre_val)
+            elif entry.get("war") is not None:
+                w = float(entry["war"])
+                if w <= 0:
+                    val = 0.0
+                elif calc_fn is not None:
+                    val = float(calc_fn(w, CURRENT_YEAR, player_role=role))
+                else:
+                    val = max(0.0, w * 10_500_000.0)
+            else:
+                val = 0.0
+            entry["production_value"] = round(val, 2)
+            entry["salary_cost"] = round(sal, 2)
+            entry["annual_surplus"] = round(val - sal, 2)
+
+        bat_entry = result.get("batting")
+        if bat_entry:
+            _populate_entry_value(bat_entry, "Batter")
+
+        pit_entry = result.get("pitching")
+        if pit_entry:
+            p_g = float(pit_entry.get("g") or 0)
+            p_gs = float(pit_entry.get("gs") or 0)
+            p_role = "SP" if (p_gs >= 5 and p_g > 0 and p_gs >= 0.4 * p_g) else "RP"
+            _populate_entry_value(pit_entry, p_role)
 
     return result if result else None
 
