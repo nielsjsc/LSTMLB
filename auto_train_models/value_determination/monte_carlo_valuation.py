@@ -407,6 +407,7 @@ def calculate_trade_values(
     peak3_wars: list[float] = []
     sigma_boost_list = []
     epistemic_credit_list = []
+    breakout_ceiling_list = []
 
     rpw = float(Config.WAR.RPW)
 
@@ -539,12 +540,14 @@ def calculate_trade_values(
 
         # Upstream Causal Kalman (with Fay-Herriot Empirical Bayes FV x Youth priors)
         # is the single source of truth for expected talent `mu_w`.
-        # Monte Carlo only prices posterior uncertainty (Jovanovic employer learning /
+        # Monte Carlo prices posterior uncertainty (Jovanovic employer learning /
         # Prasad-Rao small-sample variance): low-sample elite prospects carry wider
-        # upside dispersion (`elite_sigma_boost`) and softer epistemic risk discounting.
+        # upside dispersion (`elite_sigma_boost`), softer epistemic risk discounting,
+        # and a persistent true-talent breakout ceiling (`youth_breakout_ceiling`).
         pinfo_up = recent_prospects.get(int(pid))
         elite_sigma_boost = 1.0
         elite_epistemic_credit = 0.0
+        youth_breakout_ceiling = 0.0
         if pinfo_up is not None and base_age <= 25.5:
             fv_num = float(pinfo_up.get("fv") or 0.0)
             t100 = pinfo_up.get("top_100")
@@ -558,6 +561,11 @@ def calculate_trade_values(
                     fv_upside_scale = float(np.clip((eff_fv - 50.0) / 20.0, 0.0, 1.0))
                     elite_sigma_boost = 1.0 + 0.45 * fv_upside_scale * rem_scout
                     elite_epistemic_credit = 0.45 * fv_upside_scale * rem_scout
+
+                # Persistent true-talent breakout ceiling for young (<=25.5) FV>=55 players:
+                # FV 55 -> 4.0 WAR, FV 60 -> 5.4 WAR, FV 65 -> 6.8 WAR, FV 70 -> 8.2 WAR
+                if role in ("Batter", "SP"):
+                    youth_breakout_ceiling = (4.0 if role == "Batter" else 3.6) + 1.4 * fv_steps
 
         player_ids.append(int(pid))
         player_roles.append(role)
@@ -575,6 +583,7 @@ def calculate_trade_values(
         peak3_wars.append(c_peak3)
         sigma_boost_list.append(elite_sigma_boost)
         epistemic_credit_list.append(elite_epistemic_credit)
+        breakout_ceiling_list.append(youth_breakout_ceiling)
 
     N = len(player_ids)
     if N == 0:
@@ -620,11 +629,30 @@ def calculate_trade_values(
         rp_row = np.array([get_min_salary_for_year(int(y), lbl, player_role="RP") for y in years_grid])
         arb_floor_by_code[c] = np.where((role_codes == 2)[:, None], rp_row[None, :], bat_row[None, :])
 
-    # ── 1. Simulate Martingale AR(1) shocks (empirically heavy-tailed Student-t df=7 for batters) ──
+    # ── 1. Simulate Permanent True-Talent (theta_i) + Transient AR(1) shocks ──
+    # Decomposing career uncertainty into a persistent true-talent draw `eta_perm` (N, M)
+    # and transient year-to-year AR(1) noise `z_ar1` (N, M, T) preserves total marginal
+    # variance `sigma_it^2` while pricing the real-option value of multi-year breakouts
+    # on young, unproven players (Jovanovic employer-learning).
     eps_norm = rng.standard_normal((N, M, T))
     t_df = 7.0
     eps_t = np.clip(rng.standard_t(t_df, size=(N, M, T)) * math.sqrt((t_df - 2.0) / t_df), -4.5, 4.5)
     eps = np.where((role_codes == 0)[:, None, None], eps_t, eps_norm)
+
+    eta_perm_norm = rng.standard_normal((N, M))
+    eta_perm_t = np.clip(rng.standard_t(t_df, size=(N, M)) * math.sqrt((t_df - 2.0) / t_df), -4.0, 4.5)
+    eta_perm = np.where((role_codes == 0)[:, None], eta_perm_t, eta_perm_norm)  # (N, M)
+
+    # Permanent true-talent variance share `w_perm` in [0.10, 0.48]:
+    # High for young, low-PA/IP players whose true career ceiling is still unknown;
+    # low (~0.10) for established veterans whose true talent is already revealed.
+    perm_k = np.where(role_codes == 0, 1200.0, np.where(role_codes == 1, 300.0, 100.0))
+    base_age_arr = ages[:, 0]
+    youth_perm_w = np.clip((30.0 - base_age_arr) / 8.0, 0.0, 1.0)
+    sample_perm_w = np.exp(-np.array(career_vols, dtype=float) / perm_k)
+    w_perm = 0.10 + 0.38 * sample_perm_w * (0.35 + 0.65 * youth_perm_w)  # (N,)
+    perm_amp = np.sqrt(w_perm)[:, None, None]                             # (N, 1, 1)
+    trans_amp = np.sqrt(1.0 - w_perm)[:, None, None]                      # (N, 1, 1)
 
     rho = mc_cfg.AR1_RHO
     innov_scale = math.sqrt(max(0.0, 1.0 - rho * rho))
@@ -656,21 +684,23 @@ def calculate_trade_values(
     talent_mod = (0.42 + 0.58 * np.clip(np.maximum(ref_war, 0.0) / star_war_scale, 0.0, 1.0)) * mvp_peak_mult
     sigma_it = player_sigma[:, None] * pt_full * talent_mod                                  # (N, T)
 
-    # Exact marginal variance of the AR(1) shock process z_{i,t} for Martingale conservation
+    # Exact marginal variance of the combined permanent + transient AR(1) shock process
     s_var = np.zeros((N, T), dtype=float)
     s_var[:, 0] = sigma_it[:, 0] ** 2
     for t in range(1, T):
         s_var[:, t] = (rho * rho) * s_var[:, t - 1] + (1.0 - rho * rho) * (sigma_it[:, t] ** 2)
-    s_marginal = np.sqrt(np.maximum(s_var, 1e-12))
+    s_marginal = np.sqrt(np.maximum(w_perm[:, None] * (sigma_it ** 2) + (1.0 - w_perm[:, None]) * s_var, 1e-12))
 
     # Solve Martingale location `m_loc` so E[max(m_loc + z, 0)] == max(ref_war, 0) strictly
     # (zero double-counted post-30 survival haircut; aging is already embedded in mu_war)
     m_loc = _solve_martingale_location(np.maximum(ref_war, 0.0), s_marginal)  # (N, T)
 
-    z = np.zeros((N, M, T), dtype=float)
-    z[:, :, 0] = sigma_it[:, 0][:, None] * eps[:, :, 0]
+    z_ar1 = np.zeros((N, M, T), dtype=float)
+    z_ar1[:, :, 0] = sigma_it[:, 0][:, None] * eps[:, :, 0]
     for t in range(1, T):
-        z[:, :, t] = rho * z[:, :, t - 1] + sigma_it[:, t][:, None] * innov_scale * eps[:, :, t]
+        z_ar1[:, :, t] = rho * z_ar1[:, :, t - 1] + sigma_it[:, t][:, None] * innov_scale * eps[:, :, t]
+
+    z = perm_amp * (sigma_it[:, None, :] * eta_perm[:, :, None]) + trans_amp * z_ar1
 
     # Proven-MVP right-tail rebound ceiling (2016-2025 empirical: 5.0+ peak-WAR stars coming off
     # an injury/down season retain a right-skewed rebound tail toward their demonstrated peak).
@@ -683,6 +713,22 @@ def calculate_trade_values(
         # Positive-only persistent rebound draw (zero downside distortion; prices MVP upside via Jensen's inequality)
         z_norm_unit = z / np.maximum(s_marginal[:, None, :], 1e-6)
         z = z + np.maximum(z_norm_unit, 0.0) * (0.22 * rebound_gap[:, None, :])
+
+    # Young High-Pedigree Persistent Breakout Tail (mirror-image of MVP rebound for age<=25.5, FV>=55):
+    # Captures right-skewed superstar breakout probability (e.g. Roman Anthony age-22 FV 60/65
+    # becoming a sustained 5.5-6.5 WAR hitter across a long-term extension) without inflating
+    # his median 2027 point forecast or giving free upside to sub-regular (<1.5 WAR) players.
+    ceil_arr = np.array(breakout_ceiling_list, dtype=float)[:, None]        # (N, 1)
+    viability_thresh = np.where(role_codes == 0, 1.5, 1.2)[:, None]         # (N, 1)
+    youth_breakout_w = np.clip((26.0 - base_age_arr) / 4.0, 0.0, 1.0) * sample_perm_w  # (N,)
+    breakout_gap = np.where(
+        (ceil_arr > 0.0) & (ref_war >= viability_thresh),
+        np.maximum(0.0, ceil_arr - np.maximum(ref_war, 0.0)),
+        0.0,
+    )  # (N, T)
+    if (breakout_gap > 0.25).any():
+        # Driven by the permanent true-talent draw `eta_perm > 0` so breakouts persist across control years
+        z = z + np.maximum(eta_perm, 0.0)[:, :, None] * (0.45 * youth_breakout_w[:, None, None] * breakout_gap[:, None, :])
 
     sim_war = m_loc[:, None, :] + z
     s_rem_0 = sigma_it[:, 0] * np.sqrt(np.clip(rem_frac_arr, 0.0, 1.0))

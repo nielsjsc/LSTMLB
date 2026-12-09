@@ -153,7 +153,9 @@ def export_value_data(
     else:
         missing_mlb = export_df["mlbam_id"].isna()
         if missing_mlb.any():
-            export_df.loc[missing_mlb, "mlbam_id"] = export_df.loc[missing_mlb, "fg_id"].map(fg_to_mlbam)
+            export_df.loc[missing_mlb, "mlbam_id"] = pd.to_numeric(
+            export_df.loc[missing_mlb, "fg_id"].map(fg_to_mlbam), errors="coerce"
+        )
     export_df["mlbam_id"] = pd.to_numeric(export_df["mlbam_id"], errors="coerce").astype("Int64")
 
     export_df["team"] = export_df["team"].map(normalize_team_code)
