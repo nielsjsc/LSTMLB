@@ -19,7 +19,7 @@ from ..engine.registry import AUTO_TRAIN_DIR, DATA_DIR, PROJECT_ROOT
 
 HISTORIC_DIR = DATA_DIR / "historic_mlb"
 STATCAST_DIR = DATA_DIR / "statcast"
-MILB_DIR = DATA_DIR / "milb"
+MILB_DIR = DATA_DIR / "MiLB"
 DB_PATH = PROJECT_ROOT / "web-app" / "backend" / "longball_local.db"
 REMOTE_DB = Path(r"\\Nielsthinkpad\lstmlb\web-app\backend\longball_local.db")
 
@@ -33,7 +33,7 @@ DATASET_CONFIGS: Dict[str, Dict[str, Any]] = {
         "season_col": "Season",
         "id_col": "IDfg",
         "vol_col": "PA",
-        "min_rows": 1100,
+        "min_rows": 700,
         "min_vol": 160000.0,
     },
     "mlb_pitching": {
@@ -86,6 +86,26 @@ DATASET_CONFIGS: Dict[str, Dict[str, Any]] = {
         "vol_col": None,
         "min_rows": 350,
         "min_vol": 0.0,
+    },
+    "milb_hitters": {
+        "label": "MiLB Hitters",
+        "path": MILB_DIR / "MiLB_Hitters.csv",
+        "season_col": "Season",
+        "id_col": "PlayerID",
+        "vol_col": "PA",
+        "min_rows": 3500,
+        "min_vol": 600000.0,
+        "covid_cancelled": True,
+    },
+    "milb_pitchers": {
+        "label": "MiLB Pitchers",
+        "path": MILB_DIR / "MiLB_Pitchers.csv",
+        "season_col": "Season",
+        "id_col": "PlayerID",
+        "vol_col": "IP",
+        "min_rows": 3500,
+        "min_vol": 130000.0,
+        "covid_cancelled": True,
     },
 }
 
@@ -234,7 +254,9 @@ def get_system_overview() -> Dict[str, Any]:
 
 def get_season_completeness_matrix(start_year: int = 2016, end_year: Optional[int] = None) -> Dict[str, Any]:
     """Build Season x Dataset completeness matrix with anomaly flags."""
+    cal = get_mlb_calendar_context()
     cur_year = datetime.now().year
+    is_in_season = cal["phase"] == "in_season"
     end_year = end_year or cur_year
     years = list(range(start_year, end_year + 1))
 
@@ -251,7 +273,6 @@ def get_season_completeness_matrix(start_year: int = 2016, end_year: Optional[in
         if path.exists():
             usecols = [c for c in [season_col, id_col, vol_col] if c]
             try:
-                # Read header first to guard against missing optional vol_col
                 hdr = pd.read_csv(path, nrows=0).columns.tolist()
                 valid_cols = [c for c in usecols if c in hdr]
                 df = pd.read_csv(path, usecols=valid_cols, low_memory=False)
@@ -262,10 +283,11 @@ def get_season_completeness_matrix(start_year: int = 2016, end_year: Optional[in
                     n_uniq = int(sub[id_col].nunique()) if id_col in sub.columns else n_rows
                     vol = float(pd.to_numeric(sub[vol_col], errors="coerce").sum()) if (vol_col and vol_col in sub.columns) else None
 
-                    # Determine health status (2020 COVID season has ~37% volume)
-                    if n_rows == 0:
+                    if y == 2020 and cfg.get("covid_cancelled"):
+                        status = "na"
+                    elif n_rows == 0:
                         status = "missing"
-                    elif y == cur_year:
+                    elif y == cur_year and is_in_season:
                         status = "in_season"
                     elif y == 2020:
                         status = "healthy" if n_rows >= cfg["min_rows"] * 0.6 else "anomaly"
@@ -311,35 +333,6 @@ def get_season_completeness_matrix(start_year: int = 2016, end_year: Optional[in
             "meta": _file_meta(path),
             "cells": cells,
         })
-
-    # Add MiLB summary row (2023-cur_year)
-    milb_cells: Dict[str, Any] = {}
-    for y in years:
-        bat_f = MILB_DIR / f"milb_batting_{y}.csv"
-        pit_f = MILB_DIR / f"milb_pitching_{y}.csv"
-        if bat_f.exists() or pit_f.exists():
-            nb = sum(1 for _ in open(bat_f, encoding="utf-8", errors="ignore")) - 1 if bat_f.exists() else 0
-            np_ = sum(1 for _ in open(pit_f, encoding="utf-8", errors="ignore")) - 1 if pit_f.exists() else 0
-            tot = max(0, nb) + max(0, np_)
-            milb_cells[str(y)] = {
-                "rows": tot,
-                "uniq": tot,
-                "vol": None,
-                "vol_col": "Bat+Pit",
-                "status": "healthy" if tot >= 2000 else ("in_season" if y == cur_year else "anomaly"),
-            }
-        else:
-            milb_cells[str(y)] = {"rows": 0, "uniq": 0, "vol": None, "vol_col": None, "status": "na" if y < 2021 else "missing"}
-
-    rows_out.append({
-        "key": "milb_stats",
-        "label": "MiLB Batting + Pitching (AAA/AA/A+)",
-        "vol_col": None,
-        "can_restore": False,
-        "backup_dataset": None,
-        "meta": _file_meta(MILB_DIR / f"milb_pitching_{cur_year}.csv"),
-        "cells": milb_cells,
-    })
 
     return {
         "years": years,
