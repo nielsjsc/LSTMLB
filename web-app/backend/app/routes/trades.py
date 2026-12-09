@@ -1184,45 +1184,93 @@ def _add_has_data_flags(trades: List[Dict[str, Any]]) -> None:
 
 def _link_prospect_ids(trades: List[Dict[str, Any]], db=None) -> None:
     """
-    Cross-reference trade players against the Prospect table by MLB ID → IDfg
-    mapping and by name.  Attaches ``prospect_id`` (the Prospect table PK) so
-    the frontend can link pure prospects to their detail pages.
-
-    Also attempts to enrich players who have no prospect_fv in raw data but
-    ARE in the prospect DB — fixes the gap where the offline pipeline didn't
-    tag them as prospects.
+    Cross-reference trade players against:
+      1. Active current-year pre-debut prospects ONLY (`year == PROSPECT_DEFAULT_YEAR` & `has_mlb == False`)
+         so graduated MLB stars (Tatis Jr., Maikel Garcia, Bryce Miller, etc.) never display stale FV grades
+         or get misclassified as pure prospects.
+      2. Active `players` table (`has_player_page`) so we don't emit broken `/players/{id}` links.
+      3. `milb_hitting_stats` / `milb_pitching_stats` fallback (`milb_summary`) so non-Top-30 minor leaguers
+         (e.g. L.P. Langevin) display their latest MiLB level & stat line instead of "Unrated".
 
     Modifies trades in-place.
     """
     from app.database import SessionLocal
+    from app.config import PROSPECT_DEFAULT_YEAR
+    from app.models.milb_stats import MiLBHittingStats, MiLBPitchingStats
 
     close_db = False
     if db is None:
         db = SessionLocal()
         close_db = True
     try:
-        all_prospects = db.query(Prospect).all()
+        active_prospects = (
+            db.query(Prospect)
+            .filter(Prospect.year == PROSPECT_DEFAULT_YEAR, Prospect.has_mlb == False)  # noqa: E712
+            .all()
+        )
+        mlb_player_ids = {
+            int(r[0]) for r in db.query(Player.mlbam_id).filter(Player.mlbam_id.isnot(None)).distinct().all()
+        }
+        milb_hit_rows = db.query(MiLBHittingStats).order_by(MiLBHittingStats.season.desc(), MiLBHittingStats.pa.desc()).all()
+        milb_pit_rows = db.query(MiLBPitchingStats).order_by(MiLBPitchingStats.season.desc(), MiLBPitchingStats.ip.desc()).all()
     finally:
         if close_db:
             db.close()
 
-    # Build lookups: (name_lower, year) → prospect row, and fg_id → prospect row
-    name_year_lookup: Dict[Tuple[str, int], Any] = {}
+    # Build active-only prospect lookups (by mlbam_id, fg_id, and exact lowercase name)
+    name_lookup: Dict[str, Any] = {}
     fg_lookup: Dict[str, Any] = {}
     mlbam_lookup: Dict[int, Any] = {}
-    for p in all_prospects:
+    for p in active_prospects:
         nl = p.name.strip().lower() if p.name else ""
-        yr = p.year
-        key = (nl, yr)
-        if key not in name_year_lookup or p.year > name_year_lookup[key].year:
-            name_year_lookup[key] = p
+        if nl and nl not in name_lookup:
+            name_lookup[nl] = p
         if p.fg_id:
-            fg_str = str(p.fg_id)
-            if fg_str not in fg_lookup or p.year > fg_lookup[fg_str].year:
-                fg_lookup[fg_str] = p
+            fg_lookup[str(p.fg_id)] = p
         if p.mlbam_id:
-            if p.mlbam_id not in mlbam_lookup or p.year > mlbam_lookup[p.mlbam_id].year:
-                mlbam_lookup[p.mlbam_id] = p
+            mlbam_lookup[int(p.mlbam_id)] = p
+
+    # Build latest MiLB stat-line lookup (by IDfg and by exact lowercase name)
+    milb_by_fg: Dict[str, Dict[str, Any]] = {}
+    milb_by_name: Dict[str, Dict[str, Any]] = {}
+
+    for h in milb_hit_rows:
+        if not h.pa or h.pa <= 0:
+            continue
+        avg_s = f"{h.avg:.3f}".lstrip("0") if h.avg is not None else "—"
+        obp_s = f"{h.obp:.3f}".lstrip("0") if h.obp is not None else "—"
+        slg_s = f"{h.slg:.3f}".lstrip("0") if h.slg is not None else "—"
+        wrc_s = f", {int(round(h.wrc_plus))} wRC+" if h.wrc_plus is not None else ""
+        summary = {
+            "season": int(h.season),
+            "level": str(h.level or "MiLB"),
+            "team": str(h.team or ""),
+            "stat_line": f"{int(h.pa)} PA, {avg_s}/{obp_s}/{slg_s}{wrc_s}",
+        }
+        fg_k = str(h.IDfg) if h.IDfg else ""
+        nm_k = (h.name or "").strip().lower()
+        if fg_k and fg_k not in milb_by_fg:
+            milb_by_fg[fg_k] = summary
+        if nm_k and nm_k not in milb_by_name:
+            milb_by_name[nm_k] = summary
+
+    for pit in milb_pit_rows:
+        if not pit.ip or pit.ip <= 0:
+            continue
+        era_s = f"{pit.era:.2f} ERA" if pit.era is not None else ""
+        fip_s = f", {pit.fip:.2f} FIP" if pit.fip is not None else ""
+        summary = {
+            "season": int(pit.season),
+            "level": str(pit.level or "MiLB"),
+            "team": str(pit.team or ""),
+            "stat_line": f"{pit.ip:.1f} IP{', ' + era_s if era_s else ''}{fip_s}",
+        }
+        fg_k = str(pit.IDfg) if pit.IDfg else ""
+        nm_k = (pit.name or "").strip().lower()
+        if fg_k and fg_k not in milb_by_fg:
+            milb_by_fg[fg_k] = summary
+        if nm_k and nm_k not in milb_by_name:
+            milb_by_name[nm_k] = summary
 
     try:
         from app.routes import historical as _hist_mod
@@ -1233,53 +1281,67 @@ def _link_prospect_ids(trades: List[Dict[str, Any]], db=None) -> None:
 
     linked = 0
     enriched = 0
+    milb_enriched = 0
 
     for trade in trades:
-        trade_year = trade.get("year", 0)
         for side in trade.get("sides", []):
             for player in side.get("players_received", []):
                 name_lower = player.get("name", "").strip().lower()
                 mlb_id = player.get("mlb_id")
+                idfg_str = mlbam_to_idfg.get(str(mlb_id)) if mlb_id else None
 
+                player["has_player_page"] = bool(mlb_id and int(mlb_id) in mlb_player_ids)
+
+                has_mlb_proj = bool(
+                    player.get("has_projection")
+                    or (player.get("projected_yearly_war") and len(player.get("projected_yearly_war")) > 0)
+                )
+                has_mlb_actual = (player.get("seasons_with_team", 0) or 0) > 0 or abs(player.get("war_with_team", 0) or 0) > 0
+
+                # Match ONLY against active current-year pre-debut prospects
                 prospect = None
-                if mlb_id:
-                    prospect = mlbam_lookup.get(int(mlb_id))
-                    if not prospect:
-                        idfg_str = mlbam_to_idfg.get(str(mlb_id))
-                        if idfg_str:
+                if not has_mlb_proj and not has_mlb_actual:
+                    if mlb_id:
+                        prospect = mlbam_lookup.get(int(mlb_id))
+                        if not prospect and idfg_str:
                             prospect = fg_lookup.get(str(idfg_str))
-
-                # Fallback: name + year matching (try exact year, then adjacent)
-                if not prospect:
-                    for yr_offset in [0, -1, 1, -2, 2]:
-                        prospect = name_year_lookup.get((name_lower, trade_year + yr_offset))
-                        if prospect:
-                            break
+                    if not prospect and name_lower:
+                        prospect = name_lookup.get(name_lower)
 
                 if prospect:
                     player["prospect_id"] = prospect.id
+                    player["prospect_rank"] = prospect.org_rank
+                    player["prospect_top_100"] = bool(prospect.top_100)
+                    player["prospect_level"] = prospect.level
                     linked += 1
 
-                    # If the raw data didn't tag this player as a prospect but
-                    # they ARE in the prospect DB, enrich them now
-                    if not player.get("prospect_fv") and prospect.fv:
+                    if prospect.fv:
                         try:
                             fv_int = int(prospect.fv)
                             player["prospect_fv"] = fv_int
-                            # Calculate prospect value
                             val = prospect.get_value(prospect.year)
-                            if val:
-                                player["prospect_value"] = int(val)
-                            else:
-                                player["prospect_value"] = _estimate_prospect_value(fv_int)
-                            # If they're a pure prospect (0 WAR, 0 seasons), fix surplus
-                            if player.get("seasons_with_team", 0) == 0 and player.get("war_with_team", 0) == 0:
-                                player["salary_with_team"] = 0
-                                player["war_value"] = 0
-                                player["surplus"] = player["prospect_value"]
+                            player["prospect_value"] = int(val) if val else _estimate_prospect_value(fv_int)
+                            player["salary_with_team"] = 0
+                            player["war_value"] = 0
+                            player["surplus"] = player["prospect_value"]
                             enriched += 1
                         except (ValueError, TypeError):
                             pass
+                else:
+                    # Not an active pre-debut prospect today: clear any historical/stale FV tags
+                    player["prospect_fv"] = None
+                    player["prospect_id"] = None
+                    player["prospect_rank"] = None
+                    player["prospect_top_100"] = None
+                    player["prospect_level"] = None
+                    player["prospect_value"] = None
+
+                    # For non-MLB, non-Top-30 minor leaguers, attach latest MiLB stat line if available
+                    if not has_mlb_proj and not has_mlb_actual:
+                        milb_info = (milb_by_fg.get(str(idfg_str)) if idfg_str else None) or milb_by_name.get(name_lower)
+                        if milb_info:
+                            player["milb_summary"] = milb_info
+                            milb_enriched += 1
 
     # Recalculate side totals after prospect enrichment
     if enriched > 0:
@@ -1304,8 +1366,8 @@ def _link_prospect_ids(trades: List[Dict[str, Any]], db=None) -> None:
                     )
 
     logger.info(
-        f"Linked {linked} prospect IDs to trade players, "
-        f"enriched {enriched} previously-untagged prospects"
+        f"Linked {linked} active prospects, enriched {enriched} FV values, "
+        f"attached {milb_enriched} MiLB summaries"
     )
 
 

@@ -1064,6 +1064,13 @@ export interface TradePlayerDetail extends TradePlayerSummary {
   projected_salary?: number | null;
   projected_yearly_war?: { year: number; war: number }[];
   contract_remaining?: number | null;
+  has_player_page?: boolean;
+  milb_summary?: {
+    season: number;
+    level: string;
+    team: string;
+    stat_line: string;
+  } | null;
 }
 
 export interface TradeSideSummary {

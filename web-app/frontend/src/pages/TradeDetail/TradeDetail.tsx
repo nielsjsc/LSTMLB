@@ -428,19 +428,6 @@ function PlayerRow({
   player: TradePlayerDetail;
   isProjectedTrade: boolean;
 }) {
-  const isProspect = !!player.prospect_fv;
-  const isPureProspect = isProspect && player.seasons_with_team === 0 && player.war_with_team === 0;
-  const noData = player.has_data === false;
-
-  const linkTo =
-    player.mlb_id && !isPureProspect
-      ? `/players/${player.mlb_id}`
-      : player.prospect_id
-      ? `/prospects/${player.prospect_id}`
-      : player.mlb_id
-      ? `/players/${player.mlb_id}`
-      : null;
-
   const actualYears = player.yearly_war || [];
   const lastActualYear =
     actualYears.length > 0 ? Math.max(...actualYears.map((yw) => yw.year)) : null;
@@ -449,6 +436,27 @@ function PlayerRow({
     if (player.control_through != null) return yw.year <= player.control_through;
     return true;
   });
+
+  const hasMlbProjection = Boolean(player.has_projection || projectedYears.length > 0);
+  const isProspect = !!player.prospect_fv;
+  const isPureProspect =
+    isProspect && !hasMlbProjection && player.seasons_with_team === 0 && player.war_with_team === 0;
+  const milbSummary = !hasMlbProjection && player.seasons_with_team === 0 ? player.milb_summary : null;
+  const noData = player.has_data === false && !milbSummary && !isPureProspect && !hasMlbProjection;
+
+  const canLinkPlayer = Boolean(
+    player.mlb_id &&
+      (player.has_player_page === true ||
+        (player.has_player_page === undefined && (hasMlbProjection || player.seasons_with_team > 0)))
+  );
+  const linkTo =
+    canLinkPlayer && !isPureProspect
+      ? `/players/${player.mlb_id}`
+      : player.prospect_id
+      ? `/prospects/${player.prospect_id}`
+      : canLinkPlayer
+      ? `/players/${player.mlb_id}`
+      : null;
 
   const remProjWar = projectedYears.reduce((acc, yw) => acc + Number(yw.war || 0), 0);
   const netSurplus = isProjectedTrade
@@ -490,17 +498,22 @@ function PlayerRow({
               {player.prospect_level}
             </span>
           )}
-          {player.still_on_team && !isPureProspect && (
+          {milbSummary && (
+            <span className="text-[10px] font-mono px-1 py-px border border-slate-300 text-slate-600 shrink-0">
+              MiLB · {milbSummary.level}
+            </span>
+          )}
+          {player.still_on_team && !isPureProspect && !milbSummary && !noData && (
             <span className="text-[10px] font-mono uppercase tracking-wider text-slate-500 shrink-0">
               · Active
             </span>
           )}
           {noData && (
-            <span className="text-[10px] font-mono text-slate-400 shrink-0">Unrated</span>
+            <span className="text-[10px] font-mono text-slate-400 shrink-0">Minor Leaguer</span>
           )}
         </div>
 
-        {!noData && (
+        {!noData && !milbSummary && (
           <div className="text-right font-mono tabular-nums shrink-0">
             <span
               className={`text-xs font-semibold ${
@@ -517,8 +530,13 @@ function PlayerRow({
         )}
       </div>
 
-      {noData ? (
-        <div className="text-xs text-slate-400">No MLB service or tracked prospect grade on file.</div>
+      {milbSummary ? (
+        <div className="text-xs text-slate-600 font-mono tabular-nums">
+          <span className="text-slate-400">{milbSummary.season} {milbSummary.level}</span>{' '}
+          <span>{milbSummary.stat_line}</span>
+        </div>
+      ) : noData ? (
+        <div className="text-xs text-slate-400">No MLB service or Top-30 prospect grade on file.</div>
       ) : isPureProspect ? (
         <div className="flex items-center flex-wrap gap-x-4 gap-y-1 text-xs text-slate-500 tabular-nums">
           {player.prospect_rank && (
@@ -592,7 +610,7 @@ function PlayerRow({
 
           {!player.still_on_team && player.departure_year && (
             <div className="mt-1 text-[11px] text-slate-400">
-              Departed club after {player.departure_year - 1}
+              Departed club after {player.departure_year}
             </div>
           )}
         </>

@@ -1435,31 +1435,31 @@ def init_db():
         else:
             logger.warning("  Skipped (file not found)")
 
-        # ── 5. Past trades ────────────────────────────────────────────────
-        logger.info("\n[5/13] Loading past trades ...")
-        if DATA_PATHS["trades"].exists():
-            loader.load_past_trades(DATA_PATHS["trades"])
-        else:
-            logger.warning("  Skipped (file not found)")
-
-        # ── 6. MiLB stats ────────────────────────────────────────────────
-        logger.info("\n[6/13] Loading MiLB statistics ...")
+        # ── 5. MiLB stats ────────────────────────────────────────────────
+        logger.info("\n[5/13] Loading MiLB statistics ...")
         loader.load_milb_stats(DATA_PATHS["milb_hitters"], DATA_PATHS["milb_pitchers"])
 
-        # ── 7. Crosswalk ──────────────────────────────────────────────────
-        logger.info("\n[7/13] Loading player-ID crosswalk ...")
+        # ── 6. Crosswalk ──────────────────────────────────────────────────
+        logger.info("\n[6/13] Loading player-ID crosswalk ...")
         if DATA_PATHS["crosswalk"].exists():
             loader.load_crosswalk(DATA_PATHS["crosswalk"])
         else:
             logger.warning("  Skipped — run scrapers/build_id_crosswalk.py first")
 
-        # ── 8. Prospect IDfg resolution ───────────────────────────────────
-        logger.info("\n[8/13] Resolving prospect FanGraphs IDs (crosswalk) ...")
+        # ── 7. Prospect IDfg resolution ───────────────────────────────────
+        logger.info("\n[7/13] Resolving prospect FanGraphs IDs (crosswalk) ...")
         loader.resolve_prospect_idfg()
 
-        # ── 9. Resolve has_mlb (integer mlbam_id match — <1 s) ────────────
-        logger.info("\n[9/13] Resolving prospect has_mlb ...")
+        # ── 8. Resolve has_mlb (integer mlbam_id match — <1 s) ────────────
+        logger.info("\n[8/13] Resolving prospect has_mlb ...")
         loader.resolve_prospect_has_mlb()
+
+        # ── 9. Past trades (runs after MiLB + crosswalk + has_mlb are ready)
+        logger.info("\n[9/13] Loading past trades ...")
+        if DATA_PATHS["trades"].exists():
+            loader.load_past_trades(DATA_PATHS["trades"])
+        else:
+            logger.warning("  Skipped (file not found)")
 
         # ── 10. Trade-value history ───────────────────────────────────────
         logger.info("\n[10/13] Loading trade-value history ...")
