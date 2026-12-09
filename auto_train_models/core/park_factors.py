@@ -205,6 +205,10 @@ def get_park_factor(team: str) -> float:
     if team is None or (isinstance(team, float) and np.isnan(team)):
         return 1.0
     code = str(team).upper().strip()
+    if "/" in code:
+        parts = [TEAM_CODE_ALIASES.get(p.strip(), p.strip()) for p in code.split("/") if p.strip()]
+        vals = [PARK_FACTORS_5YR.get(p, 100) / 100.0 for p in parts]
+        return float(np.mean(vals)) if vals else 1.0
     code = TEAM_CODE_ALIASES.get(code, code)
     return PARK_FACTORS_5YR.get(code, 100) / 100.0
 
