@@ -188,6 +188,70 @@ def _load_current_season_stats(idfg: int, db: Session = None) -> Optional[Dict[s
         except Exception as e:
             logger.warning(f"Failed to load current-season stats from DB: {e}")
 
+    # Attach actual current-season production_value, salary_cost, and annual_surplus
+    # (so completed/late-season rows don't show $0.0M from the 0%-remaining ROS projection)
+    if result:
+        try:
+            auto_train_dir = _PROJECT_ROOT / "auto_train_models"
+            if str(auto_train_dir) not in sys.path:
+                sys.path.insert(0, str(auto_train_dir))
+            from value_determination.config import Config
+
+            actual_salary = 0.0
+            if db is not None:
+                pre_row = (
+                    db.query(Player.salary_cost)
+                    .filter(
+                        Player.fg_id == idfg,
+                        Player.year == CURRENT_YEAR,
+                        Player.projection_type == "preseason",
+                    )
+                    .first()
+                )
+                if pre_row and pre_row[0] is not None:
+                    actual_salary = float(pre_row[0])
+                else:
+                    ros_row = (
+                        db.query(Player.salary_cost)
+                        .filter(
+                            Player.fg_id == idfg,
+                            Player.year == CURRENT_YEAR,
+                            Player.projection_type == "ros",
+                        )
+                        .first()
+                    )
+                    if ros_row and ros_row[0] is not None:
+                        actual_salary = float(ros_row[0])
+
+            bat_entry = result.get("batting")
+            if bat_entry and bat_entry.get("war") is not None:
+                b_war = float(bat_entry["war"])
+                b_val = (
+                    float(Config.Market.calculate_production_value(b_war, CURRENT_YEAR, player_role="Batter"))
+                    if b_war > 0
+                    else 0.0
+                )
+                bat_entry["production_value"] = round(b_val, 2)
+                bat_entry["salary_cost"] = round(actual_salary, 2)
+                bat_entry["annual_surplus"] = round(b_val - actual_salary, 2)
+
+            pit_entry = result.get("pitching")
+            if pit_entry and pit_entry.get("war") is not None:
+                p_war = float(pit_entry["war"])
+                p_g = float(pit_entry.get("g") or 0)
+                p_gs = float(pit_entry.get("gs") or 0)
+                p_role = "SP" if (p_gs >= 5 and p_g > 0 and p_gs >= 0.4 * p_g) else "RP"
+                p_val = (
+                    float(Config.Market.calculate_production_value(p_war, CURRENT_YEAR, player_role=p_role))
+                    if p_war > 0
+                    else 0.0
+                )
+                pit_entry["production_value"] = round(p_val, 2)
+                pit_entry["salary_cost"] = round(actual_salary, 2)
+                pit_entry["annual_surplus"] = round(p_val - actual_salary, 2)
+        except Exception as e:
+            logger.warning(f"Failed to compute current-season production value for {idfg}: {e}")
+
     return result if result else None
 
 

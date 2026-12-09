@@ -747,13 +747,20 @@ const PlayerDetails: React.FC = () => {
     const bat = player?.currentSeasonStats?.batting;
     const hittingProjection = curProj?.hitting;
     if (bat && bat.g != null && bat.g > 0) {
+      const batVal =
+        bat.production_value != null || bat.salary_cost != null
+          ? {
+              production_value: bat.production_value ?? 0,
+              salary_cost: bat.salary_cost ?? 0,
+              annual_surplus: bat.annual_surplus ?? (bat.production_value ?? 0) - (bat.salary_cost ?? 0),
+            }
+          : curProj?.value ?? { production_value: 0, salary_cost: 0, annual_surplus: 0 };
       base.push({
         year: CURRENT_YEAR,
         age: curProj?.age ?? 0,
         team: bat.team ?? curProj?.team ?? '',
         status: curProj?.status ?? '',
-        value:
-          curProj?.value ?? ({ production_value: 0, salary_cost: 0, annual_surplus: 0 } as any),
+        value: batVal as any,
         hitting: {
           g_bat: bat.g ?? 0,
           war_bat: bat.war ?? 0,
@@ -789,13 +796,20 @@ const PlayerDetails: React.FC = () => {
     const pit = player?.currentSeasonStats?.pitching;
     const pitchingProjection = curProj?.pitching;
     if (pit && pit.g != null && pit.g > 0) {
+      const pitVal =
+        pit.production_value != null || pit.salary_cost != null
+          ? {
+              production_value: pit.production_value ?? 0,
+              salary_cost: pit.salary_cost ?? 0,
+              annual_surplus: pit.annual_surplus ?? (pit.production_value ?? 0) - (pit.salary_cost ?? 0),
+            }
+          : curProj?.value ?? { production_value: 0, salary_cost: 0, annual_surplus: 0 };
       base.push({
         year: CURRENT_YEAR,
         age: curProj?.age ?? 0,
         team: pit.team ?? curProj?.team ?? '',
         status: curProj?.status ?? '',
-        value:
-          curProj?.value ?? ({ production_value: 0, salary_cost: 0, annual_surplus: 0 } as any),
+        value: pitVal as any,
         pitching: {
           g_pit: pit.g ?? 0,
           gs: pit.gs ?? 0,

@@ -393,6 +393,9 @@ export interface PlayerStats {
             bat: number | null;
             bsr: number | null;
             def_value: number | null;
+            production_value?: number | null;
+            salary_cost?: number | null;
+            annual_surplus?: number | null;
         };
         pitching?: {
             season: number;
@@ -416,6 +419,9 @@ export interface PlayerStats {
             fb_pct: number | null;
             hr_fb: number | null;
             war: number | null;
+            production_value?: number | null;
+            salary_cost?: number | null;
+            annual_surplus?: number | null;
         };
     };
 }
