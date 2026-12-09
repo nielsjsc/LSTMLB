@@ -44,6 +44,20 @@ SNAPSHOT_DIR = Config.Paths.OUTPUT_DIR / "snapshots"
 _ZERO_VALUE_TYPES = {"elected_fa", "released", "designated", "non_tendered", "opt_out", "option_declined"}
 
 
+def _clean_spotrac_desc(desc: str) -> str:
+    """Fix missing spaces in scraped Spotrac HTML descriptions (e.g. 'withJosh BellforMacKenzie Gore')."""
+    if not desc:
+        return ""
+    s = desc.strip()
+    # Add space after commas missing one
+    s = re.sub(r",(?!\s)", ", ", s)
+    # Add space before/after glued 'with', 'for', 'and' around capitalized names
+    s = re.sub(r"\b(with|for|and)([A-Z])", r"\1 \2", s)
+    s = re.sub(r"([a-z])(for|and|with)([A-Z])", r"\1 \2 \3", s)
+    s = re.sub(r"\s{2,}", " ", s)
+    return s.strip()
+
+
 def _build_id_and_name_maps(
     player_values: Optional[pd.DataFrame],
 ) -> tuple[dict[int, int], dict[int, int], dict[int, str], dict[str, int]]:
@@ -448,7 +462,7 @@ def build_transaction_entries(
             ev_date = pd.to_datetime(ev["date"], errors="coerce")
             if pd.isna(ev_date) or ev_date.year < Config.History.CUTOFF_START:
                 continue
-            desc = str(ev.get("description", "") or "")
+            desc = _clean_spotrac_desc(str(ev.get("description", "") or ""))
 
             if ev_type == "other":
                 dl = desc.lower()
@@ -477,7 +491,11 @@ def build_transaction_entries(
 
                 if cand.empty:
                     continue
-                ref = cand.iloc[0] if ev_type in ("extension", "fa_signing", "signing") and (cand["_dt"] > ev_date).any() else cand.iloc[-1]
+                use_earliest_future = (
+                    ev_type in ("extension", "fa_signing", "signing", "drafted")
+                    and (cand["_dt"] > ev_date).any()
+                )
+                ref = cand.iloc[0] if use_earliest_future else cand.iloc[-1]
                 val = ref["value"]
                 p10 = ref.get("value_p10", pd.NA)
                 p90 = ref.get("value_p90", pd.NA)

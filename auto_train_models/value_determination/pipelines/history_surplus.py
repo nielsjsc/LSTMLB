@@ -228,10 +228,16 @@ def _apply_eoy_extension_overrides(cots: pd.DataFrame, snapshot_year: int) -> pd
     if txns.empty:
         return cots
 
+    # Only override with extensions signed DURING the season (`snapshot_year - 1`)
+    # that Cot's opening-day sheet for `snapshot_year - 1` hadn't captured yet.
+    # Older extensions from prior years are already reflected in Cot's remaining control;
+    # applying them again would reset `years_of_control` back to the full original length!
+    season_start = pd.Timestamp(snapshot_year - 1, 1, 1)
     season_end = pd.Timestamp(snapshot_year - 1, 10, 1)
     ext = txns[
         (txns["transaction_type"] == "extension")
         & txns["date"].notna()
+        & (txns["date"] >= season_start)
         & (txns["date"] <= season_end)
     ].dropna(subset=["_name_key", "years"])
     if ext.empty:

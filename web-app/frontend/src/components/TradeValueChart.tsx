@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect, useMemo } from 'react';
 import type { TradeValuePoint, Transaction } from '../services/api';
 
-// ─── Helpers ────────────────────────────────────────────────
+// ─── Formatting Helpers ─────────────────────────────────────
 const fmtDollar = (v: number): string => {
   const abs = Math.abs(v);
   if (abs >= 1_000_000_000) return `${v < 0 ? '-' : ''}$${(abs / 1_000_000_000).toFixed(1)}B`;
@@ -10,12 +10,13 @@ const fmtDollar = (v: number): string => {
   return `$${v.toFixed(0)}`;
 };
 
-const fmtDollarFull = (v: number): string => {
+const fmtDollarFull = (v: number, signed = false): string => {
   const abs = Math.abs(v);
-  if (abs >= 1_000_000_000) return `${v < 0 ? '-' : ''}$${(abs / 1_000_000_000).toFixed(2)}B`;
-  if (abs >= 1_000_000) return `${v < 0 ? '-' : ''}$${(abs / 1_000_000).toFixed(1)}M`;
-  if (abs >= 1_000) return `${v < 0 ? '-' : ''}$${(abs / 1_000).toFixed(0)}K`;
-  return `$${v.toFixed(0)}`;
+  const sign = v < 0 ? '-' : signed && v > 0 ? '+' : '';
+  if (abs >= 1_000_000_000) return `${sign}$${(abs / 1_000_000_000).toFixed(2)}B`;
+  if (abs >= 1_000_000) return `${sign}$${(abs / 1_000_000).toFixed(1)}M`;
+  if (abs >= 1_000) return `${sign}$${(abs / 1_000).toFixed(0)}K`;
+  return `${sign}$${Math.round(abs)}`;
 };
 
 const fmtWar = (v: number): string => v.toFixed(1);
@@ -27,8 +28,7 @@ const fmtDateLabel = (dateStr: string | null | undefined, year: number): string 
   return d.toLocaleDateString('en-US', { month: 'short', year: 'numeric' });
 };
 
-// Human-readable transaction-type label
-const txnLabel = (t: string | null): string => {
+const txnLabel = (t: string | null | undefined): string => {
   if (!t) return '';
   const map: Record<string, string> = {
     fa_signing: 'FA Signing',
@@ -38,15 +38,24 @@ const txnLabel = (t: string | null): string => {
     dfa: 'DFA',
     claimed: 'Claimed',
     drafted: 'Drafted',
-    international_signing: 'International Signing',
-    option: 'Optioned',
-    recall: 'Recalled',
-    other: 'Other',
+    international_signing: 'Int\'l Signing',
+    elected_fa: 'Free Agent',
+    opt_out: 'Opt-Out',
   };
   return map[t] ?? t.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
 };
 
-// Convert date string (YYYY-MM-DD) to fractional year for X-axis positioning
+const txnShortLabel = (t: string): string => {
+  const map: Record<string, string> = {
+    TR: 'Trade',
+    SFA: 'FA',
+    EXT: 'Ext',
+    OPT: 'Opt',
+    DFA: 'DFA',
+  };
+  return map[t] ?? t;
+};
+
 const dateToFx = (date: string | null | undefined, year: number): number => {
   if (!date) return year + 0.25;
   const d = new Date(date + 'T12:00:00');
@@ -57,10 +66,10 @@ const dateToFx = (date: string | null | undefined, year: number): number => {
   return yr + (d.getTime() - start) / (end - start);
 };
 
-// Monotone cubic spline (Fritsch-Carlson) — smooth without overshoot
+// Monotone cubic spline (Fritsch-Carlson) within continuous segments
 const smoothPath = (pts: { x: number; y: number }[]): string => {
   if (pts.length < 2) return '';
-  if (pts.length === 2) return `M${pts[0].x},${pts[0].y}L${pts[1].x},${pts[1].y}`;
+  if (pts.length === 2) return `M${pts[0].x.toFixed(1)},${pts[0].y.toFixed(1)}L${pts[1].x.toFixed(1)},${pts[1].y.toFixed(1)}`;
 
   const n = pts.length;
   const slopes: number[] = new Array(n);
@@ -84,7 +93,7 @@ const smoothPath = (pts: { x: number; y: number }[]): string => {
   }
   slopes[n - 1] = secants[n - 2];
 
-  let d = `M${pts[0].x},${pts[0].y}`;
+  let d = `M${pts[0].x.toFixed(1)},${pts[0].y.toFixed(1)}`;
   for (let i = 0; i < n - 1; i++) {
     const p1 = pts[i];
     const p2 = pts[i + 1];
@@ -93,33 +102,24 @@ const smoothPath = (pts: { x: number; y: number }[]): string => {
     const cp1y = p1.y + (slopes[i] * dx) / 3;
     const cp2x = p2.x - dx / 3;
     const cp2y = p2.y - (slopes[i + 1] * dx) / 3;
-    d += ` C${cp1x},${cp1y} ${cp2x},${cp2y} ${p2.x},${p2.y}`;
+    d += ` C${cp1x.toFixed(1)},${cp1y.toFixed(1)} ${cp2x.toFixed(1)},${cp2y.toFixed(1)} ${p2.x.toFixed(1)},${p2.y.toFixed(1)}`;
   }
   return d;
 };
 
-// ─── Chart Constants ────────────────────────────────────────
-const MARGIN_DEFAULT = { top: 20, right: 20, bottom: 40, left: 58 };
-const MARGIN_MOBILE = { top: 16, right: 12, bottom: 32, left: 44 };
-const MOBILE_BREAKPOINT = 480;
-
-const PROSPECT_COLOR = '#7c3aed'; // violet-600
-const TXN_COLOR = '#1d4ed8';      // blue-700
-
+// Restrained editorial ink palette (matches TradeDetail.tsx)
+const INK_NAVY = '#0C2340';
+const INK_PROSPECT = '#5A6778';
+const INK_EVENT = '#9A4A3A';
 const IMPORTANT_TXN = new Set(['TR', 'SFA', 'EXT', 'OPT', 'DFA']);
 
-const txnShortLabel = (t: string): string => {
-  const map: Record<string, string> = {
-    TR: 'Trade',
-    SFA: 'FA Signing',
-    EXT: 'Extension',
-    OPT: 'Option',
-    DFA: 'DFA',
-  };
-  return map[t] ?? t;
-};
+const MARGIN_DEFAULT = { top: 18, right: 56, bottom: 28, left: 52 };
+const MARGIN_MOBILE = { top: 14, right: 40, bottom: 24, left: 42 };
+const MOBILE_BREAKPOINT = 480;
 
 type TimeRange = '1y' | '3y' | '5y' | 'all';
+type MetricMode = 'surplus' | 'war';
+
 const TIME_RANGE_OPTIONS: { key: TimeRange; label: string }[] = [
   { key: '1y', label: '1Y' },
   { key: '3y', label: '3Y' },
@@ -129,26 +129,25 @@ const TIME_RANGE_OPTIONS: { key: TimeRange; label: string }[] = [
 
 interface Props {
   data: TradeValuePoint[];
-  teamColor: string;
-  teamAccent: string;
+  teamColor?: string;
+  teamAccent?: string;
   transactions?: Transaction[];
 }
 
-const TradeValueChart: React.FC<Props> = ({ data, teamColor, teamAccent, transactions }) => {
-  const svgRef = useRef<SVGSVGElement>(null);
+const TradeValueChart: React.FC<Props> = ({ data, transactions }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
   const [pinnedIdx, setPinnedIdx] = useState<number | null>(null);
-  const [showBand, setShowBand] = useState<boolean>(true);
-  const [dims, setDims] = useState({ width: 700, height: 300 });
+  // Default P10-P90 band OFF so wide long-contract bands never crush the actual trajectory
+  const [showBand, setShowBand] = useState<boolean>(false);
+  const [metric, setMetric] = useState<MetricMode>('surplus');
   const [timeRange, setTimeRange] = useState<TimeRange>('all');
+  const [dims, setDims] = useState({ width: 720, height: 224 });
 
   const activeIdx = pinnedIdx ?? hoverIdx;
   const isMobile = dims.width < MOBILE_BREAKPOINT;
   const MARGIN = isMobile ? MARGIN_MOBILE : MARGIN_DEFAULT;
-  const strokeColor = teamAccent || teamColor || '#0f172a';
 
-  // Responsive width via ResizeObserver
   useEffect(() => {
     const node = containerRef.current;
     if (!node) return;
@@ -156,9 +155,8 @@ const TradeValueChart: React.FC<Props> = ({ data, teamColor, teamAccent, transac
       for (const entry of entries) {
         const w = entry.contentRect.width;
         if (w > 0) {
-          const minH = w < MOBILE_BREAKPOINT ? 230 : 240;
-          const ratio = w < MOBILE_BREAKPOINT ? 0.52 : 0.36;
-          setDims({ width: w, height: Math.min(340, Math.max(minH, w * ratio)) });
+          const h = w < MOBILE_BREAKPOINT ? 196 : Math.min(236, Math.max(204, Math.round(w * 0.28)));
+          setDims({ width: w, height: h });
         }
       }
     });
@@ -166,31 +164,42 @@ const TradeValueChart: React.FC<Props> = ({ data, teamColor, teamAccent, transac
     return () => ro.disconnect();
   }, []);
 
-  // Sort all points once so we can determine available ranges
   const allSorted = useMemo(
     () =>
       [...data]
         .map((d) => ({ ...d, _fx: dateToFx(d.date, d.year) }))
         .sort((a, b) => a._fx - b._fx),
-    [data],
+    [data]
   );
 
-  // Filter data by selected time range relative to latest point
+  const hasWarData = useMemo(
+    () => allSorted.some((d) => d.projectedWar != null && d.projectedWar > 0),
+    [allSorted]
+  );
+
   const sorted = useMemo(() => {
-    if (timeRange === 'all' || allSorted.length === 0) return allSorted;
-    const maxFx = allSorted[allSorted.length - 1]._fx;
+    const base =
+      metric === 'war'
+        ? allSorted.filter((d) => d.projectedWar != null)
+        : allSorted;
+    if (timeRange === 'all' || base.length === 0) return base;
+    const maxFx = base[base.length - 1]._fx;
     const yearsBack = timeRange === '1y' ? 1 : timeRange === '3y' ? 3 : 5;
     const cutoffFx = maxFx - yearsBack;
-    const sub = allSorted.filter((d) => d._fx >= cutoffFx);
-    return sub.length >= 2 ? sub : allSorted;
-  }, [allSorted, timeRange]);
+    const sub = base.filter((d) => d._fx >= cutoffFx);
+    return sub.length >= 2 ? sub : base;
+  }, [allSorted, timeRange, metric]);
 
   const totalSpanYears = useMemo(() => {
     if (allSorted.length < 2) return 0;
     return allSorted[allSorted.length - 1]._fx - allSorted[0]._fx;
   }, [allSorted]);
 
-  // Keyboard navigation when a point is pinned
+  useEffect(() => {
+    setHoverIdx(null);
+    setPinnedIdx(null);
+  }, [timeRange, metric]);
+
   useEffect(() => {
     if (pinnedIdx == null) return;
     const handler = (e: KeyboardEvent) => {
@@ -208,17 +217,28 @@ const TradeValueChart: React.FC<Props> = ({ data, teamColor, teamAccent, transac
     return () => window.removeEventListener('keydown', handler);
   }, [pinnedIdx, sorted.length]);
 
+  const getYVal = (d: (typeof sorted)[number]): number =>
+    metric === 'war' ? Number(d.projectedWar ?? 0) : d.value;
+
   const hasBandData = useMemo(
-    () => sorted.some((d) => d.valueP10 != null && d.valueP90 != null),
-    [sorted],
+    () => metric === 'surplus' && sorted.some((d) => d.valueP10 != null && d.valueP90 != null),
+    [sorted, metric]
   );
 
-  const hasProspectPoints = useMemo(
-    () => sorted.some((d) => d.valueType === 'prospect'),
-    [sorted],
-  );
+  // At-a-glance KPI strip (Current, Career Peak, Range Change)
+  const kpis = useMemo(() => {
+    if (allSorted.length === 0) return null;
+    const latest = allSorted[allSorted.length - 1];
+    const first = sorted[0] ?? allSorted[0];
+    let peak = allSorted[0];
+    for (const pt of allSorted) {
+      if (pt.value > peak.value) peak = pt;
+    }
+    const delta = latest.value - first.value;
+    return { latest, peak, delta, rangeStart: first };
+  }, [allSorted, sorted]);
 
-  // ── X domain ──
+  // X domain
   const { minFx, maxFx, adjMinFx, adjMaxFx, fxSpan } = useMemo(() => {
     if (sorted.length === 0) {
       return { minFx: 0, maxFx: 1, adjMinFx: 0, adjMaxFx: 1, fxSpan: 1 };
@@ -226,7 +246,7 @@ const TradeValueChart: React.FC<Props> = ({ data, teamColor, teamAccent, transac
     const lo = sorted[0]._fx;
     const hi = sorted[sorted.length - 1]._fx;
     const raw = hi - lo;
-    const pad = raw > 0 ? raw * 0.04 : 0.5;
+    const pad = raw > 0 ? raw * 0.03 : 0.5;
     return {
       minFx: lo,
       maxFx: hi,
@@ -236,51 +256,46 @@ const TradeValueChart: React.FC<Props> = ({ data, teamColor, teamAccent, transac
     };
   }, [sorted]);
 
-  // ── Linear Y domain & nice ticks ──
+  // Linear Y domain & crisp ticks
   const { yMin, yMax, yTicks } = useMemo(() => {
     if (sorted.length === 0) return { yMin: 0, yMax: 1, yTicks: [0] };
     const allY: number[] = [];
     for (const d of sorted) {
-      allY.push(d.value);
-      if (showBand && d.valueP10 != null) allY.push(d.valueP10);
-      if (showBand && d.valueP90 != null) allY.push(d.valueP90);
+      allY.push(getYVal(d));
+      if (metric === 'surplus' && showBand && d.valueP10 != null) allY.push(d.valueP10);
+      if (metric === 'surplus' && showBand && d.valueP90 != null) allY.push(d.valueP90);
     }
     let lo = Math.min(...allY);
     let hi = Math.max(...allY);
-    // Anchor 0 in view when values are all positive and close to 0
-    if (lo > 0 && lo < hi * 0.25) lo = 0;
-    if (hi < 0 && Math.abs(hi) < Math.abs(lo) * 0.25) hi = 0;
+    if (lo > 0 && lo < hi * 0.3) lo = 0;
+    if (hi < 0 && Math.abs(hi) < Math.abs(lo) * 0.3) hi = 0;
 
-    const rawRange = hi - lo || Math.max(Math.abs(hi) * 0.4, 1_000_000);
-    const rawStep = rawRange / 4.5;
+    const minRange = metric === 'war' ? 2 : 2_000_000;
+    const rawRange = Math.max(hi - lo, minRange);
+    const rawStep = rawRange / 4;
     const mag = Math.pow(10, Math.floor(Math.log10(rawStep)));
     const niceSteps = [1, 2, 2.5, 5, 10];
     const step = mag * (niceSteps.find((n) => n * mag >= rawStep) ?? 10);
 
-    const niceMin = Math.floor((lo - rawRange * 0.06) / step) * step;
-    const niceMax = Math.ceil((hi + rawRange * 0.06) / step) * step;
+    const niceMin = Math.floor((lo - rawRange * 0.05) / step) * step;
+    const niceMax = Math.ceil((hi + rawRange * 0.05) / step) * step;
 
     const ticks: number[] = [];
     for (let t = niceMin; t <= niceMax + step * 0.01; t += step) {
-      // Avoid floating-point -0
-      ticks.push(Math.abs(t) < step * 1e-6 ? 0 : Math.round(t));
+      ticks.push(Math.abs(t) < step * 1e-6 ? 0 : Math.round(t * 100) / 100);
     }
     return { yMin: niceMin, yMax: niceMax, yTicks: ticks };
-  }, [sorted, showBand]);
+  }, [sorted, showBand, metric]);
 
-  // Unique integer years for X-axis ticks
   const uniqueYears = useMemo(() => {
     const loYr = Math.ceil(adjMinFx);
     const hiYr = Math.floor(adjMaxFx);
     const yrs: number[] = [];
     for (let yr = loYr; yr <= hiYr; yr++) yrs.push(yr);
-    if (yrs.length === 0 && sorted.length > 0) {
-      yrs.push(sorted[0].year);
-    }
+    if (yrs.length === 0 && sorted.length > 0) yrs.push(sorted[0].year);
     return yrs;
   }, [adjMinFx, adjMaxFx, sorted]);
 
-  // Transaction annotations within visible window
   const chartTxns = useMemo(() => {
     if (!transactions?.length || sorted.length === 0) return [];
     return transactions
@@ -297,304 +312,432 @@ const TradeValueChart: React.FC<Props> = ({ data, teamColor, teamAccent, transac
 
   const plotW = Math.max(dims.width - MARGIN.left - MARGIN.right, 10);
   const plotH = Math.max(dims.height - MARGIN.top - MARGIN.bottom, 10);
+  const x = (fx: number) => MARGIN.left + ((fx - adjMinFx) / Math.max(fxSpan, 1e-6)) * plotW;
+  const y = (val: number) => MARGIN.top + ((yMax - val) / Math.max(yMax - yMin, 1e-6)) * plotH;
 
-  const x = (fx: number) => {
-    if (fxSpan === 0) return MARGIN.left + plotW / 2;
-    return MARGIN.left + ((fx - adjMinFx) / fxSpan) * plotW;
-  };
+  // Prospect era shading region (from first prospect point to first MLB point)
+  const firstProspectIdx = sorted.findIndex((d) => d.valueType === 'prospect');
+  const firstMlbIdx = sorted.findIndex((d) => d.valueType === 'mlb_surplus');
+  const prospectBand =
+    firstProspectIdx !== -1 && firstMlbIdx > firstProspectIdx
+      ? {
+          x1: x(sorted[firstProspectIdx]._fx),
+          x2: x(sorted[firstMlbIdx]._fx),
+        }
+      : null;
 
-  const yRange = yMax - yMin || 1;
-  const y = (val: number) => MARGIN.top + (1 - (val - yMin) / yRange) * plotH;
+  // Split curve into clean segments on Free Agent ($0) transitions so splines don't overshoot
+  const lineSegments: { pts: { x: number; y: number }[]; isProspectOnly: boolean }[] = [];
+  let curSeg: { x: number; y: number }[] = [];
+  let curProspectOnly = true;
+  for (let i = 0; i < sorted.length; i++) {
+    const pt = sorted[i];
+    const coord = { x: x(pt._fx), y: y(getYVal(pt)) };
+    const prev = i > 0 ? sorted[i - 1] : null;
+    const isRegimeBreak =
+      prev != null &&
+      ((prev.valueType === 'free_agent' && pt.valueType !== 'free_agent') ||
+        (prev.valueType !== 'free_agent' && pt.valueType === 'free_agent'));
 
-  // Main curve & area fill anchored to 0 (when 0 is in range) or bottom
-  const linePoints = sorted.map((d) => ({ x: x(d._fx), y: y(d.value) }));
-  const linePath = smoothPath(linePoints);
-  const baselineY = yMin <= 0 && yMax >= 0 ? y(0) : MARGIN.top + plotH;
-  const areaPath =
-    linePoints.length > 1
-      ? `${linePath}L${linePoints[linePoints.length - 1].x},${baselineY}L${linePoints[0].x},${baselineY}Z`
-      : '';
+    if (isRegimeBreak && curSeg.length > 0) {
+      lineSegments.push({ pts: curSeg, isProspectOnly: curProspectOnly });
+      curSeg = [curSeg[curSeg.length - 1], coord];
+      curProspectOnly = pt.valueType === 'prospect';
+    } else {
+      curSeg.push(coord);
+      if (pt.valueType !== 'prospect') curProspectOnly = false;
+    }
+  }
+  if (curSeg.length > 0) {
+    lineSegments.push({ pts: curSeg, isProspectOnly: curProspectOnly });
+  }
 
-  // P10–P90 confidence band polygon (contiguous segments that have band data)
+  // P10-P90 uncertainty band polygon
   const bandPaths: string[] = [];
   if (showBand && hasBandData) {
-    let seg: typeof sorted = [];
-    const flush = () => {
-      if (seg.length >= 2) {
-        const upper = seg.map((d) => ({ x: x(d._fx), y: y(d.valueP90!) }));
-        const lower = [...seg].reverse().map((d) => ({ x: x(d._fx), y: y(d.valueP10!) }));
-        const upperPath = smoothPath(upper);
-        const lowerPath = smoothPath(lower);
-        bandPaths.push(`${upperPath}L${lower[0].x},${lower[0].y}${lowerPath.slice(1)}Z`);
+    let run: typeof sorted = [];
+    const flushBand = () => {
+      if (run.length >= 2) {
+        const upper = run.map((d) => `${x(d._fx).toFixed(1)},${y(d.valueP90!).toFixed(1)}`);
+        const lower = [...run]
+          .reverse()
+          .map((d) => `${x(d._fx).toFixed(1)},${y(d.valueP10!).toFixed(1)}`);
+        bandPaths.push(`M${upper.join('L')}L${lower.join('L')}Z`);
       }
-      seg = [];
+      run = [];
     };
     for (const d of sorted) {
       if (d.valueP10 != null && d.valueP90 != null) {
-        seg.push(d);
+        run.push(d);
       } else {
-        flush();
+        flushBand();
       }
     }
-    flush();
+    flushBand();
   }
 
-  // Linear-interpolate trade value at an arbitrary fractional-year position
-  const interpolateValue = (fx: number): number => {
-    if (sorted.length === 1) return sorted[0].value;
-    if (fx <= sorted[0]._fx) return sorted[0].value;
-    if (fx >= sorted[sorted.length - 1]._fx) return sorted[sorted.length - 1].value;
-    for (let i = 0; i < sorted.length - 1; i++) {
-      if (sorted[i]._fx <= fx && sorted[i + 1]._fx >= fx) {
-        const denom = sorted[i + 1]._fx - sorted[i]._fx;
-        const t = denom === 0 ? 0 : (fx - sorted[i]._fx) / denom;
-        return sorted[i].value + t * (sorted[i + 1].value - sorted[i].value);
-      }
-    }
-    return sorted[sorted.length - 1].value;
-  };
-
-  // Exact midpoint (Voronoi) hit zones so hovering anywhere snaps cleanly to nearest point
+  // Voronoi-style hit strips for smooth scrubbing
   const hitZones = sorted.map((d, i) => {
     const cx = x(d._fx);
     const left = i === 0 ? MARGIN.left : (x(sorted[i - 1]._fx) + cx) / 2;
     const right = i === sorted.length - 1 ? MARGIN.left + plotW : (cx + x(sorted[i + 1]._fx)) / 2;
-    return { x: left, width: Math.max(right - left, 1) };
+    return { x: left, width: Math.max(right - left, 4) };
   });
 
-  const hovered = activeIdx != null ? sorted[activeIdx] : null;
-  const canPrev = activeIdx != null && activeIdx > 0;
-  const canNext = activeIdx != null && activeIdx < sorted.length - 1;
-  const goPrev = () => { if (canPrev) setPinnedIdx(activeIdx! - 1); };
-  const goNext = () => { if (canNext) setPinnedIdx(activeIdx! + 1); };
-  const hoveredYearsControl = hovered?.yearsControl != null ? Math.round(hovered.yearsControl) : null;
-  const hoveredOptOutYear = hovered?.optOutYear ?? null;
+  const interpolateY = (fx: number): number => {
+    if (sorted.length === 0) return 0;
+    if (fx <= sorted[0]._fx) return getYVal(sorted[0]);
+    if (fx >= sorted[sorted.length - 1]._fx) return getYVal(sorted[sorted.length - 1]);
+    for (let i = 0; i < sorted.length - 1; i++) {
+      if (fx >= sorted[i]._fx && fx <= sorted[i + 1]._fx) {
+        const span = sorted[i + 1]._fx - sorted[i]._fx;
+        const t = span > 0 ? (fx - sorted[i]._fx) / span : 0;
+        return getYVal(sorted[i]) + t * (getYVal(sorted[i + 1]) - getYVal(sorted[i]));
+      }
+    }
+    return getYVal(sorted[sorted.length - 1]);
+  };
 
-  const gradId = `tvAreaGrad-${strokeColor.replace(/[^a-zA-Z0-9]/g, '')}`;
+  const hovered = activeIdx != null ? sorted[activeIdx] : null;
+  const lastPt = sorted[sorted.length - 1];
+  const lastVal = getYVal(lastPt);
 
   return (
-    <div ref={containerRef} className="w-full relative">
-      {/* ── Controls Bar ──────── */}
-      <div className="flex items-center justify-between gap-2 mb-2 px-1">
-        <div className="flex items-center gap-1">
-          {TIME_RANGE_OPTIONS.map(({ key, label }) => {
-            const minYears = key === '1y' ? 0.5 : key === '3y' ? 1.5 : key === '5y' ? 3.5 : 0;
-            const disabled = key !== 'all' && totalSpanYears < minYears;
-            return (
+    <div ref={containerRef} className="w-full">
+      {/* Top KPI + Controls Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-hairline">
+        {kpis && (
+          <div className="flex flex-wrap items-baseline gap-x-5 gap-y-1 font-mono tabular-nums">
+            <div>
+              <span className="text-[10px] font-sans uppercase tracking-wider text-slate-400 mr-1.5">
+                Current
+              </span>
+              <span className="text-sm font-bold text-ink">{fmtDollarFull(kpis.latest.value)}</span>
+            </div>
+            <div>
+              <span className="text-[10px] font-sans uppercase tracking-wider text-slate-400 mr-1.5">
+                Peak
+              </span>
+              <span className="text-xs font-semibold text-ink">{fmtDollarFull(kpis.peak.value)}</span>
+              <span className="text-[10.5px] text-slate-400 ml-1">
+                ({fmtDateLabel(kpis.peak.date, kpis.peak.year)})
+              </span>
+            </div>
+            {sorted.length >= 2 && (
+              <div>
+                <span className="text-[10px] font-sans uppercase tracking-wider text-slate-400 mr-1.5">
+                  {timeRange === 'all' ? 'Career' : timeRange.toUpperCase()}
+                </span>
+                <span
+                  className={`text-xs font-semibold ${
+                    kpis.delta > 500_000
+                      ? 'text-gain'
+                      : kpis.delta < -500_000
+                      ? 'text-loss'
+                      : 'text-slate-600'
+                  }`}
+                >
+                  {fmtDollarFull(kpis.delta, true)}
+                </span>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Controls: Metric toggle, P10-P90 toggle, Time Range */}
+        <div className="flex flex-wrap items-center gap-2">
+          {hasWarData && (
+            <div className="inline-flex border border-hairline bg-white">
               <button
-                key={key}
-                disabled={disabled}
-                onClick={() => { setTimeRange(key); setPinnedIdx(null); setHoverIdx(null); }}
-                className={`px-2.5 py-1 text-[11px] font-medium rounded transition-colors ${
-                  timeRange === key
-                    ? 'bg-slate-900 text-white'
-                    : disabled
-                      ? 'text-slate-300 cursor-not-allowed'
-                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200 hover:text-slate-900'
+                type="button"
+                onClick={() => setMetric('surplus')}
+                className={`px-2 py-0.5 text-[10.5px] font-mono font-semibold transition-colors ${
+                  metric === 'surplus'
+                    ? 'bg-navy-700 text-white'
+                    : 'text-slate-500 hover:text-ink'
                 }`}
               >
-                {label}
+                Surplus $
               </button>
-            );
-          })}
-        </div>
+              <button
+                type="button"
+                onClick={() => setMetric('war')}
+                className={`px-2 py-0.5 text-[10.5px] font-mono font-semibold border-l border-hairline transition-colors ${
+                  metric === 'war'
+                    ? 'bg-navy-700 text-white'
+                    : 'text-slate-500 hover:text-ink'
+                }`}
+              >
+                Control WAR
+              </button>
+            </div>
+          )}
 
-        {hasBandData && (
-          <button
-            onClick={() => setShowBand((b) => !b)}
-            className={`px-2 py-1 text-[11px] font-medium rounded border transition-colors ${
-              showBand
-                ? 'border-slate-300 bg-slate-50 text-slate-700'
-                : 'border-slate-200 bg-white text-slate-400 hover:text-slate-600'
-            }`}
-          >
-            P10–P90 Band
-          </button>
+          {hasBandData && (
+            <button
+              type="button"
+              onClick={() => setShowBand((b) => !b)}
+              className={`px-2 py-0.5 text-[10.5px] font-mono border transition-colors ${
+                showBand
+                  ? 'border-navy-700 text-navy-700 bg-paper font-semibold'
+                  : 'border-hairline text-slate-500 hover:text-ink bg-white'
+              }`}
+            >
+              P10–P90
+            </button>
+          )}
+
+          {totalSpanYears > 1.5 && (
+            <div className="inline-flex border border-hairline bg-white">
+              {TIME_RANGE_OPTIONS.map((opt, idx) => (
+                <button
+                  key={opt.key}
+                  type="button"
+                  onClick={() => setTimeRange(opt.key)}
+                  className={`px-2 py-0.5 text-[10.5px] font-mono transition-colors ${
+                    idx > 0 ? 'border-l border-hairline' : ''
+                  } ${
+                    timeRange === opt.key
+                      ? 'bg-navy-700 text-white font-semibold'
+                      : 'text-slate-500 hover:text-ink'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Fixed-Height Editorial Hover Readout (Zero Layout Shift, Never Covers the Curve) */}
+      <div className="min-h-[28px] py-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono tabular-nums border-b border-hairline/60">
+        {hovered ? (
+          <>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5">
+              <span className="font-semibold text-ink">
+                {fmtDateLabel(hovered.date, hovered.year)}
+              </span>
+              <span className="font-bold text-navy-700">
+                {metric === 'war'
+                  ? `${fmtWar(Number(hovered.projectedWar ?? 0))} WAR`
+                  : fmtDollarFull(hovered.value)}
+              </span>
+              {hovered.valueType === 'prospect' && (
+                <span className="text-[10px] font-sans uppercase tracking-wider px-1 py-px border border-slate-300 text-slate-600">
+                  Prospect
+                </span>
+              )}
+              {hovered.transactionType && (
+                <span className="text-[10px] font-sans uppercase tracking-wider px-1 py-px border border-slate-300 text-ink">
+                  {txnLabel(hovered.transactionType)}
+                </span>
+              )}
+              {hovered.yearsControl != null && hovered.yearsControl > 0 && (
+                <span className="text-slate-500">
+                  {Math.round(hovered.yearsControl)}y ctrl
+                </span>
+              )}
+              {hovered.projectedWar != null && metric === 'surplus' && (
+                <span className="text-slate-500">{fmtWar(hovered.projectedWar)} WAR</span>
+              )}
+              {hovered.projectedSalary != null && (
+                <span className="text-slate-500">
+                  {fmtDollarFull(hovered.projectedSalary)} sal
+                </span>
+              )}
+              {metric === 'surplus' && hovered.valueP10 != null && hovered.valueP90 != null && showBand && (
+                <span className="text-slate-400">
+                  [{fmtDollar(hovered.valueP10)} to {fmtDollar(hovered.valueP90)}]
+                </span>
+              )}
+            </div>
+            <div className="flex items-center gap-2 min-w-0">
+              {hovered.label && (
+                <span className="font-sans text-[11px] text-slate-500 truncate max-w-[340px]">
+                  {hovered.label}
+                </span>
+              )}
+              {pinnedIdx != null && (
+                <button
+                  type="button"
+                  onClick={() => setPinnedIdx(null)}
+                  className="text-[10px] font-sans text-slate-400 hover:text-ink underline shrink-0"
+                >
+                  Unpin
+                </button>
+              )}
+            </div>
+          </>
+        ) : (
+          <span className="text-[10.5px] font-sans text-slate-400">
+            Hover or click chart to inspect valuation snapshots &amp; transactions
+          </span>
         )}
       </div>
 
+      {/* Main SVG Plot */}
       <svg
-        ref={svgRef}
         width={dims.width}
         height={dims.height}
-        className="select-none"
-        onMouseLeave={() => { if (pinnedIdx == null) setHoverIdx(null); }}
+        className="select-none overflow-visible mt-1"
+        onMouseLeave={() => {
+          if (pinnedIdx == null) setHoverIdx(null);
+        }}
       >
-        <defs>
-          <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor={strokeColor} stopOpacity={0.14} />
-            <stop offset="100%" stopColor={strokeColor} stopOpacity={0.01} />
-          </linearGradient>
-        </defs>
-
-        {/* ── Y gridlines & linear labels ─────────────────────── */}
-        {yTicks.map((t) => (
-          <g key={t}>
-            <line
-              x1={MARGIN.left}
-              x2={dims.width - MARGIN.right}
-              y1={y(t)}
-              y2={y(t)}
-              stroke={t === 0 ? 'rgba(15,23,42,0.18)' : 'rgba(15,23,42,0.06)'}
-              strokeWidth={1}
-              strokeDasharray={t === 0 ? '4,3' : undefined}
+        {/* Subtle Prospect Era Background Shading */}
+        {prospectBand && (
+          <g>
+            <rect
+              x={prospectBand.x1}
+              y={MARGIN.top}
+              width={Math.max(0, prospectBand.x2 - prospectBand.x1)}
+              height={plotH}
+              fill="#F7F7F5"
             />
-            <text
-              x={MARGIN.left - 8}
-              y={y(t)}
-              textAnchor="end"
-              dominantBaseline="middle"
-              className="fill-slate-500 tabular-nums"
-              fontSize={isMobile ? 9 : 11}
-              fontFamily="inherit"
-            >
-              {fmtDollar(t)}
-            </text>
+            <line
+              x1={prospectBand.x2}
+              x2={prospectBand.x2}
+              y1={MARGIN.top}
+              y2={MARGIN.top + plotH}
+              stroke="#D4D8DF"
+              strokeWidth={1}
+              strokeDasharray="3 3"
+            />
+            {prospectBand.x2 - prospectBand.x1 > 46 && (
+              <text
+                x={prospectBand.x1 + 5}
+                y={MARGIN.top + 10}
+                className="fill-slate-400 text-[8.5px] font-mono uppercase tracking-wider"
+              >
+                Prospect
+              </text>
+            )}
           </g>
+        )}
+
+        {/* Horizontal Gridlines & Y Labels */}
+        {yTicks.map((t) => {
+          const yPos = y(t);
+          const isZero = t === 0;
+          return (
+            <g key={t}>
+              <line
+                x1={MARGIN.left}
+                x2={MARGIN.left + plotW}
+                y1={yPos}
+                y2={yPos}
+                stroke={isZero ? '#CBD2DA' : '#EEF0F3'}
+                strokeWidth={1}
+              />
+              <text
+                x={MARGIN.left - 8}
+                y={yPos + 3}
+                textAnchor="end"
+                className="fill-slate-400 text-[9.5px] font-mono tabular-nums"
+              >
+                {metric === 'war' ? `${t}` : fmtDollar(t)}
+              </text>
+            </g>
+          );
+        })}
+
+        {/* Optional P10–P90 Band */}
+        {bandPaths.map((bp, i) => (
+          <path key={`band-${i}`} d={bp} fill={INK_NAVY} fillOpacity={0.07} stroke="none" />
         ))}
 
-        {/* ── P10–P90 Uncertainty Band ───────────────────────── */}
-        {bandPaths.map((bp, i) => (
+        {/* Value Curve Segments */}
+        {lineSegments.map((seg, i) => (
           <path
-            key={`band-${i}`}
-            d={bp}
-            fill={strokeColor}
-            fillOpacity={0.09}
-            stroke="none"
+            key={`seg-${i}`}
+            d={smoothPath(seg.pts)}
+            fill="none"
+            stroke={seg.isProspectOnly ? INK_PROSPECT : INK_NAVY}
+            strokeWidth={seg.isProspectOnly ? 1.6 : 2}
+            strokeDasharray={seg.isProspectOnly ? '4 3' : undefined}
+            strokeLinejoin="round"
+            strokeLinecap="round"
           />
         ))}
 
-        {/* ── Subtle Area Fill ───────────────────────── */}
-        {!showBand && areaPath && <path d={areaPath} fill={`url(#${gradId})`} />}
-
-        {/* ── Main Value Line ───────────────────────── */}
-        <path
-          d={linePath}
-          fill="none"
-          stroke={strokeColor}
-          strokeWidth={2.25}
-          strokeLinejoin="round"
-          strokeLinecap="round"
-        />
-
-        {/* ── Transaction annotation markers ───── */}
-        {(() => {
-          const items = chartTxns.map((txn) => {
-            const cx = x(txn._fx);
-            const cy = y(interpolateValue(txn._fx));
-            const label = txnShortLabel(txn.typeCode);
-            return { txn, cx, cy, label, labelY: MARGIN.top + plotH + 11 };
-          });
-
-          if (!isMobile) {
-            const byX = [...items].sort((a, b) => a.cx - b.cx);
-            const MIN_GAP_X = 44;
-            const NUDGE_Y = 10;
-            for (let i = 1; i < byX.length; i++) {
-              if (Math.abs(byX[i].cx - byX[i - 1].cx) < MIN_GAP_X) {
-                byX[i].labelY = byX[i - 1].labelY + NUDGE_Y;
-              }
-            }
-          }
-
-          return items.map((it, i) => (
+        {/* Transaction Annotation Markers */}
+        {chartTxns.map((txn, i) => {
+          const cx = x(txn._fx);
+          const cy = y(interpolateY(txn._fx));
+          return (
             <g key={`txn-${i}`}>
               <line
-                x1={it.cx}
-                x2={it.cx}
-                y1={it.cy + 5}
+                x1={cx}
+                x2={cx}
+                y1={cy + 4}
                 y2={MARGIN.top + plotH}
-                stroke="rgba(29,78,216,0.18)"
+                stroke="#D4D8DF"
                 strokeWidth={1}
-                strokeDasharray="2,2"
+                strokeDasharray="2 2"
               />
-              <circle
-                cx={it.cx}
-                cy={it.cy}
-                r={isMobile ? 3 : 3.5}
-                fill={TXN_COLOR}
-                stroke="#ffffff"
-                strokeWidth={1.5}
-              />
+              <circle cx={cx} cy={cy} r={2.8} fill={INK_EVENT} stroke="#FFFFFF" strokeWidth={1.2} />
               {!isMobile && (
                 <text
-                  x={it.cx}
-                  y={it.labelY}
+                  x={cx}
+                  y={MARGIN.top + plotH - 4}
                   textAnchor="middle"
-                  className="fill-blue-700"
-                  fontSize={8.5}
-                  fontWeight={600}
-                  fontFamily="inherit"
+                  className="text-[8px] font-mono font-semibold uppercase"
+                  fill={INK_EVENT}
                 >
-                  {it.label}
+                  {txnShortLabel(txn.typeCode)}
                 </text>
               )}
             </g>
-          ));
-        })()}
+          );
+        })}
 
-        {/* ── Hover crosshair ────────────────────── */}
+        {/* Hover / Pinned Crosshair */}
         {hovered && activeIdx != null && (
           <line
             x1={x(hovered._fx)}
             x2={x(hovered._fx)}
             y1={MARGIN.top}
             y2={MARGIN.top + plotH}
-            stroke="rgba(15,23,42,0.18)"
+            stroke="#94A3B8"
             strokeWidth={1}
-            strokeDasharray="3,3"
+            strokeDasharray="2 2"
           />
         )}
 
-        {/* ── Minimal dots: endpoints, transactions, prospect milestones, and hover ── */}
-        {sorted.map((d, i) => {
-          const isHovered = activeIdx === i;
-          const isProspect = d.valueType === 'prospect';
-          const hasTxn = !!d.transactionType;
-          const isLast = i === sorted.length - 1;
-          if (!isHovered && !hasTxn && !isLast && !isProspect) return null;
-
-          const dotCx = x(d._fx);
-          const dotCy = y(d.value);
-          const fillColor = isProspect ? PROSPECT_COLOR : hasTxn ? TXN_COLOR : strokeColor;
-          const r = isHovered ? 5.5 : isLast ? 4 : 3.5;
-
-          return (
-            <g key={`dot-${i}`}>
-              {isHovered && (
-                <circle cx={dotCx} cy={dotCy} r={10} fill={fillColor} opacity={0.16} />
-              )}
-              <circle
-                cx={dotCx}
-                cy={dotCy}
-                r={r}
-                fill={fillColor}
-                stroke="#ffffff"
-                strokeWidth={1.75}
-              />
-            </g>
-          );
-        })}
-
-        {/* ── Voronoi hit targets for smooth hover + click-to-pin ─── */}
-        {hitZones.map((zone, i) => (
-          <rect
-            key={`hit-${i}`}
-            x={zone.x}
-            y={MARGIN.top}
-            width={zone.width}
-            height={plotH}
-            fill="transparent"
-            style={{ cursor: 'pointer' }}
-            onMouseEnter={() => { if (pinnedIdx == null) setHoverIdx(i); }}
-            onClick={() => setPinnedIdx((prev) => (prev === i ? null : i))}
-            onTouchStart={(e) => { e.preventDefault(); setPinnedIdx((prev) => (prev === i ? null : i)); }}
+        {/* Active Dot & Endpoint Dot */}
+        <circle
+          cx={x(lastPt._fx)}
+          cy={y(lastVal)}
+          r={2.8}
+          fill={INK_NAVY}
+          stroke="#FFFFFF"
+          strokeWidth={1.5}
+        />
+        {hovered && (
+          <circle
+            cx={x(hovered._fx)}
+            cy={y(getYVal(hovered))}
+            r={4}
+            fill={hovered.transactionType ? INK_EVENT : INK_NAVY}
+            stroke="#FFFFFF"
+            strokeWidth={1.6}
           />
-        ))}
+        )}
 
-        {/* ── X-axis year labels ───────────────────── */}
+        {/* Direct End-of-Line Value Label */}
+        <text
+          x={MARGIN.left + plotW + 6}
+          y={y(lastVal) + 3}
+          className="text-[10px] font-mono font-semibold tabular-nums"
+          fill={INK_NAVY}
+        >
+          {metric === 'war' ? `${fmtWar(lastVal)}` : fmtDollar(lastVal)}
+        </text>
+
+        {/* X-Axis Year Labels */}
         {(() => {
-          const maxLabels = isMobile ? Math.floor(plotW / 34) : Math.floor(plotW / 52);
+          const maxLabels = isMobile ? Math.floor(plotW / 34) : Math.floor(plotW / 54);
           const step = Math.max(1, Math.ceil(uniqueYears.length / Math.max(maxLabels, 1)));
           return uniqueYears
             .filter((_, i) => i % step === 0 || i === uniqueYears.length - 1)
@@ -604,180 +747,30 @@ const TradeValueChart: React.FC<Props> = ({ data, teamColor, teamAccent, transac
                 x={x(yr)}
                 y={dims.height - 6}
                 textAnchor="middle"
-                className="fill-slate-500 tabular-nums"
-                fontSize={isMobile ? 9 : 11}
-                fontFamily="inherit"
+                className="fill-slate-400 text-[9.5px] font-mono tabular-nums"
               >
                 {isMobile ? `'${String(yr).slice(-2)}` : yr}
               </text>
             ));
         })()}
+
+        {/* Scrubbing Hit Zones */}
+        {hitZones.map((zone, i) => (
+          <rect
+            key={`hit-${i}`}
+            x={zone.x}
+            y={MARGIN.top}
+            width={zone.width}
+            height={plotH}
+            fill="transparent"
+            style={{ cursor: 'crosshair' }}
+            onMouseEnter={() => {
+              if (pinnedIdx == null) setHoverIdx(i);
+            }}
+            onClick={() => setPinnedIdx((prev) => (prev === i ? null : i))}
+          />
+        ))}
       </svg>
-
-      {/* ── Hover / Pinned Tooltip Card ──────────────────────── */}
-      {hovered && activeIdx != null && (
-        <div
-          className={`absolute z-20 ${pinnedIdx != null ? '' : 'pointer-events-none'}`}
-          style={{
-            left: isMobile ? '50%' : `${x(hovered._fx)}px`,
-            top: isMobile ? '8px' : `${Math.max(y(hovered.value) - 8, 96)}px`,
-            transform: isMobile
-              ? 'translateX(-50%)'
-              : `translate(${
-                  x(hovered._fx) > MARGIN.left + plotW * 0.65 ? 'calc(-100% - 12px)' : '12px'
-                }, -100%)`,
-          }}
-        >
-          <div
-            className="bg-white border border-slate-200 rounded-lg shadow-lg px-3.5 py-2.5 text-xs space-y-1"
-            style={{ minWidth: isMobile ? '180px' : '216px', maxWidth: isMobile ? '260px' : '320px' }}
-          >
-            {/* Header: Date + navigation */}
-            <div className="flex items-center justify-between gap-2 pb-1 border-b border-slate-100">
-              <span className="text-[11px] font-medium text-slate-500">
-                {fmtDateLabel(hovered.date, hovered.year)}
-              </span>
-              <div className="flex items-center gap-1">
-                <button
-                  onClick={(e) => { e.stopPropagation(); goPrev(); }}
-                  disabled={!canPrev}
-                  className={`p-0.5 rounded transition-colors ${
-                    canPrev ? 'text-slate-500 hover:text-slate-900 hover:bg-slate-100' : 'text-slate-200 cursor-default'
-                  }`}
-                  aria-label="Previous"
-                >
-                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><polyline points="15 18 9 12 15 6" /></svg>
-                </button>
-                <span className="text-[10px] text-slate-400 tabular-nums">{activeIdx + 1}/{sorted.length}</span>
-                <button
-                  onClick={(e) => { e.stopPropagation(); goNext(); }}
-                  disabled={!canNext}
-                  className={`p-0.5 rounded transition-colors ${
-                    canNext ? 'text-slate-500 hover:text-slate-900 hover:bg-slate-100' : 'text-slate-200 cursor-default'
-                  }`}
-                  aria-label="Next"
-                >
-                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><polyline points="9 18 15 12 9 6" /></svg>
-                </button>
-              </div>
-            </div>
-
-            {/* Trade value */}
-            <div className="flex items-baseline justify-between gap-3 pt-0.5">
-              <span className="font-semibold text-slate-900 text-sm tabular-nums">
-                {fmtDollarFull(hovered.value)}
-              </span>
-              {hovered.valueType === 'prospect' && (
-                <span className="text-[10px] font-medium text-violet-600">Prospect</span>
-              )}
-              {hovered.transactionType && (
-                <span className="text-[10px] font-medium text-blue-700">{txnLabel(hovered.transactionType)}</span>
-              )}
-            </div>
-
-            {hovered.valueP10 != null && hovered.valueP90 != null && (
-              <div className="text-[11px] text-slate-400 tabular-nums">
-                P10–P90: {fmtDollarFull(hovered.valueP10)} to {fmtDollarFull(hovered.valueP90)}
-              </div>
-            )}
-
-            {hovered.label && (
-              <div className="text-slate-600 text-[11px] leading-snug" style={{ wordBreak: 'break-word' }}>
-                {hovered.label}
-              </div>
-            )}
-
-            {/* Visual years of control bar */}
-            {hovered.yearsControl != null && hovered.yearsControl > 0 && (() => {
-              const yrs = hoveredYearsControl ?? Math.round(hovered.yearsControl!);
-              const baseYear = hovered.year;
-              const cells = Array.from({ length: Math.min(yrs, 15) }, (_, i) => baseYear + i);
-              return (
-                <div className="pt-1.5 mt-1 border-t border-slate-100">
-                  <div className="flex justify-between items-baseline mb-1">
-                    <span className="text-[10px] text-slate-400 font-medium">Contract Control</span>
-                    <span className="text-[10px] text-slate-500 tabular-nums">{yrs} yr{yrs > 1 ? 's' : ''}</span>
-                  </div>
-                  <div className="flex gap-0.5">
-                    {cells.map((yr, i) => (
-                      <div key={yr} className="flex-1 flex flex-col items-center gap-0.5">
-                        <div
-                          className="w-full h-3 rounded-sm"
-                          style={{
-                            backgroundColor: strokeColor,
-                            opacity: i === 0 ? 0.9 : 0.45,
-                          }}
-                        />
-                        <span className="text-[8px] text-slate-400 tabular-nums">
-                          {String(yr).slice(-2)}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                  {hoveredOptOutYear != null && (
-                    <div className="mt-1.5 text-[10px] text-slate-500">
-                      Opt-out available in <span className="font-semibold text-slate-700 tabular-nums">{hoveredOptOutYear}</span>
-                    </div>
-                  )}
-                </div>
-              );
-            })()}
-
-            {/* Metadata */}
-            {(hovered.projectedWar != null || hovered.projectedSalary != null || hovered.warPerYear != null) && (
-              <div className="border-t border-slate-100 pt-1.5 mt-1 space-y-0.5 text-[11px]">
-                {hovered.projectedWar != null && (
-                  <div className="flex justify-between gap-4">
-                    <span className="text-slate-400">Control WAR</span>
-                    <span className="text-slate-700 font-medium tabular-nums">{fmtWar(hovered.projectedWar)}</span>
-                  </div>
-                )}
-                {hovered.warPerYear != null && (
-                  <div className="flex justify-between gap-4">
-                    <span className="text-slate-400">WAR / Year</span>
-                    <span className="text-slate-700 font-medium tabular-nums">{fmtWar(hovered.warPerYear)}</span>
-                  </div>
-                )}
-                {hovered.projectedSalary != null && (
-                  <div className="flex justify-between gap-4">
-                    <span className="text-slate-400">Contract Cost</span>
-                    <span className="text-slate-700 font-medium tabular-nums">{fmtDollarFull(hovered.projectedSalary)}</span>
-                  </div>
-                )}
-              </div>
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* ── Dynamic Legend ─── */}
-      <div className="flex flex-wrap items-center gap-4 mt-2.5 px-1">
-        <div className="flex items-center gap-1.5">
-          <span className="w-3.5 h-0.5 rounded-full inline-block" style={{ backgroundColor: strokeColor }} />
-          <span className="text-[11px] text-slate-500">Trade Surplus</span>
-        </div>
-        {showBand && hasBandData && (
-          <div className="flex items-center gap-1.5">
-            <span
-              className="w-3.5 h-2.5 rounded-sm inline-block"
-              style={{ backgroundColor: strokeColor, opacity: 0.22 }}
-            />
-            <span className="text-[11px] text-slate-500">P10–P90 Range</span>
-          </div>
-        )}
-        {hasProspectPoints && (
-          <div className="flex items-center gap-1.5">
-            <span className="w-2.5 h-2.5 rounded-full inline-block" style={{ backgroundColor: PROSPECT_COLOR }} />
-            <span className="text-[11px] text-slate-500">Prospect</span>
-          </div>
-        )}
-        {chartTxns.length > 0 && (
-          <div className="flex items-center gap-1.5">
-            <span className="w-2.5 h-2.5 rounded-full inline-block" style={{ backgroundColor: TXN_COLOR }} />
-            <span className="text-[11px] text-slate-500">Transaction</span>
-          </div>
-        )}
-      </div>
     </div>
   );
 };
