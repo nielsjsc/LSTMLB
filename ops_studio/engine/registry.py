@@ -278,12 +278,22 @@ TASKS: List[TaskSpec] = [
         category="full",
     ),
     TaskSpec(
-        id="value_historical_timeline",
-        label="Historical Trade Value Timeline",
+        id="value_historical_backfill",
+        label="Historical Trade Value Backfill",
         stage="valuation",
         stage_order=4,
-        description="Rebuild 2014–2026 historical trade value milestones from surplus snapshots.",
-        est_seconds=30,
+        description="Run historical_values.main (2014–2025 surplus snapshots) + rebuild trade_value_history.csv.",
+        est_seconds=120,
+        category="full",
+        outputs=["data/generated/value_by_year/trade_value_history.csv"],
+    ),
+    TaskSpec(
+        id="value_historical_timeline",
+        label="Timeline Rollup Only",
+        stage="valuation",
+        stage_order=4,
+        description="Fast rebuild of trade_value_history.csv from existing surplus files & monthly snapshots.",
+        est_seconds=15,
         category="utility",
         outputs=["data/generated/value_by_year/trade_value_history.csv"],
     ),
@@ -373,6 +383,12 @@ PRESETS: List[Dict[str, Any]] = [
         "label": "Re-Project Pitchers + Value",
         "description": "Re-run Pitcher Kalman+MiLB model -> ROS valuation -> DB -> quality gate.",
         "tasks": ["predict_pitchers", "value_daily_ros", "reload_local_db", "quality_gate"],
+    },
+    {
+        "id": "historical_backfill",
+        "label": "Historical Backfill (2014–2025)",
+        "description": "Rebuild historical surplus snapshots + trade value timeline -> reload local DB -> quality gate.",
+        "tasks": ["value_historical_backfill", "reload_local_db", "quality_gate"],
     },
     {
         "id": "quality_and_push",
@@ -546,6 +562,20 @@ def build_task_command(task_id: str, params: Dict[str, Any]) -> tuple[List[str],
 
     if task_id == "value_preseason":
         return ([PYTHON, "run_value_determination.py"], AUTO_TRAIN_DIR, base_env)
+
+    if task_id == "value_historical_backfill":
+        hist_repredict = bool(params.get("hist_repredict", False))
+        skip_flag = "" if hist_repredict else ", '--skip-predictions'"
+        return _py_inline(
+            f"import subprocess, sys; "
+            f"cmd = [sys.executable, '-m', 'historical_values.main', '--start', '{hist_start}', '--end', '{hist_end}'{skip_flag}]; "
+            f"print('Running:', ' '.join(cmd)); "
+            f"r = subprocess.run(cmd, cwd=r'{AUTO_TRAIN_DIR}'); "
+            f"if r.returncode != 0: sys.exit(r.returncode); "
+            f"sys.path.insert(0, r'{AUTO_TRAIN_DIR}'); "
+            f"from value_determination.pipelines.history_timeline import generate_timeline; "
+            f"df = generate_timeline(); print(f'Timeline rebuilt: {{len(df):,}} rows ({hist_start}-{hist_end})')"
+        )
 
     if task_id == "value_historical_timeline":
         return _py_inline(

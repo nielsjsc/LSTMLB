@@ -65,6 +65,9 @@ export default function PipelineStudio({ calendar, onJumpToPlayer, onRunFinished
   const [forceMerge, setForceMerge] = useState<boolean>(false);
   const [failFast, setFailFast] = useState<boolean>(true);
   const [showUtility, setShowUtility] = useState<boolean>(false);
+  const [histStartYear, setHistStartYear] = useState<number>(2014);
+  const [histEndYear, setHistEndYear] = useState<number>(2025);
+  const [histRepredict, setHistRepredict] = useState<boolean>(false);
 
   const [currentRun, setCurrentRun] = useState<RunSummary | null>(null);
   const [logs, setLogs] = useState<LogEntry[]>([]);
@@ -202,6 +205,9 @@ export default function PipelineStudio({ calendar, onJumpToPlayer, onRunFinished
           force_merge: forceMerge,
           fail_fast: failFast,
           strict_quality_gate: true,
+          hist_start_year: histStartYear,
+          hist_end_year: histEndYear,
+          hist_repredict: histRepredict,
         },
         `${activePresetLabel} · ${activeMode.short_tag}`
       );
@@ -231,7 +237,8 @@ export default function PipelineStudio({ calendar, onJumpToPlayer, onRunFinished
     if (taskId.startsWith('predict_')) return activeMode.short_tag;
     if (taskId === 'value_daily_ros') return 'Valuation';
     if (taskId === 'value_preseason') return 'Preseason';
-    if (taskId === 'value_historical_timeline') return '2014–2025';
+    if (taskId === 'value_historical_backfill') return `${histStartYear}–${histEndYear}`;
+    if (taskId === 'value_historical_timeline') return 'Rollup Only';
     if (taskId === 'reload_local_db') return 'Local DB';
     if (taskId === 'push_remote_db') return 'Prod';
     return null;
@@ -338,8 +345,8 @@ export default function PipelineStudio({ calendar, onJumpToPlayer, onRunFinished
               ))}
             </div>
             <span className="text-[11px] text-slate-500 hidden sm:inline">
-              {selected.has('value_historical_timeline')
-                ? '+ 2014–2025 History'
+              {selected.has('value_historical_backfill') || selected.has('value_historical_timeline')
+                ? `+ ${histStartYear}–${histEndYear} Historical Backfill`
                 : 'Forward only (past years untouched)'}
             </span>
           </div>
@@ -380,6 +387,31 @@ export default function PipelineStudio({ calendar, onJumpToPlayer, onRunFinished
             <label className="flex items-center gap-1.5 cursor-pointer">
               <input type="checkbox" checked={forceMerge} onChange={(e) => setForceMerge(e.target.checked)} />
               <span className={forceMerge ? 'text-amber-700 font-semibold' : ''}>Bypass Merge Guardrail</span>
+            </label>
+            <span className="h-4 w-px bg-slate-200 hidden sm:inline-block" />
+            <label className="flex items-center gap-1.5">
+              <span className="text-slate-500">History range</span>
+              <input
+                type="number"
+                min={2014}
+                max={2026}
+                value={histStartYear}
+                onChange={(e) => setHistStartYear(Number(e.target.value))}
+                className="w-16 rounded-md border border-slate-200 px-1.5 py-1 font-mono text-right"
+              />
+              <span className="text-slate-400">–</span>
+              <input
+                type="number"
+                min={2014}
+                max={2026}
+                value={histEndYear}
+                onChange={(e) => setHistEndYear(Number(e.target.value))}
+                className="w-16 rounded-md border border-slate-200 px-1.5 py-1 font-mono text-right"
+              />
+            </label>
+            <label className="flex items-center gap-1.5 cursor-pointer">
+              <input type="checkbox" checked={histRepredict} onChange={(e) => setHistRepredict(e.target.checked)} />
+              <span>Re-run historical models (slow)</span>
             </label>
           </div>
         )}
