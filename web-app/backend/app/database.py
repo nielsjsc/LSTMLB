@@ -59,7 +59,7 @@ def _make_sqlite_engine(db_path: Path):
 def _cleanup_old_versioned_dbs(keep_names: set[str]) -> None:
     """Remove older versioned `longball_20*.db` files (keeping active + 1 rollback copy)."""
     try:
-        versioned = sorted(BACKEND_DIR.glob("longball_20*.db"), key=lambda p: p.stat().st_mtime, reverse=True)
+        versioned = sorted(BACKEND_DIR.glob("longball_20*.db"), key=lambda p: p.name, reverse=True)
         for old_file in versioned[2:]:
             if old_file.name in keep_names:
                 continue
