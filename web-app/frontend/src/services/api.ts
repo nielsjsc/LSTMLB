@@ -1053,6 +1053,7 @@ export interface TradePlayerDetail extends TradePlayerSummary {
   war_value: number;
   still_on_team: boolean;
   departure_year: number | null;
+  control_expired?: boolean;
   prospect_rank: number | null;
   prospect_top_100: boolean | null;
   prospect_level: string | null;

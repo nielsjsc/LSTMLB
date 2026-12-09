@@ -421,12 +421,132 @@ function CumulativeWarChart({ sides }: { sides: TradeSideDetail[] }) {
   );
 }
 
+function PlayerWarBars({
+  actualYears,
+  projectedYears,
+  scaleMax,
+}: {
+  actualYears: { year: number; war: number }[];
+  projectedYears: { year: number; war: number }[];
+  scaleMax: number;
+}) {
+  const allBars = [
+    ...actualYears.map((yw) => ({ year: yw.year, war: Number(yw.war || 0), isProj: false })),
+    ...projectedYears.map((yw) => ({ year: yw.year, war: Number(yw.war || 0), isProj: true })),
+  ];
+  if (allBars.length === 0) return null;
+
+  const hasNeg = allBars.some((b) => b.war < -0.05);
+  const posMaxPx = 20;
+  const negMaxPx = hasNeg ? 14 : 4;
+  const safeMax = Math.max(scaleMax, 2.0);
+  const hasBoth = actualYears.length > 0 && projectedYears.length > 0;
+
+  return (
+    <div className="mt-2.5">
+      <div className="inline-flex flex-wrap items-end">
+        {allBars.map((b, idx) => {
+          const isFirstProj = hasBoth && idx === actualYears.length;
+          const isPos = b.war > 0.05;
+          const isNeg = b.war < -0.05;
+          const posH = isPos ? Math.max(2, Math.min(posMaxPx, Math.round((b.war / safeMax) * posMaxPx))) : 0;
+          const negH = isNeg
+            ? Math.max(2, Math.min(negMaxPx, Math.round((Math.abs(b.war) / safeMax) * negMaxPx)))
+            : 0;
+          const valStr = b.war > 0.05 ? `+${b.war.toFixed(1)}` : b.war < -0.05 ? b.war.toFixed(1) : '0.0';
+          const shortYr = `'${String(b.year).slice(-2)}`;
+
+          return (
+            <div key={`${b.isProj ? 'p' : 'a'}-${b.year}`} className="flex items-end">
+              {isFirstProj && (
+                <div className="flex flex-col items-center justify-end px-1.5 pb-[14px]">
+                  <span className="text-[8.5px] font-mono uppercase tracking-wider text-slate-400">
+                    Proj
+                  </span>
+                </div>
+              )}
+              <div
+                className="w-[34px] flex flex-col items-center select-none"
+                title={`${b.year}${b.isProj ? ' (Projected)' : ''}: ${valStr} WAR`}
+              >
+                {/* Compact signed value */}
+                <span
+                  className={`text-[9.5px] font-mono tabular-nums leading-none mb-1 ${
+                    b.isProj
+                      ? 'text-slate-400'
+                      : isPos
+                      ? 'text-ink font-medium'
+                      : isNeg
+                      ? 'text-loss font-medium'
+                      : 'text-slate-400'
+                  }`}
+                >
+                  {valStr}
+                </span>
+
+                {/* Positive bar region */}
+                <div
+                  className="w-full flex items-end justify-center"
+                  style={{ height: `${posMaxPx}px` }}
+                >
+                  {isPos && (
+                    <div
+                      className={`w-[12px] ${
+                        b.isProj
+                          ? 'bg-slate-200 border border-b-0 border-slate-400 border-dashed'
+                          : 'bg-navy-700'
+                      }`}
+                      style={{ height: `${posH}px` }}
+                    />
+                  )}
+                  {!isPos && !isNeg && <div className="w-[8px] h-[2px] bg-slate-300" />}
+                </div>
+
+                {/* Continuous zero baseline */}
+                <div className="w-full h-px bg-slate-300" />
+
+                {/* Negative bar region */}
+                <div
+                  className="w-full flex items-start justify-center"
+                  style={{ height: `${negMaxPx}px` }}
+                >
+                  {isNeg && (
+                    <div
+                      className={`w-[12px] ${
+                        b.isProj
+                          ? 'bg-red-100 border border-t-0 border-loss/60 border-dashed'
+                          : 'bg-loss/85'
+                      }`}
+                      style={{ height: `${negH}px` }}
+                    />
+                  )}
+                </div>
+
+                {/* Year label */}
+                <span
+                  className={`text-[9px] font-mono tabular-nums leading-none mt-1 ${
+                    b.isProj ? 'text-slate-400' : 'text-slate-500'
+                  }`}
+                >
+                  {shortYr}
+                </span>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 function PlayerRow({
   player,
   isProjectedTrade,
+  warScaleMax,
 }: {
   player: TradePlayerDetail;
   isProjectedTrade: boolean;
+  warScaleMax: number;
 }) {
   const actualYears = player.yearly_war || [];
   const lastActualYear =
@@ -514,7 +634,14 @@ function PlayerRow({
         </div>
 
         {!noData && !milbSummary && (
-          <div className="text-right font-mono tabular-nums shrink-0">
+          <div
+            className="text-right font-mono tabular-nums shrink-0"
+            title={
+              isPureProspect
+                ? 'Estimated prospect surplus value'
+                : `Net Surplus = ${fmtDollars(prodValShown ?? 0)} On-Field Value − ${fmtDollars(salaryShown ?? 0)} Salary`
+            }
+          >
             <span
               className={`text-xs font-semibold ${
                 netSurplus > 500_000
@@ -552,65 +679,60 @@ function PlayerRow({
         </div>
       ) : (
         <>
-          <div className="flex items-center flex-wrap gap-x-4 gap-y-1 text-xs text-slate-500 tabular-nums">
+          <div className="flex items-center flex-wrap gap-x-3 gap-y-1 text-xs text-slate-500 tabular-nums">
             <span>
-              WAR{' '}
               <strong className="text-ink font-mono">
                 {fmtWar(isProjectedTrade ? (player.projected_war ?? player.war_with_team) : player.war_with_team)}
-              </strong>
+              </strong>{' '}
+              WAR
               {!isProjectedTrade && remProjWar > 0.05 && (
                 <span className="text-slate-400 font-mono"> (+{remProjWar.toFixed(1)} proj)</span>
               )}
             </span>
             {player.seasons_with_team > 0 && (
-              <span>
-                Seasons <strong className="text-ink font-mono">{player.seasons_with_team}</strong>
-              </span>
+              <>
+                <span className="text-slate-300">·</span>
+                <span>
+                  <strong className="text-ink font-mono">{player.seasons_with_team}</strong>{' '}
+                  {player.seasons_with_team === 1 ? 'yr' : 'yrs'}
+                </span>
+              </>
             )}
-            {prodValShown != null && prodValShown !== 0 && (
-              <span>
-                Value <strong className="text-slate-800 font-mono">{fmtDollars(prodValShown)}</strong>
-              </span>
-            )}
-            {salaryShown != null && salaryShown > 0 && (
-              <span>
-                Salary <strong className="text-slate-800 font-mono">{fmtDollars(salaryShown)}</strong>
-              </span>
+            {((prodValShown != null && prodValShown !== 0) || (salaryShown != null && salaryShown > 0)) && (
+              <>
+                <span className="text-slate-300">·</span>
+                <span className="font-mono text-[11px] text-slate-600">
+                  <span className="text-ink">{fmtDollars(prodValShown ?? 0)}</span>{' '}
+                  <span className="font-sans text-slate-400">val</span>
+                  {' − '}
+                  <span className="text-ink">{fmtDollars(salaryShown ?? 0)}</span>{' '}
+                  <span className="font-sans text-slate-400">sal</span>
+                </span>
+              </>
             )}
             {player.contract_remaining != null && player.contract_remaining > 0 && (
-              <span>
-                Owed <strong className="text-slate-700 font-mono">{fmtDollars(player.contract_remaining)}</strong>
-              </span>
+              <>
+                <span className="text-slate-300">·</span>
+                <span className="text-[11px]">
+                  Owed <strong className="text-slate-700 font-mono">{fmtDollars(player.contract_remaining)}</strong>
+                </span>
+              </>
             )}
           </div>
 
           {(actualYears.length > 0 || projectedYears.length > 0) && (
-            <div className="mt-1.5 text-[11px] font-mono tabular-nums text-slate-600 leading-relaxed flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
-              {actualYears.map((yw) => (
-                <span key={yw.year}>
-                  <span className="text-slate-400">{yw.year}</span>{' '}
-                  <span className="text-ink">{yw.war > 0 ? `+${yw.war}` : yw.war}</span>
-                </span>
-              ))}
-              {projectedYears.length > 0 && (
-                <>
-                  {actualYears.length > 0 && <span className="text-slate-300">|</span>}
-                  <span className="text-[10px] font-sans uppercase tracking-wider text-slate-400">
-                    Proj:
-                  </span>
-                  {projectedYears.map((yw) => (
-                    <span key={`proj-${yw.year}`} className="text-slate-400">
-                      {yw.year} {yw.war > 0 ? `+${yw.war}` : yw.war}
-                    </span>
-                  ))}
-                </>
-              )}
-            </div>
+            <PlayerWarBars
+              actualYears={actualYears}
+              projectedYears={projectedYears}
+              scaleMax={warScaleMax}
+            />
           )}
 
           {!player.still_on_team && player.departure_year && (
-            <div className="mt-1 text-[11px] text-slate-400">
-              Departed club after {player.departure_year}
+            <div className="mt-1.5 text-[11px] text-slate-400">
+              {player.control_expired
+                ? `Acquired control ended after ${player.departure_year}`
+                : `Departed club after ${player.departure_year}`}
             </div>
           )}
         </>
@@ -624,11 +746,13 @@ function SideLedger({
   receivedCash,
   isProjectedTrade,
   isLeader,
+  warScaleMax,
 }: {
   side: TradeSideDetail;
   receivedCash: boolean;
   isProjectedTrade: boolean;
   isLeader: boolean;
+  warScaleMax: number;
 }) {
   const sortedPlayers = [...side.players_received].sort((a, b) => {
     const aPure = !!a.prospect_fv && a.seasons_with_team === 0 && a.war_with_team === 0;
@@ -685,7 +809,7 @@ function SideLedger({
               )}
             </div>
           </div>
-          <div>
+          <div title="On-Field WAR Value minus Salary Paid">
             <div className="text-[10px] font-sans uppercase tracking-wider text-slate-400">
               Net Surplus
             </div>
@@ -710,6 +834,7 @@ function SideLedger({
             key={`${p.mlb_id ?? idx}-${p.name}`}
             player={p}
             isProjectedTrade={isProjectedTrade}
+            warScaleMax={warScaleMax}
           />
         ))}
         {receivedCash && (
@@ -784,6 +909,19 @@ export default function TradeDetail() {
     isProjected ? (trade.projected_surplus_diff ?? trade.surplus_diff ?? 0) : (trade.surplus_diff ?? 0)
   );
   const isClose = surplusGap < 2_500_000;
+
+  // Shared per-season WAR scale across all players in the trade so mini-bars are directly comparable
+  let warScaleMax = 2.5;
+  for (const side of sortedSides) {
+    for (const p of side.players_received || []) {
+      for (const yw of p.yearly_war || []) {
+        warScaleMax = Math.max(warScaleMax, Math.abs(Number(yw.war || 0)));
+      }
+      for (const yw of p.projected_yearly_war || []) {
+        warScaleMax = Math.max(warScaleMax, Math.abs(Number(yw.war || 0)));
+      }
+    }
+  }
 
   return (
     <div className="max-w-6xl mx-auto px-4 sm:px-6 py-7">
@@ -870,6 +1008,11 @@ export default function TradeDetail() {
             </div>
           </div>
         </div>
+
+        <p className="mt-3 pt-2.5 border-t border-hairline/70 text-[11px] text-slate-500 leading-snug">
+          <span className="font-mono font-medium text-ink">Net Surplus = On-Field WAR Value − Salary Paid</span>
+          {' '}over the player&apos;s acquired team-control window (excluding subsequent free-agent extensions).
+        </p>
       </div>
 
       {/* Compact Publication-Grade WAR Timeline */}
@@ -888,6 +1031,7 @@ export default function TradeDetail() {
             receivedCash={cashReceiver === side.team}
             isProjectedTrade={isProjected}
             isLeader={!isClose && side.team === trade.winner}
+            warScaleMax={warScaleMax}
           />
         ))}
       </div>

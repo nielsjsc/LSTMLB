@@ -4,9 +4,8 @@
 
 @layer base {
   :root {
-    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-    line-height: 1.55;
-    font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
+    font-family: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    line-height: 1.5;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
   }
@@ -16,37 +15,42 @@
     min-width: 320px;
     min-height: 100vh;
     background-color: #FFFFFF;
-    color: #0F172A;
+    color: #111315;
   }
 
   #root {
     width: 100%;
   }
 
-  /* Display headings use Barlow */
-  h1, h2, h3 {
-    font-family: 'Barlow', 'Inter', -apple-system, sans-serif;
+  /* Editorial serif for top-level page display headings */
+  h1 {
+    font-family: 'Source Serif 4', Georgia, Cambria, serif;
+    letter-spacing: -0.02em;
   }
 
-  /* Tabular numbers for data tables */
+  h2, h3 {
+    font-family: 'IBM Plex Sans', -apple-system, sans-serif;
+    letter-spacing: -0.01em;
+  }
+
+  /* Tabular numerals everywhere numbers live */
   table td, table th {
     font-feature-settings: 'tnum';
     font-variant-numeric: tabular-nums;
   }
 
-  /* Custom scrollbar */
   ::-webkit-scrollbar {
-    width: 8px;
-    height: 8px;
+    width: 7px;
+    height: 7px;
   }
   ::-webkit-scrollbar-track {
-    background: #F1F5F9;
+    background: #F7F7F5;
   }
   ::-webkit-scrollbar-thumb {
-    background: #CBD5E1;
-    border-radius: 4px;
+    background: #CBD2DA;
+    border-radius: 2px;
   }
   ::-webkit-scrollbar-thumb:hover {
-    background: #94A3B8;
+    background: #9AA3AE;
   }
 }
