@@ -681,7 +681,12 @@ const PlayerDetails: React.FC = () => {
   const pitchingTableData = useMemo(() => {
     if (!player) return [];
     return player.projections
-      .filter((p) => (isHistorical || p.year <= maxProjectionYear) && p.pitching?.war_pit != null)
+      .filter(
+        (p) =>
+          (isHistorical || p.year <= maxProjectionYear) &&
+          p.pitching?.war_pit != null &&
+          (p.pitching?.g_pit ?? 0) > 0
+      )
       .map((proj) => ({
         year: proj.year,
         age: proj.age,
@@ -695,7 +700,12 @@ const PlayerDetails: React.FC = () => {
   const hittingTableData = useMemo(() => {
     if (!player) return [];
     return player.projections
-      .filter((p) => (isHistorical || p.year <= maxProjectionYear) && p.hitting?.war_bat != null)
+      .filter(
+        (p) =>
+          (isHistorical || p.year <= maxProjectionYear) &&
+          p.hitting?.war_bat != null &&
+          (p.hitting?.g_bat ?? 0) > 0
+      )
       .map((proj) => ({
         year: proj.year,
         age: proj.age,
@@ -888,10 +898,28 @@ const PlayerDetails: React.FC = () => {
     hasPitching &&
     (historicalPitching.length > 0 || (hasCurrentPitching && projectedPitching.length > 0 && !isHistorical));
 
+  const totalPitchingIp = [...historicalPitching, ...projectedPitching].reduce(
+    (acc, r) => acc + Number(r.pitching?.ip ?? 0),
+    0
+  );
+  const totalHittingPa = [...historicalHitting, ...projectedHitting].reduce((acc, r) => {
+    const h: any = r.hitting;
+    const pa = h?.pa != null ? Number(h.pa) : Number(h?.g_bat ?? 0) * 3.8;
+    return acc + pa;
+  }, 0);
+  const pitchingFirst = totalPitchingIp * 3 > totalHittingPa;
+
   const jumpSections = [
     showContractBreakdown && { id: 'sec-contract', label: 'Contract' },
-    hasBattingBlock && { id: 'sec-batting', label: 'Batting' },
-    hasPitchingBlock && { id: 'sec-pitching', label: 'Pitching' },
+    ...(pitchingFirst
+      ? [
+          hasPitchingBlock && { id: 'sec-pitching', label: 'Pitching' },
+          hasBattingBlock && { id: 'sec-batting', label: 'Batting' },
+        ]
+      : [
+          hasBattingBlock && { id: 'sec-batting', label: 'Batting' },
+          hasPitchingBlock && { id: 'sec-pitching', label: 'Pitching' },
+        ]),
     tradeHistory.length > 0 && { id: 'sec-trajectory', label: 'Value History' },
     hasFielding && (historicalFielding.length > 0 || projectedFielding.length > 0) && {
       id: 'sec-fielding',
@@ -1163,64 +1191,69 @@ const PlayerDetails: React.FC = () => {
           </div>
         )}
 
-        {/* Batting: Past → Future */}
-        {hasBattingBlock && (
-          <div id="sec-batting" className="scroll-mt-28 space-y-8">
-            {historicalHitting.length > 0 && (
-              <CollapsibleSection
-                title="MLB Batting Statistics"
-                defaultOpen={hittingDefaultOpen}
-              >
-                <CombinedHittingTable
-                  data={historicalHitting}
-                  showCareerTotals
-                />
-              </CollapsibleSection>
-            )}
+        {/* Batting & Pitching: ordered by primary workload (IP vs PA) */}
+        {(() => {
+          const battingSection = hasBattingBlock ? (
+            <div key="batting" id="sec-batting" className="scroll-mt-28 space-y-8">
+              {historicalHitting.length > 0 && (
+                <CollapsibleSection
+                  title="MLB Batting Statistics"
+                  defaultOpen={hittingDefaultOpen}
+                >
+                  <CombinedHittingTable
+                    data={historicalHitting}
+                    showCareerTotals
+                  />
+                </CollapsibleSection>
+              )}
 
-            {hasCurrentHitting && projectedHitting.length > 0 && !isHistorical && (
-              <CollapsibleSection
-                title="Multi-Year Batting Projections"
-                subtitle={`${projectedHitting[0]?.year}–${projectedHitting[projectedHitting.length - 1]?.year}`}
-                defaultOpen={hittingDefaultOpen}
-              >
-                <CombinedHittingTable
-                  data={projectedHitting}
-                  hideXStats
-                />
-              </CollapsibleSection>
-            )}
-          </div>
-        )}
+              {hasCurrentHitting && projectedHitting.length > 0 && !isHistorical && (
+                <CollapsibleSection
+                  title="Multi-Year Batting Projections"
+                  subtitle={`${projectedHitting[0]?.year}–${projectedHitting[projectedHitting.length - 1]?.year}`}
+                  defaultOpen={hittingDefaultOpen}
+                >
+                  <CombinedHittingTable
+                    data={projectedHitting}
+                    hideXStats
+                  />
+                </CollapsibleSection>
+              )}
+            </div>
+          ) : null;
 
-        {/* Pitching: Past → Future */}
-        {hasPitchingBlock && (
-          <div id="sec-pitching" className="scroll-mt-28 space-y-8">
-            {historicalPitching.length > 0 && (
-              <CollapsibleSection title="MLB Pitching Statistics" defaultOpen>
-                <CombinedPitchingTable
-                  data={historicalPitching}
-                  showCareerTotals
-                  defaultSortDirection="desc"
-                />
-              </CollapsibleSection>
-            )}
+          const pitchingSection = hasPitchingBlock ? (
+            <div key="pitching" id="sec-pitching" className="scroll-mt-28 space-y-8">
+              {historicalPitching.length > 0 && (
+                <CollapsibleSection title="MLB Pitching Statistics" defaultOpen>
+                  <CombinedPitchingTable
+                    data={historicalPitching}
+                    showCareerTotals
+                    defaultSortDirection="desc"
+                  />
+                </CollapsibleSection>
+              )}
 
-            {hasCurrentPitching && projectedPitching.length > 0 && !isHistorical && (
-              <CollapsibleSection
-                title="Multi-Year Pitching Projections"
-                subtitle={`${projectedPitching[0]?.year}–${projectedPitching[projectedPitching.length - 1]?.year}`}
-                defaultOpen
-              >
-                <CombinedPitchingTable
-                  data={projectedPitching}
-                  hideXStats
-                  defaultSortDirection="asc"
-                />
-              </CollapsibleSection>
-            )}
-          </div>
-        )}
+              {hasCurrentPitching && projectedPitching.length > 0 && !isHistorical && (
+                <CollapsibleSection
+                  title="Multi-Year Pitching Projections"
+                  subtitle={`${projectedPitching[0]?.year}–${projectedPitching[projectedPitching.length - 1]?.year}`}
+                  defaultOpen
+                >
+                  <CombinedPitchingTable
+                    data={projectedPitching}
+                    hideXStats
+                    defaultSortDirection="asc"
+                  />
+                </CollapsibleSection>
+              )}
+            </div>
+          ) : null;
+
+          return pitchingFirst
+            ? [pitchingSection, battingSection]
+            : [battingSection, pitchingSection];
+        })()}
 
         {/* Historical Trade Value Trajectory (below stats) */}
         {tradeHistory.length > 0 && (
