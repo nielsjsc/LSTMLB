@@ -315,21 +315,27 @@ const TradeValueChart: React.FC<Props> = ({ data, transactions }) => {
   const x = (fx: number) => MARGIN.left + ((fx - adjMinFx) / Math.max(fxSpan, 1e-6)) * plotW;
   const y = (val: number) => MARGIN.top + ((yMax - val) / Math.max(yMax - yMin, 1e-6)) * plotH;
 
-  // Prospect era shading region (from first prospect point to first MLB point)
+  // Prospect era shading region (ends cleanly at the player's last pre-debut prospect point)
   const firstProspectIdx = sorted.findIndex((d) => d.valueType === 'prospect');
-  const firstMlbIdx = sorted.findIndex((d) => d.valueType === 'mlb_surplus');
+  let lastProspectIdx = -1;
+  for (let i = sorted.length - 1; i >= 0; i--) {
+    if (sorted[i].valueType === 'prospect') {
+      lastProspectIdx = i;
+      break;
+    }
+  }
   const prospectBand =
-    firstProspectIdx !== -1 && firstMlbIdx > firstProspectIdx
+    firstProspectIdx !== -1 && lastProspectIdx > firstProspectIdx
       ? {
           x1: x(sorted[firstProspectIdx]._fx),
-          x2: x(sorted[firstMlbIdx]._fx),
+          x2: x(sorted[lastProspectIdx]._fx),
         }
       : null;
 
-  // Split curve into clean segments on Free Agent ($0) transitions so splines don't overshoot
+  // Split curve into clean segments on Prospect->MLB and Free Agent ($0) transitions
   const lineSegments: { pts: { x: number; y: number }[]; isProspectOnly: boolean }[] = [];
   let curSeg: { x: number; y: number }[] = [];
-  let curProspectOnly = true;
+  let curProspectOnly = sorted[0]?.valueType === 'prospect';
   for (let i = 0; i < sorted.length; i++) {
     const pt = sorted[i];
     const coord = { x: x(pt._fx), y: y(getYVal(pt)) };
@@ -337,7 +343,8 @@ const TradeValueChart: React.FC<Props> = ({ data, transactions }) => {
     const isRegimeBreak =
       prev != null &&
       ((prev.valueType === 'free_agent' && pt.valueType !== 'free_agent') ||
-        (prev.valueType !== 'free_agent' && pt.valueType === 'free_agent'));
+        (prev.valueType !== 'free_agent' && pt.valueType === 'free_agent') ||
+        (prev.valueType === 'prospect' && pt.valueType !== 'prospect'));
 
     if (isRegimeBreak && curSeg.length > 0) {
       lineSegments.push({ pts: curSeg, isProspectOnly: curProspectOnly });
