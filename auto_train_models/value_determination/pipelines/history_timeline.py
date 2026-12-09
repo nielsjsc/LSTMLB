@@ -118,8 +118,10 @@ def build_prospect_timeline(player_values: Optional[pd.DataFrame]) -> pd.DataFra
     pv_df = pd.read_csv(PROSPECT_VALUES_FILE, low_memory=False)
     _, mlb_to_fg, mlb_to_name, _ = _build_id_and_name_maps(player_values)
 
-    # Keep only pre-debut observations (once a player debuts in MLB, MLB surplus tracks them!)
-    pre_debut = pv_df[(pv_df["mlbam_id"].notna()) & (~pv_df["has_mlb"].fillna(False).astype(bool))].copy()
+    # Keep all prospect observations with a valid mlbam_id; post-debut rows are
+    # filtered cleanly against each player's first `mlb_surplus` date in `generate_timeline()`
+    # so a player's final pre-debut spring ranking (e.g. Julio Rodriguez 2022 FV 70) is preserved.
+    pre_debut = pv_df[pv_df["mlbam_id"].notna()].copy()
 
     rows: list[dict] = []
     for _, p in pre_debut.iterrows():
@@ -142,7 +144,7 @@ def build_prospect_timeline(player_values: Optional[pd.DataFrame]) -> pd.DataFra
             "mlbam_id": mid,
             "fg_id": fg_int if fg_int is not None else pd.NA,
             "player_name": mlb_to_name.get(mid, str(p.get("player_name", ""))),
-            "date": f"{yr - 1}-10-01",
+            "date": f"{yr}-03-01",
             "year": yr,
             "value": round(val),
             "value_p10": round(float(p["trade_value_p10"])) if pd.notna(p.get("trade_value_p10")) else pd.NA,
@@ -624,6 +626,17 @@ def generate_timeline() -> pd.DataFrame:
     prospect_tl = build_prospect_timeline(pv)
     mlb_tl = build_mlb_timeline(pv, current_anchor_date=current_anchor_date)
 
+    # Keep only prospect rows strictly BEFORE a player's first MLB surplus observation
+    first_mlb_date: dict[int, str] = {}
+    if not mlb_tl.empty:
+        first_mlb_date = mlb_tl.groupby("mlbam_id")["date"].min().to_dict()
+        if not prospect_tl.empty:
+            keep_mask = prospect_tl.apply(
+                lambda r: (r["mlbam_id"] not in first_mlb_date) or (str(r["date"]) < str(first_mlb_date[r["mlbam_id"]])),
+                axis=1,
+            )
+            prospect_tl = prospect_tl[keep_mask].copy()
+
     pre_combined = pd.concat([prospect_tl, mlb_tl], ignore_index=True)
     if not pre_combined.empty:
         pri = {"prospect": 0, "mlb_surplus": 1}
@@ -636,6 +649,13 @@ def generate_timeline() -> pd.DataFrame:
 
     txn_entries = build_transaction_entries(pv, pre_combined)
     combined = pd.concat([pre_combined, txn_entries], ignore_index=True)
+    if not combined.empty and first_mlb_date:
+        # Never allow a post-debut prospect/draft name-collision row after MLB debut
+        post_debut_prospect = (combined["value_type"] == "prospect") & combined.apply(
+            lambda r: (r["mlbam_id"] in first_mlb_date) and (str(r["date"]) >= str(first_mlb_date[r["mlbam_id"]])),
+            axis=1,
+        )
+        combined = combined[~post_debut_prospect].copy()
     if not combined.empty:
         combined = combined.sort_values(["mlbam_id", "date"]).reset_index(drop=True)
         qo_mask = combined["transaction_type"] == "elected_fa"
