@@ -102,5 +102,53 @@ class TestOpsStudioAndGuardrails(unittest.TestCase):
                 compile(argv[2], f"<task:{t.id}>", "exec")
 
 
+    def test_06_blue_green_sqlite_hotswap(self):
+        import sqlite3
+        import tempfile
+        from sqlalchemy import text as sa_text
+
+        backend_dir = PROJECT_ROOT / "web-app" / "backend"
+        if str(backend_dir) not in sys.path:
+            sys.path.insert(0, str(backend_dir))
+        import app.database as db_mod
+
+        orig_dir = db_mod.BACKEND_DIR
+        orig_ptr = db_mod.ACTIVE_DB_POINTER
+        orig_engine = db_mod.engine
+        orig_name = db_mod._active_db_name
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tdir = Path(tmp)
+            db1 = tdir / "longball_20261208_010000.db"
+            db2 = tdir / "longball_20261208_020000.db"
+            for db_file, marker in ((db1, "v1"), (db2, "v2")):
+                c = sqlite3.connect(str(db_file))
+                c.execute("CREATE TABLE meta (ver TEXT)")
+                c.execute("INSERT INTO meta VALUES (?)", (marker,))
+                c.commit()
+                c.close()
+
+            try:
+                db_mod.BACKEND_DIR = tdir
+                db_mod.ACTIVE_DB_POINTER = tdir / "active_db.txt"
+
+                db_mod.ACTIVE_DB_POINTER.write_text(db1.name, encoding="utf-8")
+                self.assertTrue(db_mod.check_and_reload_sqlite(force=True))
+                with db_mod.SessionLocal() as s:
+                    self.assertEqual(s.execute(sa_text("SELECT ver FROM meta")).scalar(), "v1")
+
+                db_mod.ACTIVE_DB_POINTER.write_text(db2.name, encoding="utf-8")
+                self.assertTrue(db_mod.check_and_reload_sqlite(force=True))
+                with db_mod.SessionLocal() as s:
+                    self.assertEqual(s.execute(sa_text("SELECT ver FROM meta")).scalar(), "v2")
+            finally:
+                db_mod.engine.dispose()
+                db_mod.BACKEND_DIR = orig_dir
+                db_mod.ACTIVE_DB_POINTER = orig_ptr
+                db_mod.engine = orig_engine
+                db_mod._active_db_name = orig_name
+                db_mod.SessionLocal.configure(bind=orig_engine)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
