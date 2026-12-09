@@ -1175,8 +1175,9 @@ def _add_has_data_flags(trades: List[Dict[str, Any]]) -> None:
                 has_projection = player.get("has_projection", False)
                 has_prospect_val = player.get("prospect_value") is not None and player.get("prospect_value", 0) > 0
                 has_seasons = player.get("seasons_with_team", 0) > 0
+                has_absorbed = bool(player.get("contract_absorbed"))
 
-                if has_war or has_projection or has_prospect_val or has_seasons:
+                if has_war or has_projection or has_prospect_val or has_seasons or has_absorbed:
                     player["has_data"] = True
                 else:
                     player["has_data"] = False
@@ -1343,12 +1344,29 @@ def _link_prospect_ids(trades: List[Dict[str, Any]], db=None) -> None:
                     player["prospect_level"] = None
                     player["prospect_value"] = None
 
-                    # For non-MLB, non-Top-30 minor leaguers, attach latest MiLB stat line if available
                     if not has_mlb_proj and not has_mlb_actual:
-                        milb_info = (milb_by_fg.get(str(idfg_str)) if idfg_str else None) or milb_by_name.get(name_lower)
-                        if milb_info:
-                            player["milb_summary"] = milb_info
-                            milb_enriched += 1
+                        owed = int(player.get("contract_remaining") or 0)
+                        if player["has_player_page"] and owed >= 1_000_000:
+                            # MLB salary dump: club absorbed guaranteed contract with 0 MLB games played
+                            player["salary_with_team"] = owed
+                            player["war_value"] = 0
+                            player["surplus"] = -owed
+                            player["contract_absorbed"] = True
+                            enriched += 1
+                        else:
+                            # Never appeared in MLB for this club and no guaranteed salary dump:
+                            # do not charge a phantom $780K MLB minimum salary
+                            if player.get("salary_with_team", 0) > 0:
+                                player["salary_with_team"] = 0
+                                player["war_value"] = 0
+                                player["surplus"] = 0
+                                enriched += 1
+                            # Only attach MiLB stat line to true minor leaguers (no MLB career)
+                            if not player["has_player_page"]:
+                                milb_info = (milb_by_fg.get(str(idfg_str)) if idfg_str else None) or milb_by_name.get(name_lower)
+                                if milb_info:
+                                    player["milb_summary"] = milb_info
+                                    milb_enriched += 1
 
     # Recalculate side totals after prospect enrichment
     if enriched > 0:

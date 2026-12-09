@@ -735,6 +735,12 @@ function PlayerRow({
                 : `Departed club after ${player.departure_year}`}
             </div>
           )}
+
+          {player.contract_absorbed && (
+            <div className="mt-1 text-[11px] text-slate-400">
+              0 MLB games with club · Contract absorbed
+            </div>
+          )}
         </>
       )}
     </div>
