@@ -66,11 +66,20 @@ class TradeAsset(BaseModel):
     prospect_id: Optional[int] = None
 
 
+class MultiTeamSideRequest(BaseModel):
+    team: str
+    receiving_assets: List[TradeAsset] = []
+    sending_assets: List[TradeAsset] = []
+    cash_received: float = 0.0
+    cash_sent: float = 0.0
+
+
 class TradeRequest(BaseModel):
     side_a_assets: List[TradeAsset] = []
     side_b_assets: List[TradeAsset] = []
     side_a_cash: float = 0.0
     side_b_cash: float = 0.0
+    sides: Optional[List[MultiTeamSideRequest]] = None
 
     @model_validator(mode="before")
     @classmethod
@@ -219,6 +228,37 @@ def _summarize_trade_side(
 def analyze_trade(trade: TradeRequest, db: Session = Depends(get_db)):
     try:
         gamma = _get_package_gamma()
+
+        # Multi-team (3+ team) trade mode
+        if trade.sides and len(trade.sides) >= 2:
+            evaluated_sides = []
+            for side in trade.sides:
+                rec_assets = [
+                    get_prospect_values(a, db) if a.isProspect else get_player_values(a, db)
+                    for a in side.receiving_assets
+                ]
+                snd_assets = [
+                    get_prospect_values(a, db) if a.isProspect else get_player_values(a, db)
+                    for a in side.sending_assets
+                ]
+                rec_summary = _summarize_trade_side(rec_assets, gamma, side.cash_received)
+                snd_summary = _summarize_trade_side(snd_assets, gamma, side.cash_sent)
+                rec_war = sum(float(a.get("control_war") or 0.0) for a in rec_assets)
+                snd_war = sum(float(a.get("control_war") or 0.0) for a in snd_assets)
+                evaluated_sides.append({
+                    "team": side.team.upper(),
+                    "receiving": rec_summary,
+                    "sending": snd_summary,
+                    "net_surplus": round(rec_summary["consolidated_surplus"] - snd_summary["consolidated_surplus"]),
+                    "net_salary": round(rec_summary["control_salary_cost"] - snd_summary["control_salary_cost"]),
+                    "net_war": round(rec_war - snd_war, 1),
+                    "receiving_war": round(rec_war, 1),
+                    "sending_war": round(snd_war, 1),
+                })
+            return {
+                "sides": evaluated_sides,
+                "package_gamma": gamma,
+            }
 
         side_a_assets = [
             get_prospect_values(a, db) if a.isProspect else get_player_values(a, db)

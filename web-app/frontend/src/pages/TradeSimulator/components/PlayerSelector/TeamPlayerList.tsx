@@ -7,8 +7,17 @@ import TeamLogo from '../../../../components/TeamLogo';
 interface TeamPlayerListProps {
   /** The club whose roster is shown here and who is SENDING these assets */
   team: string;
-  /** The partner club RECEIVING these assets */
+  /** The partner club RECEIVING these assets (used in 2-team mode) */
   otherTeam: string;
+  /** Optional list of 2 destination clubs for 3-team mode */
+  destinationTeams?: string[];
+  /** Currently targeted destination club when clicking assets below */
+  activeDestination?: string;
+  onActiveDestinationChange?: (dest: string) => void;
+  /** Map from asset key (`p:${id}` or `m:${mlbam||fg}`) to destination team code */
+  assetDestinations?: Record<string, string>;
+  /** Toggle an outgoing asset's destination between the two partner clubs */
+  onAssetDestinationToggle?: (asset: Player | Prospect, isProspect: boolean) => void;
   availablePlayers: Player[];
   availableProspects: Prospect[];
   sendingAssets: Array<{ asset: Player | Prospect; isProspect: boolean }>;
@@ -16,6 +25,9 @@ interface TeamPlayerListProps {
   onAssetRemove: (asset: Player | Prospect, isProspect: boolean) => void;
   cashSentM: number;
   onCashSentChange: (cashM: number) => void;
+  /** Optional directional cash sent per destination club in 3-team mode */
+  cashSentByDest?: Record<string, number>;
+  onCashSentByDestChange?: (dest: string, cashM: number) => void;
 }
 
 const POS_FILTERS = ['ALL', 'SP', 'RP', 'C', 'IF', 'OF'] as const;
@@ -36,6 +48,11 @@ const matchesPosFilter = (pos: string | null | undefined, filter: PosFilter): bo
 const TeamPlayerList: React.FC<TeamPlayerListProps> = ({
   team,
   otherTeam,
+  destinationTeams,
+  activeDestination,
+  onActiveDestinationChange,
+  assetDestinations,
+  onAssetDestinationToggle,
   availablePlayers,
   availableProspects,
   sendingAssets,
@@ -43,12 +60,26 @@ const TeamPlayerList: React.FC<TeamPlayerListProps> = ({
   onAssetRemove,
   cashSentM,
   onCashSentChange,
+  cashSentByDest,
+  onCashSentByDestChange,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [activeTab, setActiveTab] = useState<'mlb' | 'prospects'>('mlb');
   const [posFilter, setPosFilter] = useState<PosFilter>('ALL');
   const [sortMode, setSortMode] = useState<SortMode>('value');
   const inputRef = useRef<HTMLInputElement>(null);
+
+  const isMultiDest = Boolean(destinationTeams && destinationTeams.length >= 2);
+  const currentDest = activeDestination || destinationTeams?.[0] || otherTeam;
+  const totalCashSentM =
+    isMultiDest && cashSentByDest
+      ? Object.values(cashSentByDest).reduce((s, v) => s + (v || 0), 0)
+      : cashSentM;
+
+  const assetKey = (candidate: Player | Prospect, isProspect: boolean) =>
+    isProspect
+      ? `p:${(candidate as Prospect).id}`
+      : `m:${(candidate as Player).mlbam_id || (candidate as Player).fg_id}`;
 
   const isSelected = (candidate: Player | Prospect, isProspect: boolean) =>
     sendingAssets.some((a) => {
@@ -77,30 +108,50 @@ const TeamPlayerList: React.FC<TeamPlayerListProps> = ({
 
   const packageSum =
     sendingAssets.reduce((sum, { asset }) => sum + (asset.trade_value ?? 0), 0) +
-    cashSentM * 1_000_000;
+    totalCashSentM * 1_000_000;
 
   return (
     <div className="bg-white border border-slate-200 flex flex-col overflow-hidden">
       {/* Panel Header */}
-      <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
-        <div className="flex items-center gap-2.5">
+      <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2.5 min-w-0">
           <TeamLogo team={team} size={22} />
-          <div>
+          <div className="min-w-0">
             <h3 className="font-display font-bold text-slate-900 text-sm uppercase tracking-wide">
               {team.toUpperCase()} Sends
             </h3>
-            <p className="text-[11px] text-slate-500">
-              Going to {otherTeam.toUpperCase()}
-            </p>
+            {isMultiDest && destinationTeams ? (
+              <div className="flex items-center gap-1 mt-0.5">
+                <span className="text-[10.5px] text-slate-500">To:</span>
+                {destinationTeams.map((dest) => (
+                  <button
+                    key={dest}
+                    type="button"
+                    onClick={() => onActiveDestinationChange?.(dest)}
+                    className={`px-1.5 py-px text-[10px] font-mono font-semibold border transition-colors ${
+                      currentDest === dest
+                        ? 'bg-navy-700 text-white border-navy-700'
+                        : 'bg-white text-slate-600 border-slate-300 hover:border-slate-500'
+                    }`}
+                  >
+                    {dest.toUpperCase()}
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <p className="text-[11px] text-slate-500">
+                Going to {otherTeam.toUpperCase()}
+              </p>
+            )}
           </div>
         </div>
-        <div className="text-right tabular-nums">
+        <div className="text-right tabular-nums shrink-0">
           <div className="text-sm font-bold text-slate-900">
-            {sendingAssets.length > 0 || cashSentM > 0 ? formatCurrency(packageSum) : '$0.0M'}
+            {sendingAssets.length > 0 || totalCashSentM > 0 ? formatCurrency(packageSum) : '$0.0M'}
           </div>
           <div className="text-[11px] text-slate-500">
             {sendingAssets.length} {sendingAssets.length === 1 ? 'asset' : 'assets'}
-            {cashSentM > 0 ? ` + $${cashSentM.toFixed(1)}M cash` : ''}
+            {totalCashSentM > 0 ? ` + $${totalCashSentM.toFixed(1)}M cash` : ''}
           </div>
         </div>
       </div>
@@ -110,8 +161,8 @@ const TeamPlayerList: React.FC<TeamPlayerListProps> = ({
         <div className="space-y-1.5 min-h-[48px]">
           {sendingAssets.length === 0 ? (
             <div className="flex items-center justify-center h-[48px] bg-slate-50 border border-slate-200 px-3">
-              <p className="text-slate-500 text-xs">
-                Select {team.toUpperCase()} players or prospects below to send to {otherTeam.toUpperCase()}
+              <p className="text-slate-500 text-xs text-center">
+                Select {team.toUpperCase()} players below to send to {currentDest.toUpperCase()}
               </p>
             </div>
           ) : (
@@ -128,11 +179,14 @@ const TeamPlayerList: React.FC<TeamPlayerListProps> = ({
                 : `/players/${linkId}`;
               const mlbPlayer = !isProspect ? (asset as Player) : null;
               const prospect = isProspect ? (asset as Prospect) : null;
+              const destCode = isMultiDest
+                ? assetDestinations?.[assetKey(asset, isProspect)] || currentDest
+                : null;
 
               return (
                 <div
                   key={`${isProspect ? 'p' : 'm'}-${linkId}-${asset.name}`}
-                  className="flex items-center gap-2.5 px-3 py-2 rounded border border-gray-200 bg-[#FAF9F6] hover:bg-gray-50 transition-colors"
+                  className="flex items-center gap-2 px-3 py-2 rounded border border-gray-200 bg-[#FAF9F6] hover:bg-gray-50 transition-colors"
                 >
                   <span
                     className={`shrink-0 px-1.5 py-0.5 rounded text-[10px] font-bold uppercase ${getPositionBadgeClasses(
@@ -167,6 +221,17 @@ const TeamPlayerList: React.FC<TeamPlayerListProps> = ({
                     </div>
                   </div>
 
+                  {isMultiDest && destCode && (
+                    <button
+                      type="button"
+                      onClick={() => onAssetDestinationToggle?.(asset, isProspect)}
+                      title="Click to switch destination club"
+                      className="shrink-0 px-1.5 py-0.5 text-[10px] font-mono font-semibold border border-slate-300 bg-white hover:border-navy-700 hover:text-navy-700 text-slate-700 transition-colors"
+                    >
+                      &rarr; {destCode.toUpperCase()}
+                    </button>
+                  )}
+
                   <div className="text-right tabular-nums shrink-0 mr-1">
                     <span
                       className={`text-xs font-bold ${
@@ -200,7 +265,7 @@ const TeamPlayerList: React.FC<TeamPlayerListProps> = ({
             className="text-[11px] font-medium text-gray-600"
             title="Cash considerations or salary retained by this club (shifts surplus 1:1)"
           >
-            Cash / Salary Retained ($M)
+            {isMultiDest ? `Cash to ${currentDest.toUpperCase()} ($M)` : 'Cash / Salary Retained ($M)'}
           </label>
           <div className="flex items-center gap-1.5">
             <span className="text-xs text-gray-400 font-mono">$</span>
@@ -210,18 +275,27 @@ const TeamPlayerList: React.FC<TeamPlayerListProps> = ({
               min="0"
               max="200"
               step="1"
-              value={cashSentM || ''}
+              value={(isMultiDest ? cashSentByDest?.[currentDest] : cashSentM) || ''}
               onChange={(e) => {
                 const v = parseFloat(e.target.value);
-                onCashSentChange(isNaN(v) || v < 0 ? 0 : Math.min(v, 200));
+                const clean = isNaN(v) || v < 0 ? 0 : Math.min(v, 200);
+                if (isMultiDest && onCashSentByDestChange) {
+                  onCashSentByDestChange(currentDest, clean);
+                } else {
+                  onCashSentChange(clean);
+                }
               }}
               placeholder="0"
               className="w-16 bg-white border border-gray-200 rounded px-2 py-1 text-xs text-right font-mono text-gray-900 focus:outline-none focus:border-gray-400 tabular-nums"
             />
             <span className="text-[11px] text-gray-400">M</span>
-            {cashSentM > 0 && (
+            {((isMultiDest ? cashSentByDest?.[currentDest] : cashSentM) || 0) > 0 && (
               <button
-                onClick={() => onCashSentChange(0)}
+                onClick={() =>
+                  isMultiDest && onCashSentByDestChange
+                    ? onCashSentByDestChange(currentDest, 0)
+                    : onCashSentChange(0)
+                }
                 className="text-[10px] text-gray-400 hover:text-red-600 ml-0.5"
                 title="Clear cash"
               >

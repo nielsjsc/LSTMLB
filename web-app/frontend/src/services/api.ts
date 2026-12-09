@@ -202,6 +202,52 @@ export const analyzeTrade = async (
 };
 
 
+export interface MultiTeamSideInput {
+  team: string;
+  receiving_assets: TradeAssetRequest[];
+  sending_assets: TradeAssetRequest[];
+  cash_received?: number;
+  cash_sent?: number;
+}
+
+export interface MultiTeamSideResult {
+  team: string;
+  receiving: TradeSideAnalysis;
+  sending: TradeSideAnalysis;
+  net_surplus: number;
+  net_salary: number;
+  net_war: number;
+  receiving_war: number;
+  sending_war: number;
+}
+
+export interface MultiTeamTradeAnalysis {
+  sides: MultiTeamSideResult[];
+  package_gamma?: number;
+}
+
+export const analyzeMultiTeamTrade = async (
+  sides: MultiTeamSideInput[]
+): Promise<MultiTeamTradeAnalysis> => {
+  const response = await fetch(`${API_BASE}/trades/analyze`, {
+    method: 'POST',
+    headers: createApiHeaders(),
+    body: JSON.stringify({ sides }),
+  });
+
+  if (!response.ok) {
+    const errorData = await response.json();
+    const errorMessage =
+      typeof errorData.detail === 'object'
+        ? JSON.stringify(errorData.detail)
+        : errorData.detail || 'Unknown error';
+    throw new Error(`Failed to analyze multi-team trade: ${errorMessage}`);
+  }
+
+  return response.json();
+};
+
+
 export const getPlayers = async (year: number = CURRENT_YEAR): Promise<Player[]> => {
     try {
         const response = await fetch(`${API_BASE}/players?year=${year}`, {
