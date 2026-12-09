@@ -93,5 +93,14 @@ class TestOpsStudioAndGuardrails(unittest.TestCase):
         self.assertEqual(jul["default_cutoff_year"], 2027)
 
 
+    def test_05_all_registry_inline_commands_compile(self):
+        from ops_studio.engine.registry import TASKS, build_task_command
+
+        for t in TASKS:
+            argv, _, _ = build_task_command(t.id, {"cutoff_year": 2026, "hist_start_year": 2014, "hist_end_year": 2025})
+            if len(argv) >= 3 and argv[1] == "-c":
+                compile(argv[2], f"<task:{t.id}>", "exec")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

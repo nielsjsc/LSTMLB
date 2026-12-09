@@ -567,37 +567,43 @@ def build_task_command(task_id: str, params: Dict[str, Any]) -> tuple[List[str],
         hist_repredict = bool(params.get("hist_repredict", False))
         skip_flag = "" if hist_repredict else ", '--skip-predictions'"
         return _py_inline(
-            f"import subprocess, sys; "
-            f"cmd = [sys.executable, '-m', 'historical_values.main', '--start', '{hist_start}', '--end', '{hist_end}'{skip_flag}]; "
-            f"print('Running:', ' '.join(cmd)); "
-            f"r = subprocess.run(cmd, cwd=r'{AUTO_TRAIN_DIR}'); "
-            f"if r.returncode != 0: sys.exit(r.returncode); "
-            f"sys.path.insert(0, r'{AUTO_TRAIN_DIR}'); "
-            f"from value_determination.pipelines.history_timeline import generate_timeline; "
-            f"df = generate_timeline(); print(f'Timeline rebuilt: {{len(df):,}} rows ({hist_start}-{hist_end})')"
+            f"import subprocess, sys\n"
+            f"cmd = [sys.executable, '-m', 'historical_values.main', '--start', '{hist_start}', '--end', '{hist_end}'{skip_flag}]\n"
+            f"print('Running:', ' '.join(cmd))\n"
+            f"r = subprocess.run(cmd, cwd=r'{AUTO_TRAIN_DIR}')\n"
+            f"if r.returncode != 0:\n"
+            f"    sys.exit(r.returncode)\n"
+            f"sys.path.insert(0, r'{AUTO_TRAIN_DIR}')\n"
+            f"from value_determination.pipelines.history_timeline import generate_timeline\n"
+            f"df = generate_timeline()\n"
+            f"print(f'Timeline rebuilt: {{len(df):,}} rows ({hist_start}-{hist_end})')\n"
         )
 
     if task_id == "value_historical_timeline":
         return _py_inline(
-            f"import logging, sys; sys.path.insert(0, 'auto_train_models'); "
-            f"logging.basicConfig(level=logging.INFO, format='%(asctime)s [%(levelname)s] %(message)s'); "
-            f"from value_determination.pipelines.history_timeline import generate_timeline; "
-            f"df = generate_timeline(); print(f'Timeline rebuilt: {{len(df):,}} rows ({hist_start}-{hist_end})')"
+            f"import logging, sys\n"
+            f"sys.path.insert(0, 'auto_train_models')\n"
+            f"logging.basicConfig(level=logging.INFO, format='%(asctime)s [%(levelname)s] %(message)s')\n"
+            f"from value_determination.pipelines.history_timeline import generate_timeline\n"
+            f"df = generate_timeline()\n"
+            f"print(f'Timeline rebuilt: {{len(df):,}} rows ({hist_start}-{hist_end})')\n"
         )
 
     if task_id == "reload_local_db":
         return ([PYTHON, "-m", "app.services.data_loader"], BACKEND_DIR, base_env)
 
     if task_id == "quality_gate":
-        strict_flag = "'--strict'" if strict_gate else ""
+        strict_flag = ", '--strict'" if strict_gate else ""
         return _py_inline(
-            f"import subprocess, sys, os; "
-            f"env = os.environ.copy(); env['PYTHONPATH'] = r'{AUTO_TRAIN_DIR}'; "
-            f"cmd1 = [sys.executable, '-m', 'value_determination.validate_data_quality'{', ' + strict_flag if strict_flag else ''}]; "
-            f"r1 = subprocess.run(cmd1, env=env); "
-            f"if r1.returncode != 0: sys.exit(r1.returncode); "
-            f"r2 = subprocess.run([sys.executable, r'{PROJECT_ROOT / 'tests' / 'test_v2_valuation.py'}'], env=env); "
-            f"sys.exit(r2.returncode)"
+            f"import subprocess, sys, os\n"
+            f"env = os.environ.copy()\n"
+            f"env['PYTHONPATH'] = r'{AUTO_TRAIN_DIR}'\n"
+            f"cmd1 = [sys.executable, '-m', 'value_determination.validate_data_quality'{strict_flag}]\n"
+            f"r1 = subprocess.run(cmd1, env=env)\n"
+            f"if r1.returncode != 0:\n"
+            f"    sys.exit(r1.returncode)\n"
+            f"r2 = subprocess.run([sys.executable, r'{PROJECT_ROOT / 'tests' / 'test_v2_valuation.py'}'], env=env)\n"
+            f"sys.exit(r2.returncode)\n"
         )
 
     if task_id == "push_remote_db":
