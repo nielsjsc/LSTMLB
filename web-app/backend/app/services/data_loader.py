@@ -530,11 +530,18 @@ class DataLoader:
         model_cols = {c.key for c in model.__table__.columns if c.key != "id"}
         df = df[[c for c in df.columns if c in model_cols]]
 
-        # Coerce numerics
+        # Coerce numerics (strip trailing '%' on percentage columns and store as 0–1 decimal)
         str_cols = {"IDfg", "name", "team", "level"}
+        pct_cols = {"bb_pct", "k_pct"}
         for col in df.columns:
             if col not in str_cols:
-                df[col] = pd.to_numeric(df[col], errors="coerce")
+                if col in pct_cols:
+                    s = df[col].astype(str).str.strip()
+                    has_pct = s.str.endswith("%")
+                    num = pd.to_numeric(s.str.rstrip("%").str.strip(), errors="coerce")
+                    df[col] = num.where(~(has_pct | (num > 1.0)), num / 100.0)
+                else:
+                    df[col] = pd.to_numeric(df[col], errors="coerce")
 
         # Fill NOT NULL string columns (name is required by schema)
         df["name"] = df["name"].fillna("")

@@ -249,7 +249,7 @@ const CombinedHittingTable: React.FC<CombinedHittingTableProps> = ({
       year: m.season,
       age: m.age ? Math.round(m.age) : (null as any),
       team: m.team ? `${m.team} · ${m.level}` : m.level,
-      status: m.level,
+      status: null as any,
       production_value: null as any,
       salary_cost: null as any,
       annual_surplus: null as any,
