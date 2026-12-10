@@ -446,7 +446,8 @@ def build_task_command(task_id: str, params: Dict[str, Any]) -> tuple[List[str],
     strict_gate = bool(params.get("strict_quality_gate", True))
     hist_start = int(params.get("hist_start_year") or 2014)
     hist_end = int(params.get("hist_end_year") or datetime.now().year)
-    prospect_year = int(params.get("prospect_year") or cutoff_year)
+    prospect_start = int(params.get("prospect_start_year") or params.get("prospect_year") or cutoff_year)
+    prospect_end = int(params.get("prospect_end_year") or prospect_start)
 
     base_env: Dict[str, str] = {
         "PYTHONUNBUFFERED": "1",
@@ -533,7 +534,7 @@ def build_task_command(task_id: str, params: Dict[str, Any]) -> tuple[List[str],
         return _py_inline(
             f"import logging, sys; sys.path.insert(0, 'scrapers'); "
             f"logging.basicConfig(level=logging.INFO, format='%(asctime)s [%(levelname)s] %(message)s'); "
-            f"import daily_pipeline as dp; ok = dp._run_prospect_scrape(logging.getLogger('prospects'), year={prospect_year}); "
+            f"import daily_pipeline as dp; ok = dp._run_prospect_scrape(logging.getLogger('prospects'), year={prospect_start}, end_year={prospect_end}); "
             f"sys.exit(0 if ok else 1)"
         )
 

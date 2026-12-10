@@ -68,11 +68,13 @@ export default function PipelineStudio({ calendar, onJumpToPlayer, onRunFinished
   const [histStartYear, setHistStartYear] = useState<number>(2014);
   const [histEndYear, setHistEndYear] = useState<number>(2025);
   const [histRepredict, setHistRepredict] = useState<boolean>(false);
-  const [prospectYear, setProspectYear] = useState<number>(new Date().getFullYear());
+  const [prospectStartYear, setProspectStartYear] = useState<number>(new Date().getFullYear());
+  const [prospectEndYear, setProspectEndYear] = useState<number>(new Date().getFullYear());
 
   useEffect(() => {
     if (calendar?.completed_season) {
-      setProspectYear(calendar.completed_season);
+      setProspectStartYear(calendar.completed_season);
+      setProspectEndYear(calendar.completed_season);
     }
   }, [calendar?.completed_season]);
 
@@ -215,7 +217,8 @@ export default function PipelineStudio({ calendar, onJumpToPlayer, onRunFinished
           hist_start_year: histStartYear,
           hist_end_year: histEndYear,
           hist_repredict: histRepredict,
-          prospect_year: prospectYear,
+          prospect_start_year: prospectStartYear,
+          prospect_end_year: prospectEndYear,
         },
         `${activePresetLabel} · ${activeMode.short_tag}`
       );
@@ -243,7 +246,11 @@ export default function PipelineStudio({ calendar, onJumpToPlayer, onRunFinished
 
   function taskScopeTag(taskId: string): string | null {
     if (taskId === 'scrape_milb_stats') return `${activeMode.cutoff_year} API`;
-    if (taskId === 'scrape_prospects') return `${prospectYear} List`;
+    if (taskId === 'scrape_prospects') {
+      return prospectStartYear === prospectEndYear
+        ? `${prospectStartYear} List`
+        : `${prospectStartYear}–${prospectEndYear}`;
+    }
     if (taskId.startsWith('predict_')) return activeMode.short_tag;
     if (taskId === 'value_daily_ros') return 'Valuation';
     if (taskId === 'value_preseason') return 'Preseason';
@@ -425,15 +432,34 @@ export default function PipelineStudio({ calendar, onJumpToPlayer, onRunFinished
             </label>
             <span className="h-4 w-px bg-slate-200 hidden sm:inline-block" />
             <label className="flex items-center gap-1.5">
-              <span className="text-slate-500">Prospect list year</span>
+              <span className="text-slate-500">Prospect years</span>
               <input
                 type="number"
                 min={2014}
                 max={2035}
-                value={prospectYear}
-                onChange={(e) => setProspectYear(Number(e.target.value))}
+                value={prospectStartYear}
+                onChange={(e) => setProspectStartYear(Number(e.target.value))}
                 className="w-16 rounded-md border border-slate-200 px-1.5 py-1 font-mono text-right"
               />
+              <span className="text-slate-400">–</span>
+              <input
+                type="number"
+                min={2014}
+                max={2035}
+                value={prospectEndYear}
+                onChange={(e) => setProspectEndYear(Number(e.target.value))}
+                className="w-16 rounded-md border border-slate-200 px-1.5 py-1 font-mono text-right"
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  setProspectStartYear(2014);
+                  setProspectEndYear(calendar?.completed_season || new Date().getFullYear());
+                }}
+                className="ml-1 px-2 py-0.5 rounded border border-slate-200 bg-slate-50 hover:bg-slate-100 text-[11px] font-medium text-slate-600"
+              >
+                All (2014–{calendar?.completed_season || new Date().getFullYear()})
+              </button>
             </label>
           </div>
         )}
