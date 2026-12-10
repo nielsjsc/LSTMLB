@@ -136,8 +136,7 @@ async def get_prospects(
 
         sort_map = {
             "name": Prospect.name,
-            "fg_id": Prospect.fg_id,
-            "has_mlb": Prospect.has_mlb,
+                        "has_mlb": Prospect.has_mlb,
             "org": Prospect.org,
             "position": Prospect.position,
             "level": Prospect.level,
@@ -194,23 +193,28 @@ async def get_prospects(
         else:
             prospects = raw_rows
 
-        stats_by_fg = {}
+        stats_by_mlbam = {}
         if view in ("stats", "all_stats") and not slim:
-            fg_list = [p.fg_id for p in prospects if p.fg_id]
-            if fg_list:
+            mlbam_list = [p.mlbam_id for p in prospects if p.mlbam_id]
+            if mlbam_list:
                 if player_type == "hitter":
                     hitting_rows = (
                         db.query(MiLBHittingStats)
-                        .filter(MiLBHittingStats.IDfg.in_(fg_list))
+                        .filter(MiLBHittingStats.mlbam_id.in_(mlbam_list))
                         .all()
                     )
                     for h in hitting_rows:
-                        stats_by_fg.setdefault(h.IDfg, []).append({
+                        stats_by_mlbam.setdefault(h.mlbam_id, []).append({
                             "season": h.season,
                             "team": h.team,
                             "level": h.level,
                             "age": h.age,
+                            "g": h.g,
                             "pa": h.pa,
+                            "hr": h.hr,
+                            "r": h.r,
+                            "rbi": h.rbi,
+                            "sb": h.sb,
                             "bb_pct": round(h.bb_pct * 100, 1) if h.bb_pct is not None else None,
                             "k_pct": round(h.k_pct * 100, 1) if h.k_pct is not None else None,
                             "avg": round(h.avg, 3) if h.avg is not None else None,
@@ -226,15 +230,17 @@ async def get_prospects(
                 else:
                     pitching_rows = (
                         db.query(MiLBPitchingStats)
-                        .filter(MiLBPitchingStats.IDfg.in_(fg_list))
+                        .filter(MiLBPitchingStats.mlbam_id.in_(mlbam_list))
                         .all()
                     )
                     for pit in pitching_rows:
-                        stats_by_fg.setdefault(pit.IDfg, []).append({
+                        stats_by_mlbam.setdefault(pit.mlbam_id, []).append({
                             "season": pit.season,
                             "team": pit.team,
                             "level": pit.level,
                             "age": pit.age,
+                            "g": pit.g,
+                            "gs": pit.gs,
                             "ip": round(pit.ip, 1) if pit.ip is not None else None,
                             "k_9": round(pit.k_9, 2) if pit.k_9 is not None else None,
                             "bb_9": round(pit.bb_9, 2) if pit.bb_9 is not None else None,
@@ -258,9 +264,9 @@ async def get_prospects(
         if view in ("stats", "all_stats") and has_stat_filter:
             filtered_prospects = []
             for p in prospects:
-                if not p.fg_id or p.fg_id not in stats_by_fg:
+                if not p.mlbam_id or p.mlbam_id not in stats_by_mlbam:
                     continue
-                rows = stats_by_fg[p.fg_id]
+                rows = stats_by_mlbam[p.mlbam_id]
                 passes = False
                 for row in rows:
                     if min_pa and min_pa > 0 and player_type == "hitter":
@@ -281,9 +287,9 @@ async def get_prospects(
             total_count = len(prospects)
 
         def _build_latest_stats(p):
-            if not p.fg_id or p.fg_id not in stats_by_fg:
+            if not p.mlbam_id or p.mlbam_id not in stats_by_mlbam:
                 return {}
-            rows = stats_by_fg[p.fg_id]
+            rows = stats_by_mlbam[p.mlbam_id]
             if not rows:
                 return {}
             rows.sort(key=lambda r: r.get("season", 0), reverse=True)
@@ -293,8 +299,7 @@ async def get_prospects(
             players_list = [
                 {
                     "id": p.id,
-                    "fg_id": p.fg_id,
-                    "mlbam_id": p.mlbam_id,
+                                        "mlbam_id": p.mlbam_id,
                     "name": p.name,
                     "org": p.org,
                     "position": p.position,
@@ -313,8 +318,7 @@ async def get_prospects(
                 ovr = live_overrides.get(p.id)
                 entry = {
                     "id": p.id,
-                    "fg_id": p.fg_id,
-                    "mlbam_id": p.mlbam_id,
+                                        "mlbam_id": p.mlbam_id,
                     "name": p.name,
                     "org": p.org,
                     "position": p.position,
@@ -351,7 +355,7 @@ async def get_prospects(
                 if view in ("stats", "all_stats"):
                     entry["latest_stats"] = _build_latest_stats(p)
                     if view == "all_stats":
-                        entry["all_stats"] = stats_by_fg.get(p.fg_id, []) if p.fg_id else []
+                        entry["all_stats"] = stats_by_mlbam.get(p.mlbam_id, []) if p.mlbam_id else []
                 players_list.append(entry)
 
         return {
@@ -459,8 +463,7 @@ async def get_prospect_detail(
 
         return {
             "id": anchor.id,
-            "fg_id": latest.fg_id,
-            "mlbam_id": mlbam_id,
+                        "mlbam_id": mlbam_id,
             "name": latest.name,
             "org": latest.org,
             "position": latest.position,
@@ -495,23 +498,13 @@ async def get_prospect_milb_stats(
         if not prospect:
             raise HTTPException(status_code=404, detail="Prospect not found")
 
-        fg_id = prospect.fg_id
-        if not fg_id and prospect.mlbam_id:
-            from app.models.player_id_crosswalk import PlayerIdCrosswalk
-            xref = (
-                db.query(PlayerIdCrosswalk)
-                .filter(PlayerIdCrosswalk.mlbam_id == prospect.mlbam_id)
-                .first()
-            )
-            if xref and xref.fg_id:
-                fg_id = xref.fg_id
-
-        if not fg_id:
+        mlbam_id = prospect.mlbam_id
+        if not mlbam_id:
             return {"hitting": [], "pitching": []}
 
         hitting_rows = (
             db.query(MiLBHittingStats)
-            .filter(MiLBHittingStats.IDfg == fg_id)
+            .filter(MiLBHittingStats.mlbam_id == mlbam_id)
             .order_by(MiLBHittingStats.season.desc(), MiLBHittingStats.level)
             .all()
         )
@@ -523,7 +516,12 @@ async def get_prospect_milb_stats(
                 "team": h.team,
                 "level": h.level,
                 "age": h.age,
+                "g": h.g,
                 "pa": h.pa,
+                "hr": h.hr,
+                "r": h.r,
+                "rbi": h.rbi,
+                "sb": h.sb,
                 "bb_pct": round(h.bb_pct * 100, 1) if h.bb_pct is not None else None,
                 "k_pct": round(h.k_pct * 100, 1) if h.k_pct is not None else None,
                 "avg": round(h.avg, 3) if h.avg is not None else None,
@@ -539,7 +537,7 @@ async def get_prospect_milb_stats(
 
         pitching_rows = (
             db.query(MiLBPitchingStats)
-            .filter(MiLBPitchingStats.IDfg == fg_id)
+            .filter(MiLBPitchingStats.mlbam_id == mlbam_id)
             .order_by(MiLBPitchingStats.season.desc(), MiLBPitchingStats.level)
             .all()
         )

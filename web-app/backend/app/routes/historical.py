@@ -166,7 +166,7 @@ def get_historical_player(player_id: int, db: Optional[Session] = None) -> Optio
         close_db = True
 
     try:
-        hp = db.query(HistoricalPlayer).filter(HistoricalPlayer.idfg == player_id).first()
+        hp = db.query(HistoricalPlayer).filter(HistoricalPlayer.mlbam == player_id).first()
         if hp:
             return hp.to_full_dict()
         hp = db.query(HistoricalPlayer).filter(HistoricalPlayer.mlbam == player_id).first()

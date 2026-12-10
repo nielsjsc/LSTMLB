@@ -97,21 +97,21 @@ def join_predictions_with_timeline(
     if "prediction_year" not in preds.columns:
         preds["prediction_year"] = preds["Year"]
 
-    # Collapse two-way players to one combined WAR row per (IDfg, prediction_year):
+    # Collapse two-way players to one combined WAR row per (mlbam_id, prediction_year):
     # sum positive contributions; if one side is sub-replacement (e.g. pitcher batting),
     # keep the primary positive side.
     sum_component_cols = [c for c in ("Bat", "BsR", "Fld", "Pos", "Def", "PA", "IP") if c in preds.columns]
     rate_component_cols = [c for c in ("FIP", "gmLI") if c in preds.columns]
     component_cols = sum_component_cols + rate_component_cols
 
-    if preds.duplicated(subset=["IDfg", "prediction_year"]).any():
-        dup_mask = preds.duplicated(subset=["IDfg", "prediction_year"], keep=False)
-        non_dup = preds[~dup_mask][["IDfg", "prediction_year", "WAR"] + component_cols].copy()
+    if preds.duplicated(subset=["mlbam_id", "prediction_year"]).any():
+        dup_mask = preds.duplicated(subset=["mlbam_id", "prediction_year"], keep=False)
+        non_dup = preds[~dup_mask][["mlbam_id", "prediction_year", "WAR"] + component_cols].copy()
         dup_rows = []
-        for (pid, pyr), grp in preds[dup_mask].groupby(["IDfg", "prediction_year"]):
+        for (pid, pyr), grp in preds[dup_mask].groupby(["mlbam_id", "prediction_year"]):
             pos_wars = grp.loc[grp["WAR"] > 0, "WAR"]
             combined_war = float(pos_wars.sum()) if len(pos_wars) >= 2 else float(grp["WAR"].max())
-            rec = {"IDfg": pid, "prediction_year": pyr, "WAR": combined_war}
+            rec = {"mlbam_id": pid, "prediction_year": pyr, "WAR": combined_war}
             for c in sum_component_cols:
                 rec[c] = float(grp[c].fillna(0.0).sum())
             for c in rate_component_cols:
@@ -120,20 +120,20 @@ def join_predictions_with_timeline(
             dup_rows.append(rec)
         war_agg = pd.concat([non_dup, pd.DataFrame(dup_rows)], ignore_index=True)
     else:
-        war_agg = preds[["IDfg", "prediction_year", "WAR"] + component_cols].copy()
+        war_agg = preds[["mlbam_id", "prediction_year", "WAR"] + component_cols].copy()
 
     if "Age" in preds.columns:
-        age_agg = preds.groupby(["IDfg", "prediction_year"], as_index=False)["Age"].first()
-        war_agg = war_agg.merge(age_agg, on=["IDfg", "prediction_year"], how="left")
+        age_agg = preds.groupby(["mlbam_id", "prediction_year"], as_index=False)["Age"].first()
+        war_agg = war_agg.merge(age_agg, on=["mlbam_id", "prediction_year"], how="left")
 
     if "Position" in preds.columns:
-        pos_agg = preds.groupby(["IDfg", "prediction_year"], as_index=False)["Position"].first()
-        war_agg = war_agg.merge(pos_agg, on=["IDfg", "prediction_year"], how="left")
+        pos_agg = preds.groupby(["mlbam_id", "prediction_year"], as_index=False)["Position"].first()
+        war_agg = war_agg.merge(pos_agg, on=["mlbam_id", "prediction_year"], how="left")
 
     timeline_with_war = extended_timeline.merge(
         war_agg,
-        left_on=["IDfg", "Year"],
-        right_on=["IDfg", "prediction_year"],
+        left_on=["mlbam_id", "Year"],
+        right_on=["mlbam_id", "prediction_year"],
         how="left",
         suffixes=("", "_pred"),
     )
@@ -201,12 +201,12 @@ def calculate_salary_cost(df: pd.DataFrame) -> pd.DataFrame:
     Uses explicit `Payroll` when present, otherwise applies era-appropriate
     `Pre-Arb` minimum and `Arb-1..4` production-sharing formulas.
     """
-    result = df.copy().sort_values(["IDfg", "Year"])
+    result = df.copy().sort_values(["mlbam_id", "Year"])
     result["salary_cost"] = np.nan
 
     arb_pct_map = Config.Contracts.ARB_PERCENT
 
-    for player_id, player_data in result.groupby("IDfg", sort=False):
+    for player_id, player_data in result.groupby("mlbam_id", sort=False):
         prev_salary = 0.0
         prev_arb_pct = 1.0
 

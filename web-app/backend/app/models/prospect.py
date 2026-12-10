@@ -13,7 +13,6 @@ class Prospect(Base):
     __tablename__ = "prospects"
 
     id = Column(Integer, primary_key=True, index=True)
-    fg_id = Column(String, index=True)
     mlbam_id = Column(Integer, index=True, nullable=True)
     name = Column(String, index=True)
     has_mlb = Column(Boolean, default=False)

@@ -26,7 +26,7 @@ _TVH_FILE = _OUTPUT_DIR / "trade_value_history.csv"
 _SNAPSHOT_DIR = _OUTPUT_DIR / "snapshots"
 
 _TVH_COLS = [
-    "mlbam_id", "fg_id", "player_name", "date", "year",
+    "mlbam_id", "player_name", "date", "year",
     "value", "value_p10", "value_p90",
     "value_type", "transaction_type",
     "label", "years_control", "projected_war",
@@ -64,7 +64,6 @@ def _build_month_entries(pvc: pd.DataFrame, today: date) -> pd.DataFrame:
     date_str = _month_anchor_date(today)
     yr_col = "year" if "year" in pvc.columns else "Year"
     mlb_col = "mlbam_id" if "mlbam_id" in pvc.columns else "mlb_id"
-    fg_col = "fg_id" if "fg_id" in pvc.columns else "IDfg"
     name_col = "player_name" if "player_name" in pvc.columns else ("Player_Name" if "Player_Name" in pvc.columns else "name")
 
     cur = pvc[
@@ -96,7 +95,6 @@ def _build_month_entries(pvc: pd.DataFrame, today: date) -> pd.DataFrame:
 
         rows.append({
             "mlbam_id": int(row[mlb_col]),
-            "fg_id": int(row[fg_col]),
             "player_name": row[name_col],
             "date": date_str,
             "year": CURRENT_YEAR,
@@ -131,7 +129,7 @@ def append_to_trade_value_history(today: date | None = None) -> int:
     if _TVH_FILE.exists():
         existing = pd.read_csv(_TVH_FILE, low_memory=False, encoding="utf-8")
         # Normalize legacy headers if appending to an older file
-        existing = existing.rename(columns={"mlb_id": "mlbam_id", "IDfg": "fg_id", "name": "player_name"})
+        existing = existing.rename(columns={"mlb_id": "mlbam_id", "name": "player_name"})
         # Replace any non-transaction snapshot rows from the same YYYY-MM bucket
         same_month_snap = (
             existing["date"].astype(str).str.startswith(mkey)

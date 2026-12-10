@@ -14,12 +14,11 @@ from typing import Optional
 
 import pandas as pd
 
-from core.id_crosswalk import fg_to_mlbam, normalize_team_code
+from core.player_utils import normalize_team_code
 from .config import logger
 
 # Map internal upstream stat/metadata columns to canonical snake_case CSV columns
 _EXPORT_RENAME_MAP = {
-    "IDfg": "fg_id",
     "Name": "player_name",
     "Player_Name": "player_name",
     "Player Name": "player_name",
@@ -87,7 +86,7 @@ _EXPORT_RENAME_MAP = {
 
 CANONICAL_COLUMN_ORDER = [
     # Identity & Contract
-    "fg_id", "mlbam_id", "player_name", "team", "position", "player_role",
+    "mlbam_id", "player_name", "team", "position", "player_role",
     "year", "age", "status", "years_of_service", "spotrac_salary",
     # Control & FA Horizon
     "fa_year", "probable_fa_year", "earliest_fa_year", "years_control", "control_through",
@@ -143,20 +142,10 @@ def export_value_data(
     export_df = df.copy().rename(columns=_EXPORT_RENAME_MAP)
     export_df = _collapse_duplicate_columns(export_df)
 
-    # Ensure fg_id & mlbam_id are clean integer-backed columns
-    export_df["fg_id"] = pd.to_numeric(export_df["fg_id"], errors="coerce")
-    export_df = export_df.dropna(subset=["fg_id"]).copy()
-    export_df["fg_id"] = export_df["fg_id"].astype(int)
-
-    if "mlbam_id" not in export_df.columns:
-        export_df["mlbam_id"] = export_df["fg_id"].map(fg_to_mlbam)
-    else:
-        missing_mlb = export_df["mlbam_id"].isna()
-        if missing_mlb.any():
-            export_df.loc[missing_mlb, "mlbam_id"] = pd.to_numeric(
-            export_df.loc[missing_mlb, "fg_id"].map(fg_to_mlbam), errors="coerce"
-        )
-    export_df["mlbam_id"] = pd.to_numeric(export_df["mlbam_id"], errors="coerce").astype("Int64")
+    # Ensure mlbam_id is a clean integer column
+    export_df["mlbam_id"] = pd.to_numeric(export_df["mlbam_id"], errors="coerce")
+    export_df = export_df.dropna(subset=["mlbam_id"]).copy()
+    export_df["mlbam_id"] = export_df["mlbam_id"].astype(int)
 
     export_df["team"] = export_df["team"].map(normalize_team_code)
 
@@ -183,7 +172,7 @@ def export_value_data(
     logger.info(
         "Exported %d canonical player-year records (%d unique players, %d with mlbam_id) to %s",
         len(export_df),
-        export_df["fg_id"].nunique(),
+        export_df["mlbam_id"].nunique(),
         int(export_df["mlbam_id"].notna().sum()),
         output_file,
     )

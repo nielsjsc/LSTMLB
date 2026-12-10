@@ -58,7 +58,6 @@ const PUBLISH_CHAIN: Record<string, string[]> = {
   scrape_injuries: ['reload_local_db', 'push_remote_db'],
   build_universal_salary: ['value_daily_ros', 'reload_local_db', 'quality_gate', 'push_remote_db'],
   merge_current_season: ['predict_batters', 'predict_pitchers', 'predict_fielding', 'predict_baserunning', 'value_daily_ros', 'reload_local_db', 'quality_gate', 'push_remote_db'],
-  build_crosswalk: ['value_daily_ros', 'reload_local_db', 'quality_gate', 'push_remote_db'],
   predict_batters: ['value_daily_ros', 'reload_local_db', 'quality_gate', 'push_remote_db'],
   predict_pitchers: ['value_daily_ros', 'reload_local_db', 'quality_gate', 'push_remote_db'],
   predict_fielding: ['value_daily_ros', 'reload_local_db', 'quality_gate', 'push_remote_db'],

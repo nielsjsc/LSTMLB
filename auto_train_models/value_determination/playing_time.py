@@ -204,7 +204,7 @@ def _load_historical_ip() -> pd.DataFrame:
         frames.append(pd.read_csv(
             _HIST_PITCHING,
             low_memory=False,
-            usecols=["IDfg", "Season", "Age", "IP", "GS", "G"],
+            usecols=["mlbam_id", "Season", "Age", "IP", "GS", "G"],
         ))
     else:
         logger.warning("Historical pitching file not found: %s", _HIST_PITCHING)
@@ -212,8 +212,8 @@ def _load_historical_ip() -> pd.DataFrame:
     cur_pit_file = _ROOT / "data" / "current_season" / f"mlb_pitching_data_{CURRENT_YEAR}_{CURRENT_YEAR}.csv"
     if cur_pit_file.exists():
         cur_p = pd.read_csv(cur_pit_file, low_memory=False)
-        req = [c for c in ("IDfg", "Season", "Age", "IP", "GS", "G") if c in cur_p.columns]
-        if {"IDfg", "Season", "IP", "GS", "G"}.issubset(req):
+        req = [c for c in ("mlbam_id", "Season", "Age", "IP", "GS", "G") if c in cur_p.columns]
+        if {"mlbam_id", "Season", "IP", "GS", "G"}.issubset(req):
             frames.append(cur_p[req])
 
     if not frames:
@@ -222,27 +222,27 @@ def _load_historical_ip() -> pd.DataFrame:
         return _hist_pit_cache
 
     df = pd.concat(frames, ignore_index=True)
-    df = df.rename(columns={"IDfg": "fg_id", "Season": "season"})
-    df["fg_id"] = pd.to_numeric(df["fg_id"], errors="coerce")
+    df = df.rename(columns={"mlbam_id": "mlbam_id", "Season": "season"})
+    df["mlbam_id"] = pd.to_numeric(df["mlbam_id"], errors="coerce")
     df["season"] = pd.to_numeric(df["season"], errors="coerce")
     df["IP"] = pd.to_numeric(df["IP"], errors="coerce")
     df["GS"] = pd.to_numeric(df["GS"], errors="coerce").fillna(0)
     df["G"] = pd.to_numeric(df["G"], errors="coerce").fillna(1)
-    df = df.dropna(subset=["fg_id", "season", "IP"]).copy()
-    df["fg_id"] = df["fg_id"].astype(int)
+    df = df.dropna(subset=["mlbam_id", "season", "IP"]).copy()
+    df["mlbam_id"] = df["mlbam_id"].astype(int)
     df["season"] = df["season"].astype(int)
-    df = df.drop_duplicates(subset=["fg_id", "season"], keep="last")
+    df = df.drop_duplicates(subset=["mlbam_id", "season"], keep="last")
     df["gs_rate"] = df["GS"] / df["G"].clip(lower=1)
-    df = df.sort_values(["fg_id", "season"], ascending=[True, False])
+    df = df.sort_values(["mlbam_id", "season"], ascending=[True, False])
     _hist_pit_cache = df
-    _hist_pit_by_fg = {int(k): grp for k, grp in df.groupby("fg_id", sort=False)}
+    _hist_pit_by_fg = {int(k): grp for k, grp in df.groupby("mlbam_id", sort=False)}
     return _hist_pit_cache
 
 
-def _get_pitcher_hist(fg_id: int) -> Optional[pd.DataFrame]:
+def _get_pitcher_hist(mlbam_id: int) -> Optional[pd.DataFrame]:
     if _hist_pit_by_fg is None:
         _load_historical_ip()
-    return _hist_pit_by_fg.get(int(fg_id)) if _hist_pit_by_fg else None
+    return _hist_pit_by_fg.get(int(mlbam_id)) if _hist_pit_by_fg else None
 
 
 def _load_historical_pa() -> pd.DataFrame:
@@ -256,7 +256,7 @@ def _load_historical_pa() -> pd.DataFrame:
         frames.append(pd.read_csv(
             _HIST_BATTING,
             low_memory=False,
-            usecols=["IDfg", "Season", "Age", "PA", "G"],
+            usecols=["mlbam_id", "Season", "Age", "PA", "G"],
         ))
     else:
         logger.warning("Historical batting file not found: %s", _HIST_BATTING)
@@ -264,8 +264,8 @@ def _load_historical_pa() -> pd.DataFrame:
     cur_bat_file = _ROOT / "data" / "current_season" / f"mlb_batting_data_{CURRENT_YEAR}_{CURRENT_YEAR}.csv"
     if cur_bat_file.exists():
         cur_b = pd.read_csv(cur_bat_file, low_memory=False)
-        req = [c for c in ("IDfg", "Season", "Age", "PA", "G") if c in cur_b.columns]
-        if {"IDfg", "Season", "PA", "G"}.issubset(req):
+        req = [c for c in ("mlbam_id", "Season", "Age", "PA", "G") if c in cur_b.columns]
+        if {"mlbam_id", "Season", "PA", "G"}.issubset(req):
             frames.append(cur_b[req])
 
     if not frames:
@@ -274,18 +274,18 @@ def _load_historical_pa() -> pd.DataFrame:
         return _hist_bat_cache
 
     df = pd.concat(frames, ignore_index=True)
-    df = df.rename(columns={"IDfg": "fg_id", "Season": "season"})
-    df["fg_id"] = pd.to_numeric(df["fg_id"], errors="coerce")
+    df = df.rename(columns={"mlbam_id": "mlbam_id", "Season": "season"})
+    df["mlbam_id"] = pd.to_numeric(df["mlbam_id"], errors="coerce")
     df["season"] = pd.to_numeric(df["season"], errors="coerce")
     df["PA"] = pd.to_numeric(df["PA"], errors="coerce")
     df["G"] = pd.to_numeric(df["G"], errors="coerce")
-    df = df.dropna(subset=["fg_id", "season", "PA"]).copy()
-    df["fg_id"] = df["fg_id"].astype(int)
+    df = df.dropna(subset=["mlbam_id", "season", "PA"]).copy()
+    df["mlbam_id"] = df["mlbam_id"].astype(int)
     df["season"] = df["season"].astype(int)
-    df = df.drop_duplicates(subset=["fg_id", "season"], keep="last")
-    df = df.sort_values(["fg_id", "season"], ascending=[True, False])
+    df = df.drop_duplicates(subset=["mlbam_id", "season"], keep="last")
+    df = df.sort_values(["mlbam_id", "season"], ascending=[True, False])
     _hist_bat_cache = df
-    _hist_bat_by_fg = {int(k): grp for k, grp in df.groupby("fg_id", sort=False)}
+    _hist_bat_by_fg = {int(k): grp for k, grp in df.groupby("mlbam_id", sort=False)}
     return _hist_bat_cache
 
 
@@ -306,10 +306,10 @@ def _get_season_pace_mult(season: int) -> float:
     return _season_pace_cache.get(int(season), 1.0)
 
 
-def _get_batter_hist(fg_id: int) -> Optional[pd.DataFrame]:
+def _get_batter_hist(mlbam_id: int) -> Optional[pd.DataFrame]:
     if _hist_bat_by_fg is None:
         _load_historical_pa()
-    return _hist_bat_by_fg.get(int(fg_id)) if _hist_bat_by_fg else None
+    return _hist_bat_by_fg.get(int(mlbam_id)) if _hist_bat_by_fg else None
 
 
 def _load_all_injury_data() -> pd.DataFrame:
@@ -323,14 +323,14 @@ def _load_all_injury_data() -> pd.DataFrame:
         return _injury_all_cache
 
     df = pd.read_csv(_INJURY_CSV, low_memory=False)
-    df["fg_id"] = pd.to_numeric(df.get("fg_id"), errors="coerce")
+    df["mlbam_id"] = pd.to_numeric(df.get("mlbam_id"), errors="coerce")
     df["retro"] = pd.to_datetime(df.get("il_retro_date"), format="mixed", errors="coerce")
     df["ret"] = pd.to_datetime(df.get("return_date"), format="mixed", errors="coerce")
     df["days_out"] = (df["ret"] - df["retro"]).dt.days
     _injury_all_cache = df
 
-    valid = df.dropna(subset=["fg_id"]).copy()
-    valid["fg_id_int"] = valid["fg_id"].astype(int)
+    valid = df.dropna(subset=["mlbam_id"]).copy()
+    valid["fg_id_int"] = valid["mlbam_id"].astype(int)
     if "position" in valid.columns:
         pit_sub = valid[valid["position"].isin(["SP", "RP", "SP/RP", "RP/SP"])]
         bat_sub = valid[~valid["position"].isin(["SP", "RP", "SP/RP", "RP/SP"])]
@@ -354,7 +354,7 @@ def _load_pitcher_injury_data() -> pd.DataFrame:
 # ═══════════════════════════════════════════════════════════════════════════════
 
 def _estimate_ip_ceiling(
-    fg_id: int,
+    mlbam_id: int,
     age: float,
     role: str,
     projection_year: int,
@@ -369,7 +369,7 @@ def _estimate_ip_ceiling(
     usage, projected run-prevention skill (`proj_fip`), leverage (`proj_gmli`),
     and prospect pedigree (`fv`).
     """
-    p_hist = _get_pitcher_hist(fg_id)
+    p_hist = _get_pitcher_hist(mlbam_id)
     yr_offset = max(0, int(projection_year) - int(anchor_year))
     max_hist_yr = int(anchor_year) if (include_anchor_season and int(projection_year) > int(anchor_year)) else int(anchor_year) - 1
     has_pedigree = fv is not None and float(fv) >= 45.0
@@ -405,7 +405,7 @@ def _estimate_ip_ceiling(
         if career_ip < 150.0:
             try:
                 from core.milb_translations import get_milb_upper_ip
-                milb_ip = get_milb_upper_ip(int(fg_id), max_hist_yr)
+                milb_ip = get_milb_upper_ip(int(mlbam_id), max_hist_yr)
                 if milb_ip >= 20.0:
                     est_milb_gs = int(round(milb_ip / 5.0))
                     career_max_gs = min(28, career_max_gs + est_milb_gs)
@@ -456,7 +456,7 @@ def _estimate_ip_ceiling(
         # Two-way pitcher workload cap (primary hitters with >= 200 PA in trailing 2 seasons
         # pitch on a managed / 6-man schedule rather than a full 32-GS starter workload).
         yrs_ahead = int(projection_year) - int(max_hist_yr)
-        b_hist = _get_batter_hist(fg_id)
+        b_hist = _get_batter_hist(mlbam_id)
         if b_hist is not None and not b_hist.empty:
             rec_bat = b_hist[(b_hist["season"] <= max_hist_yr) & (b_hist["season"] >= max_hist_yr - 1)]
             if not rec_bat.empty and float(rec_bat["PA"].sum()) >= 200.0:
@@ -535,7 +535,7 @@ def _is_end_of_season_date(d: Optional[date], year: int) -> bool:
     return d.year == year and d.month >= 9 and d.day >= 25
 
 
-def _major_surgery_return_date(fg_id: float, projection_year: int, player_inj_df: Optional[pd.DataFrame]) -> Optional[date]:
+def _major_surgery_return_date(mlbam_id: float, projection_year: int, player_inj_df: Optional[pd.DataFrame]) -> Optional[date]:
     if player_inj_df is None or player_inj_df.empty:
         return None
     records = player_inj_df[
@@ -580,7 +580,7 @@ def _major_surgery_return_date(fg_id: float, projection_year: int, player_inj_df
 
 
 def _current_il_days_remaining(
-    fg_id: float,
+    mlbam_id: float,
     projection_year: int,
     today: Optional[date] = None,
     inj_df: Optional[pd.DataFrame] = None,
@@ -590,12 +590,12 @@ def _current_il_days_remaining(
         today = date.today()
     if player_inj_df is None:
         if inj_df is not None and not inj_df.empty:
-            player_inj_df = inj_df[inj_df["fg_id"] == fg_id]
+            player_inj_df = inj_df[inj_df["mlbam_id"] == mlbam_id]
         else:
             _load_all_injury_data()
-            player_inj_df = _pit_inj_by_fg.get(int(fg_id)) if _pit_inj_by_fg else None
+            player_inj_df = _pit_inj_by_fg.get(int(mlbam_id)) if _pit_inj_by_fg else None
 
-    surgery_return = _major_surgery_return_date(fg_id, projection_year, player_inj_df)
+    surgery_return = _major_surgery_return_date(mlbam_id, projection_year, player_inj_df)
     if surgery_return is not None:
         season_start = date(projection_year, 3, 27)
         season_end = date(projection_year, 9, 30)
@@ -636,7 +636,7 @@ def _current_il_days_remaining(
 
 
 def _history_injury_discount(
-    fg_id: float,
+    mlbam_id: float,
     age: float,
     role: str,
     projection_year: int,
@@ -644,7 +644,7 @@ def _history_injury_discount(
     include_anchor_season: bool = False,
 ) -> float:
     _load_all_injury_data()
-    p_inj = _pit_inj_by_fg.get(int(fg_id)) if _pit_inj_by_fg else None
+    p_inj = _pit_inj_by_fg.get(int(mlbam_id)) if _pit_inj_by_fg else None
     max_hist_yr = int(anchor_year) if (include_anchor_season and int(projection_year) > int(anchor_year)) else int(anchor_year) - 1
     base_rate = BASE_INJURY_RATE_SP if role == "SP" else BASE_INJURY_RATE_RP
     if age > INJURY_AGE_PIVOT:
@@ -663,7 +663,7 @@ def _history_injury_discount(
     mean_days = MEAN_DAYS_LOST_IF_INJURED_SP if role == "SP" else MEAN_DAYS_LOST_IF_INJURED_RP
     expected_days_lost = base_rate * mean_days
 
-    p_hist = _get_pitcher_hist(int(fg_id))
+    p_hist = _get_pitcher_hist(int(mlbam_id))
     if p_hist is not None and not p_hist.empty:
         threshold = DURABILITY_THRESHOLD_SP if role == "SP" else DURABILITY_THRESHOLD_RP
         recent_hist = p_hist[
@@ -680,7 +680,7 @@ def _history_injury_discount(
         ]
         if not most_recent.empty:
             ceiling = _estimate_ip_ceiling(
-                int(fg_id), age, role, anchor_year, anchor_year,
+                int(mlbam_id), age, role, anchor_year, anchor_year,
                 include_anchor_season=include_anchor_season,
             )
             if ceiling > 0:
@@ -698,8 +698,8 @@ def _history_injury_discount(
     return float(expected_days_lost)
 
 
-def _estimate_gs_rate(fg_id: int, role: str, anchor_year: int) -> float:
-    p_hist = _get_pitcher_hist(fg_id)
+def _estimate_gs_rate(mlbam_id: int, role: str, anchor_year: int) -> float:
+    p_hist = _get_pitcher_hist(mlbam_id)
     if p_hist is None or p_hist.empty:
         return 1.0 if role == "SP" else 0.0
 
@@ -740,7 +740,7 @@ _prospect_by_anchor_cache: dict[int, dict] = {}
 def _get_prospect_lookup_for_pt(anchor_year: int) -> dict:
     if anchor_year not in _prospect_by_anchor_cache:
         try:
-            from core.id_crosswalk import load_recent_prospect_info
+            from core.player_utils import load_recent_prospect_info
             _prospect_by_anchor_cache[anchor_year] = load_recent_prospect_info(int(anchor_year), recency_years=3)
         except Exception:
             _prospect_by_anchor_cache[anchor_year] = {}
@@ -769,7 +769,7 @@ def estimate_playing_time(
 
     prospect_lookup = _get_prospect_lookup_for_pt(int(anchor_year))
 
-    id_col = "fg_id" if "fg_id" in pitcher_df.columns else "IDfg"
+    id_col = "mlbam_id" if "mlbam_id" in pitcher_df.columns else "mlbam_id"
     age_col = "age" if "age" in pitcher_df.columns else "Age"
     role_col = "player_role" if "player_role" in pitcher_df.columns else "Role"
 
@@ -780,18 +780,18 @@ def estimate_playing_time(
     gs_arr = np.zeros(n, dtype=int)
 
     for i, (_, row) in enumerate(pitcher_df.iterrows()):
-        fg_id = int(row[id_col])
+        mlbam_id = int(row[id_col])
         age = float(row[age_col])
         role = str(row[role_col]).upper()
         role = "SP" if role == "SP" else "RP"
 
         proj_fip = float(row["FIP"]) if ("FIP" in row and pd.notna(row["FIP"])) else 4.14
         proj_gmli = float(row["gmLI"]) if ("gmLI" in row and pd.notna(row["gmLI"])) else 1.0
-        p_info = prospect_lookup.get(fg_id)
+        p_info = prospect_lookup.get(mlbam_id)
         fv_val = float(p_info["fv"]) if (p_info and p_info.get("fv") is not None) else None
 
         ceiling = _estimate_ip_ceiling(
-            fg_id,
+            mlbam_id,
             age,
             role,
             int(projection_year),
@@ -804,8 +804,8 @@ def estimate_playing_time(
 
         il_days = (
             _current_il_days_remaining(
-                fg_id, int(projection_year), today,
-                player_inj_df=_pit_inj_by_fg.get(fg_id) if _pit_inj_by_fg else None,
+                mlbam_id, int(projection_year), today,
+                player_inj_df=_pit_inj_by_fg.get(mlbam_id) if _pit_inj_by_fg else None,
             )
             if int(projection_year) >= int(anchor_year)
             else 0.0
@@ -817,7 +817,7 @@ def estimate_playing_time(
             continue
 
         hist_days_lost = _history_injury_discount(
-            fg_id, age, role, int(projection_year), int(anchor_year),
+            mlbam_id, age, role, int(projection_year), int(anchor_year),
             include_anchor_season=include_anchor_season,
         )
         il_fraction = max(0.0, 1.0 - il_days / FULL_SEASON_DAYS) if il_days > 0 else 1.0
@@ -830,7 +830,7 @@ def estimate_playing_time(
             max_hist_yr = int(anchor_year) if (include_anchor_season and int(projection_year) > int(anchor_year)) else int(anchor_year) - 1
             yrs_ahead = int(projection_year) - max_hist_yr
             if yrs_ahead in (1, 2):
-                p_h = _get_pitcher_hist(fg_id)
+                p_h = _get_pitcher_hist(mlbam_id)
                 if p_h is not None and not p_h.empty:
                     p_all = p_h[p_h["season"] <= max_hist_yr]
                     if float(p_all["IP"].sum()) >= 40.0:
@@ -846,7 +846,7 @@ def estimate_playing_time(
             sp_age_pen = max(0.75, 1.0 - SP_AGE_AVAIL_SLOPE * (age - SP_AGE_AVAIL_PIVOT))
             ip_final *= sp_age_pen
 
-        gs_rate = _estimate_gs_rate(fg_id, role, int(anchor_year))
+        gs_rate = _estimate_gs_rate(mlbam_id, role, int(anchor_year))
         gs, g = _ip_to_gs_g(ip_final, gs_rate, age)
 
         ips[i] = _to_baseball_ip(ip_final)
@@ -918,7 +918,7 @@ def _skill_earned_batter_pa(
 
 
 def _estimate_single_batter_pa(
-    fg_id: int,
+    mlbam_id: int,
     age: float,
     projection_year: int,
     anchor_year: int,
@@ -931,7 +931,7 @@ def _estimate_single_batter_pa(
     Estimate healthy-season PA for a batter by combining revealed-preference
     trailing MLB usage with projected skill-earned playing time (`proj_woba` + `fv`).
     """
-    b_hist = _get_batter_hist(fg_id)
+    b_hist = _get_batter_hist(mlbam_id)
     yr_offset = max(0, int(projection_year) - int(anchor_year))
     max_hist_yr = int(anchor_year) if (include_anchor_season and int(projection_year) > int(anchor_year)) else int(anchor_year) - 1
 
@@ -964,7 +964,7 @@ def _estimate_single_batter_pa(
                 if career_pa < 800.0:
                     try:
                         from core.milb_translations import get_milb_upper_pa
-                        szn_milb_pa = get_milb_upper_pa(int(fg_id), szn_yr)
+                        szn_milb_pa = get_milb_upper_pa(int(mlbam_id), szn_yr)
                         if szn_yr == max_hist_yr:
                             recent_milb_pa = szn_milb_pa
                         if szn_milb_pa >= 40.0:
@@ -1065,7 +1065,7 @@ def estimate_batter_playing_time(
 
     prospect_lookup = _get_prospect_lookup_for_pt(int(anchor_year))
 
-    id_col = "fg_id" if "fg_id" in batter_df.columns else "IDfg"
+    id_col = "mlbam_id" if "mlbam_id" in batter_df.columns else "mlbam_id"
     age_col = "age" if "age" in batter_df.columns else "Age"
     yr_col = "year" if "year" in batter_df.columns else "Year"
 
@@ -1077,22 +1077,22 @@ def estimate_batter_playing_time(
     scale_ratios = np.ones(len(out))
 
     for i, (_, row) in enumerate(out.iterrows()):
-        fg_id = int(row[id_col])
+        mlbam_id = int(row[id_col])
         age = float(row[age_col])
         p_year = int(projection_year if projection_year is not None else row[yr_col])
 
         primary_pos = str(row.get("Position", "") or "")
-        if not primary_pos and position_profiles and fg_id in position_profiles:
-            prof = position_profiles[fg_id]
+        if not primary_pos and position_profiles and mlbam_id in position_profiles:
+            prof = position_profiles[mlbam_id]
             if prof:
                 primary_pos = max(prof, key=prof.get)
 
         proj_woba = float(row["wOBA"]) if ("wOBA" in row and pd.notna(row["wOBA"])) else 0.313
-        p_info = prospect_lookup.get(fg_id)
+        p_info = prospect_lookup.get(mlbam_id)
         fv_val = float(p_info["fv"]) if (p_info and p_info.get("fv") is not None) else None
 
         pa_est = _estimate_single_batter_pa(
-            fg_id=fg_id,
+            mlbam_id=mlbam_id,
             age=age,
             projection_year=p_year,
             anchor_year=int(anchor_year),
@@ -1104,9 +1104,9 @@ def estimate_batter_playing_time(
 
         # Check current-IL limitation if batter is out for part/all of p_year
         if p_year == CURRENT_YEAR and _bat_inj_by_fg:
-            b_inj = _bat_inj_by_fg.get(fg_id)
+            b_inj = _bat_inj_by_fg.get(mlbam_id)
             if b_inj is not None:
-                il_days = _current_il_days_remaining(fg_id, p_year, today, player_inj_df=b_inj)
+                il_days = _current_il_days_remaining(mlbam_id, p_year, today, player_inj_df=b_inj)
                 if il_days >= FULL_SEASON_DAYS:
                     pa_est = 0.0
                 elif il_days > 15:

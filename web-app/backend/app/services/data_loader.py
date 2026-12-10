@@ -55,7 +55,6 @@ from app.models.prospect import Prospect
 from app.models.historical import HistoricalPlayer
 from app.models.past_trade import PastTrade
 from app.models.milb_stats import MiLBHittingStats, MiLBPitchingStats
-from app.models.player_id_crosswalk import PlayerIdCrosswalk
 from app.models.trade_value_history import TradeValueHistory
 from app.models.statcast_expected import StatcastExpected
 from app.models.spotrac_transaction import SpotracTransaction
@@ -97,7 +96,6 @@ DATA_PATHS: Dict[str, Path] = {
     "prospects":     PROJECT_ROOT / "data" / "generated" / "MiLB" / "prospect_values.csv",
     "historical":    PROJECT_ROOT / "data" / "generated" / "historical_players" / "historical_players.json",
     "trades":        PROJECT_ROOT / "data" / "generated" / "past_trades" / "trades.json",
-    "crosswalk":     PROJECT_ROOT / "data" / "generated" / "player_id_crosswalk.csv",
     # ── Raw / scraped ─────────────────────────────────────────────────
     "milb_hitters":  PROJECT_ROOT / "data" / "MiLB" / "MiLB_Hitters.csv",
     "milb_pitchers": PROJECT_ROOT / "data" / "MiLB" / "MiLB_Pitchers.csv",
@@ -109,7 +107,6 @@ DATA_PATHS: Dict[str, Path] = {
     # ── Fielding ───────────────────────────────────────────────────
     "fielding_historical": PROJECT_ROOT / "data" / "historic_mlb" / "mlb_fielding_data_2000_2025_with_statcast.csv",
     "fielding_projections": PROJECT_ROOT / "data" / "generated" / "value_by_year" / "fielding_projections_complete.csv",
-    "crosswalk_for_fielding": PROJECT_ROOT / "data" / "generated" / "player_id_crosswalk.csv",
 }
 
 
@@ -203,7 +200,7 @@ PLAYER_COL_MAP = {
 }
 
 PLAYER_INT_COLS = {
-    "fg_id", "mlbam_id", "age", "year", "years_control", "fa_year",
+    "mlbam_id", "age", "year", "years_control", "fa_year",
     "probable_fa_year", "earliest_fa_year", "control_through",
     "g_bat", "hr", "doubles", "triples", "r", "rbi", "sb", "cs",
     "g_pit", "gs",
@@ -211,20 +208,23 @@ PLAYER_INT_COLS = {
 
 PLAYER_STR_COLS = {"name", "team", "position", "player_role", "status", "projection_type"}
 
-# MiLB hitting CSV → model
+# MiLB hitting CSV → model (pure mlbam_id + full counting & rate stats)
 MILB_HIT_COL_MAP = {
+    "mlbam_id": "mlbam_id",
     "Season": "season", "Name": "name", "Team": "team", "Level": "level",
-    "Age": "age", "PA": "pa",
+    "Age": "age", "G": "g", "AB": "ab", "PA": "pa", "H": "h",
+    "HR": "hr", "R": "r", "RBI": "rbi", "SB": "sb", "CS": "cs",
     "BB%": "bb_pct", "K%": "k_pct", "BB/K": "bb_k",
     "AVG": "avg", "OBP": "obp", "SLG": "slg", "OPS": "ops",
     "ISO": "iso", "Spd": "spd", "BABIP": "babip", "wSB": "wsb",
     "wRC": "wrc", "wRAA": "wraa", "wOBA": "woba", "wRC+": "wrc_plus",
 }
 
-# MiLB pitching CSV → model
+# MiLB pitching CSV → model (pure mlbam_id + full counting & rate stats)
 MILB_PIT_COL_MAP = {
+    "mlbam_id": "mlbam_id",
     "Season": "season", "Name": "name", "Team": "team", "Level": "level",
-    "Age": "age", "IP": "ip",
+    "Age": "age", "W": "w", "L": "l", "G": "g", "GS": "gs", "SV": "sv", "IP": "ip",
     "K/9": "k_9", "BB/9": "bb_9", "K/BB": "k_bb", "HR/9": "hr_9",
     "K%": "k_pct", "BB%": "bb_pct", "K-BB%": "k_bb_pct",
     "AVG": "avg", "WHIP": "whip", "BABIP": "babip", "LOB%": "lob_pct",
@@ -398,68 +398,6 @@ class DataLoader:
 
     # ── Crosswalk ─────────────────────────────────────────────────────────
 
-    def load_crosswalk(self, csv_path: Path) -> None:
-        """Bulk-insert the MLBAM <-> FanGraphs crosswalk table."""
-        with _Timer("Crosswalk"):
-            df = pd.read_csv(csv_path, encoding="utf-8-sig")
-            df.columns = df.columns.str.strip()  # remove BOM artefacts
-
-            df = df.dropna(subset=["mlbam_id"])
-            df["mlbam_id"] = pd.to_numeric(df["mlbam_id"], errors="coerce")
-            df = df.dropna(subset=["mlbam_id"])
-            df["mlbam_id"] = df["mlbam_id"].astype(int)
-
-            # Clean fg_id
-            df["fg_id"] = df["fg_id"].astype(str).str.strip()
-            df.loc[df["fg_id"].isin(["nan", "", "None", "NaN"]), "fg_id"] = None
-
-            df["name"] = df.get("name", pd.Series(dtype=str)).fillna("")
-            df["source"] = df.get("source", pd.Series(dtype=str)).fillna("")
-
-            records = _clean_records(df[["mlbam_id", "fg_id", "name", "source"]])
-            # Ensure mlbam_id stays int after clean_records
-            for rec in records:
-                rec["mlbam_id"] = int(rec["mlbam_id"])
-
-            n = _bulk_insert(self.db, PlayerIdCrosswalk, records)
-            resolved = sum(1 for r in records if r.get("fg_id"))
-            logger.info(f"    {n:,} crosswalk entries ({resolved:,} with FanGraphs IDs)")
-
-    # ── Resolve prospect IDfg via SQL ─────────────────────────────────────
-
-    def resolve_prospect_idfg(self) -> None:
-        """Single SQL UPDATE: ``prospects.fg_id = crosswalk.fg_id``
-        where the prospect has ``mlbam_id`` but no ``fg_id``.
-        """
-        with _Timer("Resolve prospect fg_id"):
-            if self._is_sqlite:
-                sql = text("""
-                    UPDATE prospects
-                    SET fg_id = (
-                        SELECT pc.fg_id
-                        FROM   player_id_crosswalk pc
-                        WHERE  pc.mlbam_id = prospects.mlbam_id
-                          AND  pc.fg_id IS NOT NULL
-                        LIMIT 1
-                    )
-                    WHERE fg_id IS NULL
-                      AND mlbam_id IS NOT NULL
-                """)
-            else:
-                sql = text("""
-                    UPDATE prospects
-                    SET    fg_id = pc.fg_id
-                    FROM   player_id_crosswalk pc
-                    WHERE  pc.mlbam_id = prospects.mlbam_id
-                      AND  pc.fg_id IS NOT NULL
-                      AND  prospects.fg_id IS NULL
-                      AND  prospects.mlbam_id IS NOT NULL
-                """)
-
-            result = self.db.execute(sql)
-            self.db.commit()
-            logger.info(f"    {result.rowcount:,} prospect fg_id values resolved")
-
     def resolve_prospect_has_mlb(self) -> None:
         """Ensure current-year prospects whose ``mlbam_id`` appears in ``players``
         are marked ``has_mlb = True`` so MLB-debuted rookies never appear twice
@@ -500,39 +438,26 @@ class DataLoader:
     def _load_milb_csv(
         self, csv_path: Path, col_map: dict, model, int_cols: set[str]
     ) -> int:
-        """Generic MiLB stat loader: pandas read -> rename -> Core insert."""
+        """Generic MiLB stat loader: pandas read -> rename -> Core insert (pure mlbam_id)."""
         df = pd.read_csv(csv_path, encoding="utf-8-sig", low_memory=False)
         df.columns = df.columns.str.strip()
 
-        # Normalise the PlayerId column name
-        pid_col = None
-        for candidate in ("PlayerId", "playerid", "playerID", "PLAYERID"):
-            if candidate in df.columns:
-                pid_col = candidate
-                break
-        if pid_col is None:
-            for col in df.columns:
-                if col.strip().lower() == "playerid":
-                    pid_col = col
-                    break
-        if pid_col is None:
-            logger.warning(f"  No PlayerId column in {csv_path}")
+        if "mlbam_id" not in df.columns:
+            logger.warning(f"  No mlbam_id column in {csv_path}")
             return 0
 
-        # Rename: PlayerId → IDfg, plus stat columns
-        df = df.rename(columns={pid_col: "IDfg", **col_map})
-
-        # Clean IDfg — ensure string, drop invalid
-        df["IDfg"] = df["IDfg"].astype(str).str.strip().str.strip('"')
-        df = df[df["IDfg"].notna() & (df["IDfg"] != "") & (df["IDfg"] != "nan")]
+        df = df.rename(columns=col_map)
+        df["mlbam_id"] = pd.to_numeric(df["mlbam_id"], errors="coerce")
+        df = df.dropna(subset=["mlbam_id"]).copy()
+        df["mlbam_id"] = df["mlbam_id"].astype(int)
 
         # Keep only columns that exist in the model
         model_cols = {c.key for c in model.__table__.columns if c.key != "id"}
         df = df[[c for c in df.columns if c in model_cols]]
 
         # Coerce numerics (strip trailing '%' on percentage columns and store as 0–1 decimal)
-        str_cols = {"IDfg", "name", "team", "level"}
-        pct_cols = {"bb_pct", "k_pct"}
+        str_cols = {"name", "team", "level"}
+        pct_cols = {"bb_pct", "k_pct", "k_bb_pct", "lob_pct"}
         for col in df.columns:
             if col not in str_cols:
                 if col in pct_cols:
@@ -543,7 +468,6 @@ class DataLoader:
                 else:
                     df[col] = pd.to_numeric(df[col], errors="coerce")
 
-        # Fill NOT NULL string columns (name is required by schema)
         df["name"] = df["name"].fillna("")
 
         records = _clean_records(df)
@@ -557,7 +481,7 @@ class DataLoader:
             if hitters_csv.exists():
                 h_n = self._load_milb_csv(
                     hitters_csv, MILB_HIT_COL_MAP, MiLBHittingStats,
-                    int_cols={"season", "age", "pa"},
+                    int_cols={"mlbam_id", "season", "age", "g", "ab", "pa", "h", "hr", "r", "rbi", "sb", "cs"},
                 )
                 logger.info(f"    {h_n:,} hitting rows")
             else:
@@ -568,7 +492,7 @@ class DataLoader:
             if pitchers_csv.exists():
                 p_n = self._load_milb_csv(
                     pitchers_csv, MILB_PIT_COL_MAP, MiLBPitchingStats,
-                    int_cols={"season", "age"},
+                    int_cols={"mlbam_id", "season", "age", "w", "l", "g", "gs", "sv"},
                 )
                 logger.info(f"    {p_n:,} pitching rows")
             else:
@@ -625,11 +549,22 @@ class DataLoader:
 
             logger.info(f"    Salary augmentation: filled {filled:,} season entries")
 
-            # ── Bulk write ────────────────────────────────────────────────
-            records = [
-                {
-                    "idfg": int(idfg_str),
-                    "mlbam": pl.get("mlbam"),
+            # ── Bulk write (keyed natively by integer mlbam) ──────────────
+            seen_mlbam: set[int] = set()
+            records = []
+            for _key, pl in players.items():
+                mlbam_raw = pl.get("mlbam")
+                if mlbam_raw is None:
+                    continue
+                try:
+                    mid = int(mlbam_raw)
+                except (TypeError, ValueError):
+                    continue
+                if mid in seen_mlbam:
+                    continue
+                seen_mlbam.add(mid)
+                records.append({
+                    "mlbam": mid,
                     "bbref": pl.get("bbref"),
                     "name": pl["name"],
                     "name_lower": pl["name"].lower().strip(),
@@ -647,9 +582,7 @@ class DataLoader:
                     "is_pitcher": pl.get("is_pitcher", False),
                     "batting": pl.get("batting", []),
                     "pitching": pl.get("pitching", []),
-                }
-                for idfg_str, pl in players.items()
-            ]
+                })
 
             n = _bulk_insert(self.db, HistoricalPlayer, records)
             logger.info(f"    {n:,} historical players loaded")
@@ -702,9 +635,9 @@ class DataLoader:
         if bat_file.exists():
             try:
                 bat = pd.read_csv(bat_file, low_memory=False)
-                bat["IDfg"] = pd.to_numeric(bat["IDfg"], errors="coerce")
+                bat["mlbam_id"] = pd.to_numeric(bat["mlbam_id"], errors="coerce")
                 for _, r in bat[bat["Season"] == CURRENT_YEAR].iterrows():
-                    idfg = r.get("IDfg")
+                    idfg = r.get("mlbam_id")
                     if pd.isna(idfg):
                         continue
                     idfg = int(idfg)
@@ -737,9 +670,9 @@ class DataLoader:
         if pit_file.exists():
             try:
                 pit = pd.read_csv(pit_file, low_memory=False)
-                pit["IDfg"] = pd.to_numeric(pit["IDfg"], errors="coerce")
+                pit["mlbam_id"] = pd.to_numeric(pit["mlbam_id"], errors="coerce")
                 for _, r in pit[pit["Season"] == CURRENT_YEAR].iterrows():
-                    idfg = r.get("IDfg")
+                    idfg = r.get("mlbam_id")
                     if pd.isna(idfg):
                         continue
                     idfg = int(idfg)
@@ -770,20 +703,20 @@ class DataLoader:
         # ── 1. Update HistoricalPlayer rows that already exist ─────────────
         updated = 0
         existing_idfgs: set[int] = set()
-        for hp in self.db.query(HistoricalPlayer).filter(HistoricalPlayer.idfg.in_(all_idfgs)):
-            existing_idfgs.add(hp.idfg)
+        for hp in self.db.query(HistoricalPlayer).filter(HistoricalPlayer.mlbam.in_(all_idfgs)):
+            existing_idfgs.add(hp.mlbam)
             changed = False
-            if hp.idfg in bat_by_idfg:
+            if hp.mlbam in bat_by_idfg:
                 batting = list(hp.batting or [])
                 # Remove any existing entry for this season
                 batting = [s for s in batting if s.get("season") != CURRENT_YEAR]
-                batting.append(bat_by_idfg[hp.idfg])
+                batting.append(bat_by_idfg[hp.mlbam])
                 hp.batting = batting
                 changed = True
-            if hp.idfg in pit_by_idfg:
+            if hp.mlbam in pit_by_idfg:
                 pitching = list(hp.pitching or [])
                 pitching = [s for s in pitching if s.get("season") != CURRENT_YEAR]
-                pitching.append(pit_by_idfg[hp.idfg])
+                pitching.append(pit_by_idfg[hp.mlbam])
                 hp.pitching = pitching
                 changed = True
             if changed:
@@ -806,8 +739,8 @@ class DataLoader:
             missing_names = {i for i in new_idfgs if i not in name_by_idfg}
             if missing_names:
                 try:
-                    for fg_id, name in self.db.query(Player.fg_id, Player.name).filter(
-                        Player.fg_id.in_(missing_names)
+                    for fg_id, name in self.db.query(Player.mlbam_id, Player.name).filter(
+                        Player.mlbam_id.in_(missing_names)
                     ):
                         if fg_id is not None and name:
                             name_by_idfg.setdefault(int(fg_id), name)
@@ -829,8 +762,7 @@ class DataLoader:
                     (bat_entry or {}).get("team"), (pit_entry or {}).get("team")
                 } if t]
                 new_records.append({
-                    "idfg": idfg,
-                    "mlbam": None,
+                    "mlbam": idfg,
                     "bbref": None,
                     "name": name,
                     "name_lower": name.lower().strip(),
@@ -993,7 +925,6 @@ class DataLoader:
 
                     yr_col = "year" if "year" in snap.columns else "Year"
                     mlb_col = "mlbam_id" if "mlbam_id" in snap.columns else "mlb_id"
-                    fg_col = "fg_id" if "fg_id" in snap.columns else "IDfg"
                     nm_col = "player_name" if "player_name" in snap.columns else ("Player_Name" if "Player_Name" in snap.columns else "name")
                     war_col = "control_war" if "control_war" in snap.columns else "total_future_war"
                     sal_col = "control_salary_cost" if "control_salary_cost" in snap.columns else "total_contract"
@@ -1011,8 +942,7 @@ class DataLoader:
 
                     entries = pd.DataFrame({
                         "mlbam_id": pd.to_numeric(cur[mlb_col], errors="coerce").astype(int),
-                        "fg_id": pd.to_numeric(cur[fg_col], errors="coerce"),
-                        "player_name": cur[nm_col],
+                                                "player_name": cur[nm_col],
                         "date": snap_date,
                         "year": CURRENT_YEAR,
                         "value": cur["trade_value"].round(0),
@@ -1048,7 +978,7 @@ class DataLoader:
                 return
 
             df = pd.concat(frames, ignore_index=True)
-            for col in ("mlbam_id", "fg_id", "year"):
+            for col in ("mlbam_id", "year"):
                 if col in df.columns:
                     df[col] = pd.to_numeric(df[col], errors="coerce")
             df = df.dropna(subset=["mlbam_id"])
@@ -1057,7 +987,7 @@ class DataLoader:
             model_cols = {c.key for c in TradeValueHistory.__table__.columns if c.key != "id"}
             df = df[[c for c in df.columns if c in model_cols]]
             records = _clean_records(df)
-            _coerce_int_cols(records, {"mlbam_id", "fg_id", "year"})
+            _coerce_int_cols(records, {"mlbam_id", "year"})
             n = _bulk_insert(self.db, TradeValueHistory, records)
             logger.info(f"    {n:,} trade-value-history rows loaded")
 
@@ -1074,7 +1004,7 @@ class DataLoader:
                 logger.info(f"    No rows for date {target_date}")
                 return
 
-            for col in ("mlbam_id", "fg_id", "year"):
+            for col in ("mlbam_id", "year"):
                 if col in df.columns:
                     df[col] = pd.to_numeric(df[col], errors="coerce")
             df = df.dropna(subset=["mlbam_id"])
@@ -1083,7 +1013,7 @@ class DataLoader:
             model_cols = {c.key for c in TradeValueHistory.__table__.columns if c.key != "id"}
             df = df[[c for c in df.columns if c in model_cols]]
             records = _clean_records(df)
-            _coerce_int_cols(records, {"mlbam_id", "fg_id", "year"})
+            _coerce_int_cols(records, {"mlbam_id", "year"})
 
             deleted = (
                 self.db.query(TradeValueHistory)
@@ -1229,64 +1159,25 @@ class DataLoader:
         self,
         historical_path: Path,
         projections_path: Path,
-        crosswalk_path: Path,
     ) -> None:
         """Load historical fielding data and fielding projections into
-        the ``fielding_stats`` table.
-
-        Historical data comes from the FanGraphs + Statcast merged CSV.
-        Projections come from the value-determination pipeline output.
-        Both use IDfg as primary key; mlb_id is resolved via the crosswalk.
+        the ``fielding_stats`` table (natively keyed by ``mlbam_id``).
         """
         with _Timer("Fielding stats"):
-            # ── Build IDfg → mlbam_id map from crosswalk + loaded DB tables ──
-            id_map: dict[int, int] = {}
-            if crosswalk_path.exists():
-                cw = pd.read_csv(crosswalk_path, encoding="utf-8-sig")
-                cw.columns = cw.columns.str.strip()
-                cw["fg_id_num"] = pd.to_numeric(cw["fg_id"], errors="coerce")
-                cw = cw.dropna(subset=["fg_id_num", "mlbam_id"])
-                id_map = dict(zip(cw["fg_id_num"].astype(int), cw["mlbam_id"].astype(int)))
-            # Supplement with players & historical_players already in DB so no active player has mlb_id=NULL
-            for fg_v, mlb_v in self.db.query(Player.fg_id, Player.mlbam_id).filter(
-                Player.fg_id.isnot(None), Player.mlbam_id.isnot(None)
-            ).distinct().all():
-                try:
-                    id_map.setdefault(int(fg_v), int(mlb_v))
-                except (TypeError, ValueError):
-                    pass
-            for fg_v, mlb_v in self.db.query(HistoricalPlayer.idfg, HistoricalPlayer.mlbam).filter(
-                HistoricalPlayer.idfg.isnot(None), HistoricalPlayer.mlbam.isnot(None)
-            ).distinct().all():
-                try:
-                    id_map.setdefault(int(fg_v), int(mlb_v))
-                except (TypeError, ValueError):
-                    pass
-            logger.info(f"    IDfg→mlbam map ready: {len(id_map):,} mappings")
-
             all_records: list[dict] = []
 
             # ── 1. Historical fielding ────────────────────────────────
             if historical_path.exists():
                 df = pd.read_csv(historical_path, low_memory=False)
-                # Exclude pitchers — only positional fielding
                 df = df[df["Pos"] != "P"].copy()
-
-                df["mlb_id"] = df["IDfg"].map(id_map)
-                # Also fill from sc_mlbam_id where available
-                if "sc_mlbam_id" in df.columns:
-                    sc_ids = pd.to_numeric(df["sc_mlbam_id"], errors="coerce")
-                    df["mlb_id"] = df["mlb_id"].fillna(sc_ids)
-
-                df["mlb_id"] = df["mlb_id"].apply(
-                    lambda x: int(x) if pd.notna(x) else None
-                )
+                df["mlbam_id"] = pd.to_numeric(df["mlbam_id"], errors="coerce")
+                df = df.dropna(subset=["mlbam_id"]).copy()
+                df["mlbam_id"] = df["mlbam_id"].astype(int)
 
                 records = []
                 for _, row in df.iterrows():
                     rec = {
-                        "idfg": int(row["IDfg"]) if pd.notna(row.get("IDfg")) else None,
-                        "mlb_id": row["mlb_id"],
+                        "mlb_id": int(row["mlbam_id"]),
                         "name": row.get("Name"),
                         "season": int(row["Season"]),
                         "team": row.get("Team"),
@@ -1312,7 +1203,6 @@ class DataLoader:
                     }
                     records.append(rec)
 
-                # Vectorised NaN → None cleanup
                 for rec in records:
                     for k, v in rec.items():
                         if isinstance(v, float) and (math.isnan(v) or math.isinf(v)):
@@ -1326,16 +1216,14 @@ class DataLoader:
             # ── 2. Fielding projections ───────────────────────────────
             if projections_path.exists():
                 df = pd.read_csv(projections_path, low_memory=False)
-                df["mlb_id"] = df["IDfg"].map(id_map)
-                df["mlb_id"] = df["mlb_id"].apply(
-                    lambda x: int(x) if pd.notna(x) else None
-                )
+                df["mlbam_id"] = pd.to_numeric(df["mlbam_id"], errors="coerce")
+                df = df.dropna(subset=["mlbam_id"]).copy()
+                df["mlbam_id"] = df["mlbam_id"].astype(int)
 
                 records = []
                 for _, row in df.iterrows():
                     rec = {
-                        "idfg": int(row["IDfg"]) if pd.notna(row.get("IDfg")) else None,
-                        "mlb_id": row["mlb_id"],
+                        "mlb_id": int(row["mlbam_id"]),
                         "name": row.get("Name"),
                         "season": int(row["Year"]),
                         "team": row.get("Team"),
@@ -1461,48 +1349,36 @@ def init_db():
         logger.info("\n[5/13] Loading MiLB statistics ...")
         loader.load_milb_stats(DATA_PATHS["milb_hitters"], DATA_PATHS["milb_pitchers"])
 
-        # ── 6. Crosswalk ──────────────────────────────────────────────────
-        logger.info("\n[6/13] Loading player-ID crosswalk ...")
-        if DATA_PATHS["crosswalk"].exists():
-            loader.load_crosswalk(DATA_PATHS["crosswalk"])
-        else:
-            logger.warning("  Skipped — run scrapers/build_id_crosswalk.py first")
-
-        # ── 7. Prospect IDfg resolution ───────────────────────────────────
-        logger.info("\n[7/13] Resolving prospect FanGraphs IDs (crosswalk) ...")
-        loader.resolve_prospect_idfg()
-
-        # ── 8. Resolve has_mlb (integer mlbam_id match — <1 s) ────────────
-        logger.info("\n[8/13] Resolving prospect has_mlb ...")
+        # ── 6. Resolve has_mlb (integer mlbam_id match — <1 s) ────────────
+        logger.info("\n[6/11] Resolving prospect has_mlb ...")
         loader.resolve_prospect_has_mlb()
 
-        # ── 9. Past trades (runs after MiLB + crosswalk + has_mlb are ready)
-        logger.info("\n[9/13] Loading past trades ...")
+        # ── 7. Past trades ────────────────────────────────────────────────
+        logger.info("\n[7/11] Loading past trades ...")
         if DATA_PATHS["trades"].exists():
             loader.load_past_trades(DATA_PATHS["trades"])
         else:
             logger.warning("  Skipped (file not found)")
 
-        # ── 10. Trade-value history ───────────────────────────────────────
-        logger.info("\n[10/13] Loading trade-value history ...")
+        # ── 8. Trade-value history ────────────────────────────────────────
+        logger.info("\n[8/11] Loading trade-value history ...")
         loader.load_trade_value_history(DATA_PATHS["trade_value_history"])
 
-        # ── 11. Statcast expected stats ───────────────────────────────────
-        logger.info("\n[11/13] Loading Statcast expected stats ...")
+        # ── 9. Statcast expected stats ────────────────────────────────────
+        logger.info("\n[9/11] Loading Statcast expected stats ...")
         loader.load_statcast_expected(
             DATA_PATHS["statcast_batter"], DATA_PATHS["statcast_pitcher"]
         )
 
-        # ── 12. Spotrac transactions ──────────────────────────────────────
-        logger.info("\n[12/13] Loading Spotrac transactions ...")
+        # ── 10. Spotrac transactions ──────────────────────────────────────
+        logger.info("\n[10/11] Loading Spotrac transactions ...")
         loader.load_spotrac_transactions(DATA_PATHS["spotrac_transactions"])
 
-        # ── 13. Fielding stats (historical + projected) ───────────────────
-        logger.info("\n[13/13] Loading fielding statistics ...")
+        # ── 11. Fielding stats (historical + projected) ───────────────────
+        logger.info("\n[11/11] Loading fielding statistics ...")
         loader.load_fielding_stats(
             DATA_PATHS["fielding_historical"],
             DATA_PATHS["fielding_projections"],
-            DATA_PATHS["crosswalk_for_fielding"],
         )
 
         elapsed = time.perf_counter() - t_total

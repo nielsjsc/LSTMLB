@@ -9,9 +9,9 @@ Key V2 Enhancements:
 - Post-age-28 defensive spectrum drift (`-0.8` runs/150G per year over age 28,
   floored at DH positional adjustment) so young SS/CF projections naturally
   migrate down the defensive spectrum in their 30s.
-- Indexed `(IDfg, Year)` lookup in DataFrame-level batter WAR computation for
+- Indexed `(mlbam_id, Year)` lookup in DataFrame-level batter WAR computation for
   10–20x faster batch execution across 15-year horizons.
-- Canonical 3-letter team normalization via `core.id_crosswalk.normalize_team_code`.
+- Canonical 3-letter team normalization via `core.player_utils.normalize_team_code`.
 """
 
 from __future__ import annotations
@@ -22,7 +22,7 @@ from typing import Any, Dict, Optional, Tuple
 import numpy as np
 import pandas as pd
 
-from core.id_crosswalk import normalize_team_code
+from core.player_utils import normalize_team_code
 from core.park_factors import get_park_factor, get_woba_residual_factor
 from core.position_profiles import (
     DEFENSIVE_POSITIONS,
@@ -56,7 +56,7 @@ def load_player_orgs(data_dir: Optional[Path] = None) -> pd.DataFrame:
     Load active player team assignments from `current_rosters.csv`.
 
     Returns:
-        DataFrame with columns: `IDfg`, `mlbam_id`, `Team`, `player_name`
+        DataFrame with columns: `mlbam_id`, `mlbam_id`, `Team`, `player_name`
         where `Team` uses canonical 2/3-letter abbreviations.
     """
     if data_dir is None:
@@ -70,20 +70,20 @@ def load_player_orgs(data_dir: Optional[Path] = None) -> pd.DataFrame:
 
     if not roster_file.exists():
         logger.warning("Current rosters file not found at %s", roster_file)
-        return pd.DataFrame(columns=["IDfg", "mlbam_id", "Team", "player_name"])
+        return pd.DataFrame(columns=["mlbam_id", "mlbam_id", "Team", "player_name"])
 
     roster_df = pd.read_csv(roster_file, low_memory=False)
-    roster_df["fg_id_num"] = pd.to_numeric(roster_df.get("fg_id"), errors="coerce")
-    roster_df = roster_df[roster_df["fg_id_num"].notna() & (roster_df["fg_id_num"] > 0)].copy()
+    roster_df["mlbam_id_num"] = pd.to_numeric(roster_df.get("mlbam_id"), errors="coerce")
+    roster_df = roster_df[roster_df["mlbam_id_num"].notna() & (roster_df["mlbam_id_num"] > 0)].copy()
 
     roster_df["Team"] = roster_df["team_name"].map(normalize_team_code)
     org_data = pd.DataFrame({
-        "IDfg": roster_df["fg_id_num"].astype(int),
+        "mlbam_id": roster_df["mlbam_id_num"].astype(int),
         "mlbam_id": pd.to_numeric(roster_df.get("mlbam_id"), errors="coerce"),
         "Team": roster_df["Team"],
         "player_name": roster_df.get("player_name", ""),
     })
-    org_data = org_data.drop_duplicates(subset=["IDfg"], keep="first").reset_index(drop=True)
+    org_data = org_data.drop_duplicates(subset=["mlbam_id"], keep="first").reset_index(drop=True)
     logger.info("Loaded %d player organizations from current rosters", len(org_data))
     return org_data
 
@@ -190,9 +190,9 @@ def calculate_pitcher_war_dataframe(
 
     out = pitcher_df.copy()
     team_lookup: Dict[int, str] = {}
-    if org_data is not None and not org_data.empty and "IDfg" in org_data.columns:
-        for _, r in org_data.drop_duplicates("IDfg").iterrows():
-            team_lookup[int(r["IDfg"])] = str(r.get("Team") or "")
+    if org_data is not None and not org_data.empty and "mlbam_id" in org_data.columns:
+        for _, r in org_data.drop_duplicates("mlbam_id").iterrows():
+            team_lookup[int(r["mlbam_id"])] = str(r.get("Team") or "")
 
     if "IP" not in out.columns:
         if role is not None:
@@ -216,8 +216,8 @@ def calculate_pitcher_war_dataframe(
             continue
 
         team = str(row.get("Team") or "").strip()
-        if not team and "IDfg" in row and pd.notna(row["IDfg"]):
-            team = team_lookup.get(int(row["IDfg"]), "")
+        if not team and "mlbam_id" in row and pd.notna(row["mlbam_id"]):
+            team = team_lookup.get(int(row["mlbam_id"]), "")
 
         era = row.get("ERA", LG_RA9)
         gmli = row.get("gmLI", 1.0)
@@ -370,7 +370,7 @@ def calculate_defensive_value(
     predicted_frv: Dict[str, float] = {}
     if fielding_data is not None and not fielding_data.empty:
         player_fielding = fielding_data[
-            (fielding_data["IDfg"] == player_id) & (fielding_data["Year"] == year)
+            (fielding_data["mlbam_id"] == player_id) & (fielding_data["Year"] == year)
         ]
         for _, frow in player_fielding.iterrows():
             pred_pos = frow.get("Pos") or frow.get("Position", "")
@@ -388,7 +388,7 @@ def _compute_batter_war_from_lookups(
     position_profiles: Optional[Dict[int, Dict[str, float]]] = None,
 ) -> Tuple[float, Dict[str, Any]]:
     """Fast row-level batter WAR calculation with post-28 defensive spectrum drift."""
-    player_id = int(row["IDfg"])
+    player_id = int(row["mlbam_id"])
     year = int(row["Year"])
     age = float(row.get("Age", 27.0) or 27.0)
 
@@ -473,13 +473,13 @@ def calculate_war_components(
     position_profiles: Optional[Dict[int, Dict[str, float]]] = None,
 ) -> Tuple[float, Dict[str, Any]]:
     """Calculate single-row batter WAR components (compatible with legacy callers)."""
-    player_id = int(row["IDfg"])
+    player_id = int(row["mlbam_id"])
     year = int(row["Year"])
 
     bsr_entry = None
     if baserunning_data is not None and not baserunning_data.empty:
         bsr_rows = baserunning_data[
-            (baserunning_data["IDfg"] == player_id) & (baserunning_data["Year"] == year)
+            (baserunning_data["mlbam_id"] == player_id) & (baserunning_data["Year"] == year)
         ]
         if not bsr_rows.empty:
             bsr_entry = bsr_rows.iloc[0].to_dict()
@@ -487,7 +487,7 @@ def calculate_war_components(
     frv_map: Dict[str, float] = {}
     if fielding_data is not None and not fielding_data.empty:
         fld_rows = fielding_data[
-            (fielding_data["IDfg"] == player_id) & (fielding_data["Year"] == year)
+            (fielding_data["mlbam_id"] == player_id) & (fielding_data["Year"] == year)
         ]
         for _, frow in fld_rows.iterrows():
             pred_pos = frow.get("Pos") or frow.get("Position", "")
@@ -513,7 +513,7 @@ def calculate_batter_war_dataframe(
     """
     Fast batch batter WAR calculation across an entire DataFrame.
 
-    Pre-indexes `baserunning_df` and `fielding_df` by `(IDfg, Year)` once so
+    Pre-indexes `baserunning_df` and `fielding_df` by `(mlbam_id, Year)` once so
     that 10,000+ batter-year projections execute in <0.2s.
     """
     if batter_df.empty:
@@ -527,33 +527,33 @@ def calculate_batter_war_dataframe(
     if "G" not in out.columns:
         out["G"] = 150
 
-    # Pre-index baserunning by (IDfg, Year)
+    # Pre-index baserunning by (mlbam_id, Year)
     bsr_index: Dict[Tuple[int, int], Dict[str, float]] = {}
     if baserunning_df is not None and not baserunning_df.empty:
         for _, brow in baserunning_df.iterrows():
-            if pd.notna(brow.get("IDfg")) and pd.notna(brow.get("Year")):
-                key = (int(brow["IDfg"]), int(brow["Year"]))
+            if pd.notna(brow.get("mlbam_id")) and pd.notna(brow.get("Year")):
+                key = (int(brow["mlbam_id"]), int(brow["Year"]))
                 bsr_index[key] = {
                     "sc_baserunning_runner_runs_tot_rate": brow.get("sc_baserunning_runner_runs_tot_rate", 0.0),
                     "SB_rate": brow.get("SB_rate", 0.0),
                     "CS_rate": brow.get("CS_rate", 0.0),
                 }
 
-    # Pre-index fielding FRV by (IDfg, Year) -> {pos: frv}
+    # Pre-index fielding FRV by (mlbam_id, Year) -> {pos: frv}
     fld_index: Dict[Tuple[int, int], Dict[str, float]] = {}
     if fielding_df is not None and not fielding_df.empty:
         for _, frow in fielding_df.iterrows():
-            if pd.notna(frow.get("IDfg")) and pd.notna(frow.get("Year")):
+            if pd.notna(frow.get("mlbam_id")) and pd.notna(frow.get("Year")):
                 pred_pos = frow.get("Pos") or frow.get("Position", "")
                 if pred_pos in DEFENSIVE_POSITIONS:
-                    key = (int(frow["IDfg"]), int(frow["Year"]))
+                    key = (int(frow["mlbam_id"]), int(frow["Year"]))
                     val = frow.get("sc_total_runs/150", 0.0)
                     fld_index.setdefault(key, {})[pred_pos] = 0.0 if pd.isna(val) else float(val)
 
     comp_rows = []
     wars = []
     for _, row in out.iterrows():
-        key = (int(row["IDfg"]), int(row["Year"]))
+        key = (int(row["mlbam_id"]), int(row["Year"]))
         war, comps = _compute_batter_war_from_lookups(
             row=row,
             bsr_entry=bsr_index.get(key),
@@ -561,7 +561,7 @@ def calculate_batter_war_dataframe(
             position_profiles=position_profiles,
         )
         wars.append(war)
-        comps["IDfg"] = key[0]
+        comps["mlbam_id"] = key[0]
         comps["Year"] = key[1]
         comp_rows.append(comps)
 
@@ -570,7 +570,7 @@ def calculate_batter_war_dataframe(
         return out
 
     war_df = pd.DataFrame(comp_rows)
-    merged = out.merge(war_df, on=["IDfg", "Year"], how="left", suffixes=("_old", ""))
+    merged = out.merge(war_df, on=["mlbam_id", "Year"], how="left", suffixes=("_old", ""))
     drop_cols = [c for c in merged.columns if c.endswith("_old")]
     if drop_cols:
         merged = merged.drop(columns=drop_cols)

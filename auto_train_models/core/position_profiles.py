@@ -155,24 +155,24 @@ def build_position_profiles(
     Args:
         fielding_df: Historical fielding data (mlb_fielding_data_2000_2025_with_statcast.csv)
         batting_df: Historical batting data (for total games to infer DH)
-        player_ids: List of IDfg values to build profiles for
+        player_ids: List of mlbam_id values to build profiles for
         cutoff_year: Most recent year to consider
         min_games: Minimum total games in a season to use it for the profile
         
     Returns:
-        Dict mapping IDfg -> {position: fraction} e.g. {27815: {'3B': 0.75, '2B': 0.18, 'DH': 0.07}}
+        Dict mapping mlbam_id -> {position: fraction} e.g. {27815: {'3B': 0.75, '2B': 0.18, 'DH': 0.07}}
     """
     # Filter to relevant players and years
     fld = fielding_df[
-        (fielding_df['IDfg'].isin(player_ids)) &
+        (fielding_df['mlbam_id'].isin(player_ids)) &
         (fielding_df['Season'] <= cutoff_year) &
         (fielding_df['Pos'].isin(DEFENSIVE_POSITIONS))
     ].copy()
     
     bat = batting_df[
-        (batting_df['IDfg'].isin(player_ids)) &
+        (batting_df['mlbam_id'].isin(player_ids)) &
         (batting_df['Season'] <= cutoff_year)
-    ][['IDfg', 'Season', 'G']].copy()
+    ][['mlbam_id', 'Season', 'G']].copy()
     
     profiles = {}
     
@@ -197,8 +197,8 @@ def _build_single_profile(
     Looks at their most recent season with >= min_games total batting games.
     Falls back to earlier seasons if the most recent one is too small (injury year).
     """
-    player_bat = bat[bat['IDfg'] == player_id].sort_values('Season', ascending=False)
-    player_fld = fld[fld['IDfg'] == player_id]
+    player_bat = bat[bat['mlbam_id'] == player_id].sort_values('Season', ascending=False)
+    player_fld = fld[fld['mlbam_id'] == player_id]
     
     if player_bat.empty:
         return None
@@ -340,10 +340,10 @@ def load_fielding_history(data_dir: Optional[Path] = None) -> pd.DataFrame:
 
 
 def load_batting_for_games(data_dir: Optional[Path] = None) -> pd.DataFrame:
-    """Load batting data (just IDfg, Season, G columns for DH inference)."""
+    """Load batting data (just mlbam_id, Season, G columns for DH inference)."""
     if data_dir is None:
         data_dir = Path(__file__).resolve().parents[2] / 'data' / 'historic_mlb'
     
     path = data_dir / 'mlb_batting_data_1950_2025.csv'
-    df = pd.read_csv(path, usecols=['IDfg', 'Season', 'G'], low_memory=False)
+    df = pd.read_csv(path, usecols=['mlbam_id', 'Season', 'G'], low_memory=False)
     return df

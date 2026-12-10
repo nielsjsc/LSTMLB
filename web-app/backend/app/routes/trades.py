@@ -98,9 +98,7 @@ def get_player_values(asset: TradeAsset, db: Session) -> Dict[str, Any]:
         Player.projection_type == "ros",
     )
     base_player = None
-    if asset.fg_id is not None:
-        base_player = q.filter(Player.fg_id == asset.fg_id).first()
-    if base_player is None and asset.mlbam_id is not None:
+    if asset.mlbam_id is not None:
         base_player = q.filter(Player.mlbam_id == asset.mlbam_id).first()
     if base_player is None:
         matches = q.filter(Player.name == asset.name).all()
@@ -119,7 +117,7 @@ def get_player_values(asset: TradeAsset, db: Session) -> Dict[str, Any]:
     timeline_rows = (
         db.query(Player.year, Player.status)
         .filter(
-            Player.fg_id == base_player.fg_id,
+            Player.mlbam_id == base_player.mlbam_id,
             Player.year >= CURRENT_YEAR,
             Player.projection_type == "ros",
         )
@@ -131,8 +129,7 @@ def get_player_values(asset: TradeAsset, db: Session) -> Dict[str, Any]:
 
     return {
         "type": "player",
-        "id": base_player.mlbam_id or base_player.fg_id,
-        "fg_id": base_player.fg_id,
+        "id": base_player.mlbam_id,
         "mlbam_id": base_player.mlbam_id,
         "name": base_player.name,
         "team": base_player.team,
@@ -177,7 +174,6 @@ def get_prospect_values(asset: TradeAsset, db: Session) -> Dict[str, Any]:
         "type": "prospect",
         "id": prospect.mlbam_id or prospect.id,
         "prospect_id": prospect.id,
-        "fg_id": prospect.fg_id,
         "mlbam_id": prospect.mlbam_id,
         "name": prospect.name,
         "team": prospect.org,
@@ -1265,21 +1261,18 @@ def _link_prospect_ids(trades: List[Dict[str, Any]], db=None) -> None:
         if close_db:
             db.close()
 
-    # Build active-only prospect lookups (by mlbam_id, fg_id, and exact lowercase name)
+    # Build active-only prospect lookups (by mlbam_id and exact lowercase name)
     name_lookup: Dict[str, Any] = {}
-    fg_lookup: Dict[str, Any] = {}
     mlbam_lookup: Dict[int, Any] = {}
     for p in active_prospects:
         nl = p.name.strip().lower() if p.name else ""
         if nl and nl not in name_lookup:
             name_lookup[nl] = p
-        if p.fg_id:
-            fg_lookup[str(p.fg_id)] = p
         if p.mlbam_id:
             mlbam_lookup[int(p.mlbam_id)] = p
 
-    # Build latest MiLB stat-line lookup (by IDfg and by exact lowercase name)
-    milb_by_fg: Dict[str, Dict[str, Any]] = {}
+    # Build latest MiLB stat-line lookup (by integer mlbam_id and exact lowercase name)
+    milb_by_mlbam: Dict[int, Dict[str, Any]] = {}
     milb_by_name: Dict[str, Dict[str, Any]] = {}
 
     for h in milb_hit_rows:
@@ -1295,10 +1288,10 @@ def _link_prospect_ids(trades: List[Dict[str, Any]], db=None) -> None:
             "team": str(h.team or ""),
             "stat_line": f"{int(h.pa)} PA, {avg_s}/{obp_s}/{slg_s}{wrc_s}",
         }
-        fg_k = str(h.IDfg) if h.IDfg else ""
+        mid_k = int(h.mlbam_id) if h.mlbam_id else None
         nm_k = (h.name or "").strip().lower()
-        if fg_k and fg_k not in milb_by_fg:
-            milb_by_fg[fg_k] = summary
+        if mid_k and mid_k not in milb_by_mlbam:
+            milb_by_mlbam[mid_k] = summary
         if nm_k and nm_k not in milb_by_name:
             milb_by_name[nm_k] = summary
 
@@ -1313,19 +1306,12 @@ def _link_prospect_ids(trades: List[Dict[str, Any]], db=None) -> None:
             "team": str(pit.team or ""),
             "stat_line": f"{pit.ip:.1f} IP{', ' + era_s if era_s else ''}{fip_s}",
         }
-        fg_k = str(pit.IDfg) if pit.IDfg else ""
+        mid_k = int(pit.mlbam_id) if pit.mlbam_id else None
         nm_k = (pit.name or "").strip().lower()
-        if fg_k and fg_k not in milb_by_fg:
-            milb_by_fg[fg_k] = summary
+        if mid_k and mid_k not in milb_by_mlbam:
+            milb_by_mlbam[mid_k] = summary
         if nm_k and nm_k not in milb_by_name:
             milb_by_name[nm_k] = summary
-
-    try:
-        from app.routes import historical as _hist_mod
-        _hist_mod._load_historical()
-        mlbam_to_idfg = _hist_mod._mlbam_to_idfg or {}
-    except Exception:
-        mlbam_to_idfg = {}
 
     linked = 0
     enriched = 0
@@ -1336,7 +1322,6 @@ def _link_prospect_ids(trades: List[Dict[str, Any]], db=None) -> None:
             for player in side.get("players_received", []):
                 name_lower = player.get("name", "").strip().lower()
                 mlb_id = player.get("mlb_id")
-                idfg_str = mlbam_to_idfg.get(str(mlb_id)) if mlb_id else None
 
                 player["has_player_page"] = bool(mlb_id and int(mlb_id) in mlb_player_ids)
 
@@ -1351,8 +1336,6 @@ def _link_prospect_ids(trades: List[Dict[str, Any]], db=None) -> None:
                 if not has_mlb_proj and not has_mlb_actual:
                     if mlb_id:
                         prospect = mlbam_lookup.get(int(mlb_id))
-                        if not prospect and idfg_str:
-                            prospect = fg_lookup.get(str(idfg_str))
                     if not prospect and name_lower:
                         prospect = name_lookup.get(name_lower)
 
@@ -1403,7 +1386,7 @@ def _link_prospect_ids(trades: List[Dict[str, Any]], db=None) -> None:
                                 enriched += 1
                             # Only attach MiLB stat line to true minor leaguers (no MLB career)
                             if not player["has_player_page"]:
-                                milb_info = (milb_by_fg.get(str(idfg_str)) if idfg_str else None) or milb_by_name.get(name_lower)
+                                milb_info = (milb_by_mlbam.get(int(mlb_id)) if mlb_id else None) or milb_by_name.get(name_lower)
                                 if milb_info:
                                     player["milb_summary"] = milb_info
                                     milb_enriched += 1

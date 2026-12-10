@@ -93,8 +93,7 @@ async def get_projections(
             "page_size": page_size,
             "players": [
                 {
-                    "fg_id": p.fg_id,
-                    "mlbam_id": p.mlbam_id,
+                                        "mlbam_id": p.mlbam_id,
                     "name": p.name,
                     "team": p.team,
                     "position": p.position,

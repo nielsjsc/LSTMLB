@@ -78,7 +78,7 @@ def load_prediction_files(
     if "Year" in fielding_data.columns:
         fielding_data = fielding_data[fielding_data["Year"] >= CURRENT_YEAR].copy()
 
-    core_batter_cols = {"Name", "IDfg", "Year", "Age", "wOBA", "BB%", "K%", "AVG", "OBP", "SLG"}
+    core_batter_cols = {"Name", "mlbam_id", "Year", "Age", "wOBA", "BB%", "K%", "AVG", "OBP", "SLG"}
     missing_bat = core_batter_cols - set(batter_data.columns)
     if missing_bat:
         raise ValueError(f"Missing columns in batter_predictions.csv: {missing_bat}")
@@ -92,17 +92,17 @@ def load_prediction_files(
             / "statcast"
             / f"statcast_batter_expected_stats_{CURRENT_YEAR}_{CURRENT_YEAR}.csv"
         )
-        if expected_file.exists() and "IDfg" in pd.read_csv(expected_file, nrows=0).columns:
+        if expected_file.exists() and "mlbam_id" in pd.read_csv(expected_file, nrows=0).columns:
             try:
                 sc = pd.read_csv(expected_file, low_memory=False)
                 if "year" in sc.columns and "Year" not in sc.columns:
                     sc = sc.rename(columns={"year": "Year"})
-                keep = ["IDfg", "Year"] + [
+                keep = ["mlbam_id", "Year"] + [
                     c for c in sc.columns
                     if c.lower().startswith(("x", "sc_est", "est_"))
                 ]
-                sc = sc[[c for c in dict.fromkeys(keep) if c in sc.columns]].drop_duplicates(["IDfg", "Year"])
-                batter_data = batter_data.merge(sc, on=["IDfg", "Year"], how="left")
+                sc = sc[[c for c in dict.fromkeys(keep) if c in sc.columns]].drop_duplicates(["mlbam_id", "Year"])
+                batter_data = batter_data.merge(sc, on=["mlbam_id", "Year"], how="left")
             except Exception as exc:
                 logger.warning("Could not merge current-year Statcast expected stats: %s", exc)
 
@@ -127,7 +127,7 @@ def merge_prediction_data(
     batter_df: pd.DataFrame,
 ) -> pd.DataFrame:
     """Combine SP, RP, and Batter prediction DataFrames into one table."""
-    required_cols = ["Name", "IDfg", "player_role", "Age", "prediction_year", "WAR", "Position"]
+    required_cols = ["Name", "mlbam_id", "player_role", "Age", "prediction_year", "WAR", "Position"]
     stat_cols = [
         "position_group", "BsR", "Def", "Fld", "Pos", "Bat", "G", "PA", "BB%", "K%", "AVG", "OBP", "SLG",
         "wOBA", "wRC+", "HR", "2B", "3B", "RBI", "R", "SB", "CS", "HBP", "SF",

@@ -9,7 +9,6 @@ class TradeValueHistory(Base):
 
     id = Column(Integer, primary_key=True, autoincrement=True)
     mlbam_id = Column(Integer, nullable=False, index=True)
-    fg_id = Column(Integer, nullable=True)
     player_name = Column(String, nullable=True)
     date = Column(String, nullable=True)           # YYYY-MM-DD
     year = Column(Integer, nullable=False)

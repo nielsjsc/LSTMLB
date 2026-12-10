@@ -27,7 +27,6 @@ _AUTO_TRAIN = Path(__file__).resolve().parents[2]
 if str(_AUTO_TRAIN) not in sys.path:
     sys.path.insert(0, str(_AUTO_TRAIN))
 
-from core.id_crosswalk import get_crosswalk
 from core.name_utils import name_key as _normalise_name
 from value_determination.config import CURRENT_YEAR, Config, logger
 from value_determination.dollar_valuation import calculate_production_value
@@ -36,7 +35,7 @@ from value_determination.prospect_valuation import generate_prospect_values
 SURPLUS_DIR = Config.Paths.SURPLUS_DIR
 OUTPUT_FILE = Config.Paths.TRADE_VALUE_HISTORY_FILE
 PROSPECT_VALUES_FILE = Config.Paths.PROSPECT_VALUES_FILE
-CROSSWALK_FILE = Config.Paths.CROSSWALK_FILE
+ROSTER_FILE = Config.Paths.DATA_DIR / "active_roster" / "current_rosters.csv"
 PLAYER_VALUES_FILE = Config.Paths.PLAYER_VALUES_FILE
 SPOTRAC_TRANSACTIONS_FILE = Config.Paths.SPOTRAC_TRANSACTIONS_FILE
 SNAPSHOT_DIR = Config.Paths.OUTPUT_DIR / "snapshots"
@@ -58,42 +57,45 @@ def _clean_spotrac_desc(desc: str) -> str:
     return s.strip()
 
 
-def _build_id_and_name_maps(
+def _build_name_maps(
     player_values: Optional[pd.DataFrame],
-) -> tuple[dict[int, int], dict[int, int], dict[int, str], dict[str, int]]:
-    """Return `(fg_to_mlbam, mlbam_to_fg, mlbam_to_name, name_key_to_mlbam)`."""
-    mlbam_to_fg_base, fg_to_mlbam_base = get_crosswalk()
-    fg_to_mlb = dict(fg_to_mlbam_base)
-    mlb_to_fg = dict(mlbam_to_fg_base)
+) -> tuple[dict[int, str], dict[str, int]]:
+    """Return `(mlbam_to_name, name_key_to_mlbam)`."""
     mlb_to_name: dict[int, str] = {}
     name_to_mlb: dict[str, int] = {}
 
-    if CROSSWALK_FILE.exists():
-        cw = pd.read_csv(CROSSWALK_FILE, encoding="utf-8-sig", low_memory=False)
-        cw.columns = cw.columns.str.strip()
-        for _, r in cw.iterrows():
-            m = pd.to_numeric(r.get("mlbam_id"), errors="coerce")
-            nm = str(r.get("name", "")).strip()
-            if pd.notna(m) and nm:
-                mid = int(m)
-                mlb_to_name[mid] = nm
-                nk = _normalise_name(nm)
-                if nk:
-                    name_to_mlb[nk] = mid
+    # Seed from historic MLB batting/pitching + active roster
+    for src, id_c, nm_c in (
+        (Config.Paths.HISTORIC_BATTING_FILE_CLASSIC, "mlbam_id", "Name"),
+        (Config.Paths.HISTORIC_PITCHING_FILE_CLASSIC, "mlbam_id", "Name"),
+        (ROSTER_FILE, "mlbam_id", "name"),
+    ):
+        if src.exists():
+            try:
+                df = pd.read_csv(src, usecols=[id_c, nm_c], low_memory=False).dropna()
+                df = df.drop_duplicates(id_c, keep="last")
+                for m, nm in zip(df[id_c], df[nm_c]):
+                    try:
+                        mid = int(float(m))
+                    except (TypeError, ValueError):
+                        continue
+                    nms = str(nm).strip()
+                    if nms:
+                        mlb_to_name[mid] = nms
+                        nk = _normalise_name(nms)
+                        if nk:
+                            name_to_mlb[nk] = mid
+            except Exception:
+                pass
 
     if player_values is not None and not player_values.empty:
         mlb_col = "mlbam_id" if "mlbam_id" in player_values.columns else "mlb_id"
-        fg_col = "fg_id" if "fg_id" in player_values.columns else "IDfg"
         nm_col = "player_name" if "player_name" in player_values.columns else (
             "Player_Name" if "Player_Name" in player_values.columns else "name"
         )
         sub = player_values.dropna(subset=[mlb_col]).drop_duplicates(mlb_col)
         for _, r in sub.iterrows():
             mid = int(r[mlb_col])
-            if pd.notna(r.get(fg_col)):
-                fg = int(r[fg_col])
-                fg_to_mlb[fg] = mid
-                mlb_to_fg[mid] = fg
             nm = str(r.get(nm_col, "")).strip()
             if nm:
                 mlb_to_name[mid] = nm
@@ -101,7 +103,7 @@ def _build_id_and_name_maps(
                 if nk:
                     name_to_mlb[nk] = mid
 
-    return fg_to_mlb, mlb_to_fg, mlb_to_name, name_to_mlb
+    return mlb_to_name, name_to_mlb
 
 
 # =============================================================================
@@ -116,11 +118,8 @@ def build_prospect_timeline(player_values: Optional[pd.DataFrame]) -> pd.DataFra
         return pd.DataFrame()
 
     pv_df = pd.read_csv(PROSPECT_VALUES_FILE, low_memory=False)
-    _, mlb_to_fg, mlb_to_name, _ = _build_id_and_name_maps(player_values)
+    mlb_to_name, _ = _build_name_maps(player_values)
 
-    # Keep all prospect observations with a valid mlbam_id; post-debut rows are
-    # filtered cleanly against each player's first `mlb_surplus` date in `generate_timeline()`
-    # so a player's final pre-debut spring ranking (e.g. Julio Rodriguez 2022 FV 70) is preserved.
     pre_debut = pv_df[pv_df["mlbam_id"].notna()].copy()
 
     rows: list[dict] = []
@@ -131,10 +130,6 @@ def build_prospect_timeline(player_values: Optional[pd.DataFrame]) -> pd.DataFra
             continue
 
         yr = int(p["year"])
-        fg_int = mlb_to_fg.get(mid)
-        if fg_int is None and pd.notna(p.get("fg_id")) and str(p["fg_id"]).isdigit():
-            fg_int = int(p["fg_id"])
-
         fv_str = str(p.get("fv") or "?").replace(".0", "")
         label_parts = [f"FV {fv_str}"]
         if pd.notna(p.get("top_100")):
@@ -142,7 +137,6 @@ def build_prospect_timeline(player_values: Optional[pd.DataFrame]) -> pd.DataFra
 
         rows.append({
             "mlbam_id": mid,
-            "fg_id": fg_int if fg_int is not None else pd.NA,
             "player_name": mlb_to_name.get(mid, str(p.get("player_name", ""))),
             "date": f"{yr}-03-01",
             "year": yr,
@@ -195,12 +189,11 @@ def build_mlb_timeline(
     current_anchor_date: Optional[str] = None,
 ) -> pd.DataFrame:
     surplus_by_year, surplus_eoy_by_year = _load_surplus_files()
-    fg_to_mlb, _, mlb_to_name, _ = _build_id_and_name_maps(player_values)
+    mlb_to_name, _ = _build_name_maps(player_values)
 
     rows: list[dict] = []
 
     def _process_sdf(sdf: pd.DataFrame, date_str: str, year_val: int) -> None:
-        fg_col = "fg_id" if "fg_id" in sdf.columns else "IDfg"
         nm_col = "player_name" if "player_name" in sdf.columns else "Name"
         yrs_col = "years_control" if "years_control" in sdf.columns else "years_of_control"
         war_col = "control_war" if "control_war" in sdf.columns else "total_future_WAR"
@@ -213,8 +206,6 @@ def build_mlb_timeline(
                     mid = int(pr["mlbam_id"])
                 except (TypeError, ValueError):
                     mid = None
-            if mid is None and pd.notna(pr.get(fg_col)):
-                mid = fg_to_mlb.get(int(pr[fg_col]))
             if mid is None:
                 continue
 
@@ -237,7 +228,6 @@ def build_mlb_timeline(
 
             rows.append({
                 "mlbam_id": mid,
-                "fg_id": int(pr[fg_col]) if pd.notna(pr.get(fg_col)) else pd.NA,
                 "player_name": mlb_to_name.get(mid, str(pr.get(nm_col, ""))),
                 "date": date_str,
                 "year": year_val,
@@ -288,7 +278,6 @@ def build_mlb_timeline(
     for snap_date, snap_df in snapshot_frames:
         yr_col = "year" if "year" in snap_df.columns else "Year"
         mlb_col = "mlbam_id" if "mlbam_id" in snap_df.columns else "mlb_id"
-        fg_col = "fg_id" if "fg_id" in snap_df.columns else "IDfg"
         nm_col = "player_name" if "player_name" in snap_df.columns else "Player_Name"
 
         pv = snap_df[
@@ -307,7 +296,6 @@ def build_mlb_timeline(
 
             rows.append({
                 "mlbam_id": mid,
-                "fg_id": int(row[fg_col]),
                 "player_name": row[nm_col],
                 "date": snap_date,
                 "year": CURRENT_YEAR,
@@ -378,7 +366,7 @@ def build_transaction_entries(
         return pd.DataFrame()
 
     txn = pd.read_csv(SPOTRAC_TRANSACTIONS_FILE, parse_dates=["date"], low_memory=False)
-    _, mlb_to_fg, mlb_to_name, name_to_mlb = _build_id_and_name_maps(player_values)
+    mlb_to_name, name_to_mlb = _build_name_maps(player_values)
     cots_lookup = _build_cots_lookup(name_to_mlb)
 
     # Reclassify arb / pre-arb / minor-league / initial signings & QOs
@@ -455,7 +443,6 @@ def build_transaction_entries(
         if mid is None or mid not in value_map:
             continue
 
-        fg_id = mlb_to_fg.get(mid)
         canon_name = mlb_to_name.get(mid, str(pname))
         p_tl = value_map[mid]
 
@@ -517,8 +504,7 @@ def build_transaction_entries(
 
             rows.append({
                 "mlbam_id": mid,
-                "fg_id": fg_id if fg_id is not None else pd.NA,
-                "player_name": canon_name,
+                    "player_name": canon_name,
                 "date": ev_date.strftime("%Y-%m-%d"),
                 "year": ev_date.year,
                 "value": round(float(val)),
@@ -595,8 +581,7 @@ def _interpolate_monthly(combined: pd.DataFrame) -> pd.DataFrame:
 
                 interp_rows.append({
                     "mlbam_id": mid,
-                    "fg_id": ra.get("fg_id") if pd.notna(ra.get("fg_id")) else rb.get("fg_id"),
-                    "player_name": ra["player_name"],
+                            "player_name": ra["player_name"],
                     "date": cur.strftime("%Y-%m-%d"),
                     "year": cur.year,
                     "value": round(iv),
@@ -663,7 +648,7 @@ def generate_timeline() -> pd.DataFrame:
         combined.loc[combined["transaction_type"] == "elected_fa", "transaction_type"] = pd.NA
 
     col_order = [
-        "mlbam_id", "fg_id", "player_name", "date", "year",
+        "mlbam_id", "player_name", "date", "year",
         "value", "value_p10", "value_p90",
         "value_type", "transaction_type", "label",
         "years_control", "projected_war", "projected_salary", "war_per_year",

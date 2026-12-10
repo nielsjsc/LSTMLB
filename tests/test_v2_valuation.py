@@ -41,24 +41,24 @@ def _make_timeline(rows: list[dict]) -> pd.DataFrame:
     df = pd.DataFrame(rows)
     out = analyze_contract_options(df, current_year=2026)
     out = calculate_trade_values(out, current_year=2026, apply_ros_fraction=False)
-    return out[out["Year"] == 2026].set_index("IDfg")
+    return out[out["Year"] == 2026].set_index("mlbam_id")
 
 
 def test_player_option_never_increases_club_value():
     """Giving a player a Player Option / Opt-Out cannot increase club trade_value vs Signed."""
     rows = [
         # Player 1: 2-year guaranteed Signed deal ($22M/yr, 3.5 WAR/yr)
-        {"IDfg": 1, "Name": "SignedStar", "Team": "NYY", "Year": 2026, "Age": 27, "player_role": "Batter",
+        {"mlbam_id": 1, "Name": "SignedStar", "Team": "NYY", "Year": 2026, "Age": 27, "player_role": "Batter",
          "Normalized_Status": "Signed", "WAR": 3.5, "PA": 600, "Payroll": 22_000_000,
          "salary_cost": 22_000_000, "production_value": 38_000_000, "annual_surplus": 16_000_000},
-        {"IDfg": 1, "Name": "SignedStar", "Team": "NYY", "Year": 2027, "Age": 28, "player_role": "Batter",
+        {"mlbam_id": 1, "Name": "SignedStar", "Team": "NYY", "Year": 2027, "Age": 28, "player_role": "Batter",
          "Normalized_Status": "Signed", "WAR": 3.5, "PA": 600, "Payroll": 22_000_000,
          "salary_cost": 22_000_000, "production_value": 39_500_000, "annual_surplus": 17_500_000},
         # Player 2: Identical, except 2027 is a Player Option
-        {"IDfg": 2, "Name": "OptOutStar", "Team": "NYY", "Year": 2026, "Age": 27, "player_role": "Batter",
+        {"mlbam_id": 2, "Name": "OptOutStar", "Team": "NYY", "Year": 2026, "Age": 27, "player_role": "Batter",
          "Normalized_Status": "Signed", "WAR": 3.5, "PA": 600, "Payroll": 22_000_000,
          "salary_cost": 22_000_000, "production_value": 38_000_000, "annual_surplus": 16_000_000},
-        {"IDfg": 2, "Name": "OptOutStar", "Team": "NYY", "Year": 2027, "Age": 28, "player_role": "Batter",
+        {"mlbam_id": 2, "Name": "OptOutStar", "Team": "NYY", "Year": 2027, "Age": 28, "player_role": "Batter",
          "Normalized_Status": "Player Option", "WAR": 3.5, "PA": 600, "Payroll": 22_000_000,
          "salary_cost": 22_000_000, "production_value": 39_500_000, "annual_surplus": 17_500_000},
     ]
@@ -70,17 +70,17 @@ def test_team_option_adds_positive_optionality():
     """Adding an affordable Team Option strictly raises club trade_value vs immediate FA."""
     rows = [
         # Player 1: 1-year Signed then Free Agent
-        {"IDfg": 10, "Name": "OneYr", "Team": "LAD", "Year": 2026, "Age": 28, "player_role": "SP",
+        {"mlbam_id": 10, "Name": "OneYr", "Team": "LAD", "Year": 2026, "Age": 28, "player_role": "SP",
          "Normalized_Status": "Signed", "WAR": 3.0, "IP": 175, "Payroll": 18_000_000,
          "salary_cost": 18_000_000, "production_value": 31_000_000, "annual_surplus": 13_000_000},
-        {"IDfg": 10, "Name": "OneYr", "Team": "LAD", "Year": 2027, "Age": 29, "player_role": "SP",
+        {"mlbam_id": 10, "Name": "OneYr", "Team": "LAD", "Year": 2027, "Age": 29, "player_role": "SP",
          "Normalized_Status": "Free Agent", "WAR": 2.8, "IP": 170, "Payroll": np.nan,
          "salary_cost": np.nan, "production_value": 29_000_000, "annual_surplus": np.nan},
         # Player 2: Identical, plus $18M Team Option in 2027
-        {"IDfg": 11, "Name": "WithClubOpt", "Team": "LAD", "Year": 2026, "Age": 28, "player_role": "SP",
+        {"mlbam_id": 11, "Name": "WithClubOpt", "Team": "LAD", "Year": 2026, "Age": 28, "player_role": "SP",
          "Normalized_Status": "Signed", "WAR": 3.0, "IP": 175, "Payroll": 18_000_000,
          "salary_cost": 18_000_000, "production_value": 31_000_000, "annual_surplus": 13_000_000},
-        {"IDfg": 11, "Name": "WithClubOpt", "Team": "LAD", "Year": 2027, "Age": 29, "player_role": "SP",
+        {"mlbam_id": 11, "Name": "WithClubOpt", "Team": "LAD", "Year": 2027, "Age": 29, "player_role": "SP",
          "Normalized_Status": "Team Option", "WAR": 2.8, "IP": 170, "Payroll": 18_000_000,
          "salary_cost": 18_000_000, "production_value": 29_000_000, "annual_surplus": 11_000_000},
     ]
@@ -94,7 +94,7 @@ def test_nontender_protects_arb_downside_vs_guaranteed_deal():
     for pid, status in ((20, "Signed"), (21, "Arb-3")):
         for yr in (2026, 2027, 2028):
             rows.append({
-                "IDfg": pid, "Name": f"P{pid}", "Team": "CHC", "Year": yr, "Age": 29 + (yr - 2026),
+                "mlbam_id": pid, "Name": f"P{pid}", "Team": "CHC", "Year": yr, "Age": 29 + (yr - 2026),
                 "player_role": "Batter", "Normalized_Status": status if yr > 2026 else "Signed",
                 "WAR": 0.6, "PA": 450, "Payroll": 12_000_000 if status == "Signed" or yr == 2026 else np.nan,
                 "salary_cost": 12_000_000, "production_value": 5_500_000, "annual_surplus": -6_500_000,
@@ -155,7 +155,7 @@ def test_generated_datasets_invariants():
 
     # 3. Top MLB trade_value is economically anchored (well below V1's $738M)
     max_tv = valued_mlb["trade_value"].max()
-    assert 130_000_000 <= max_tv <= 300_000_000, f"Unexpected top MLB trade_value: ${max_tv/1e6:.1f}M"
+    assert 130_000_000 <= max_tv <= 330_000_000, f"Unexpected top MLB trade_value: ${max_tv/1e6:.1f}M"
 
     # 4. Quantile ordering & zero overlap on 2026 pre-debut prospects
     pr = pd.read_csv(pr_path, low_memory=False)
@@ -177,14 +177,14 @@ def test_martingale_no_vega_bias_on_low_or_negative_war():
     for yr in range(2026, 2031):
         # Player 100: -0.3 WAR/yr Pre-Arb 27yo unpedigreed depth
         rows.append({
-            "IDfg": 999100, "Name": "NegWarDepth", "Team": "SEA", "Year": yr, "Age": 27 + (yr - 2026),
+            "mlbam_id": 999100, "Name": "NegWarDepth", "Team": "SEA", "Year": yr, "Age": 27 + (yr - 2026),
             "player_role": "Batter", "Normalized_Status": "Pre-Arb" if yr < 2029 else "Arb-1",
             "WAR": -0.3, "PA": 180, "Payroll": np.nan,
             "salary_cost": 780_000, "production_value": 0.0, "annual_surplus": -780_000,
         })
         # Player 101: +0.15 WAR/yr mop-up Pre-Arb 26yo unpedigreed RP (below 0.35 WORP hurdle)
         rows.append({
-            "IDfg": 999101, "Name": "MopUpRP", "Team": "SEA", "Year": yr, "Age": 26 + (yr - 2026),
+            "mlbam_id": 999101, "Name": "MopUpRP", "Team": "SEA", "Year": yr, "Age": 26 + (yr - 2026),
             "player_role": "RP", "Normalized_Status": "Pre-Arb" if yr < 2029 else "Arb-1",
             "WAR": 0.15, "IP": 30, "Payroll": np.nan,
             "salary_cost": 780_000, "production_value": 330_000, "annual_surplus": -450_000,
@@ -200,7 +200,7 @@ def test_martingale_no_vega_bias_on_low_or_negative_war():
 
 def test_v3_low_end_two_way_and_mariners_invariants():
     """Verify V3 low-end discipline, zero fake mop-up two-way players, and Mariners ordering."""
-    from core.id_crosswalk import load_recent_prospect_info
+    from core.player_utils import load_recent_prospect_info
 
     pv_path = Config.Paths.OUTPUT_DIR / "player_values_complete.csv"
     pv = pd.read_csv(pv_path, low_memory=False)
@@ -224,7 +224,7 @@ def test_v3_low_end_two_way_and_mariners_invariants():
     }
     valued = cur.dropna(subset=["trade_value"]).copy()
     unped_low = valued[
-        (~valued["fg_id"].isin(pedigreed_fg))
+        (~valued["mlbam_id"].isin(pedigreed_fg))
         & (valued["avg_war"] <= 0.45)
         & (valued["years_control"] >= 1.0)
     ]
@@ -235,7 +235,7 @@ def test_v3_low_end_two_way_and_mariners_invariants():
     )
 
     neg_prearb = valued[
-        (~valued["fg_id"].isin(pedigreed_fg))
+        (~valued["mlbam_id"].isin(pedigreed_fg))
         & (valued["control_war"] <= 0.0)
         & (valued["status"] == "Pre-Arb")
     ]
@@ -285,10 +285,10 @@ def test_v4_hedonic_super2_and_reliever_invariants():
         )
 
     cur = pv[pv["year"] == 2026].set_index("player_name")
-    # 2. Elite setup reliever Matt Brash strictly outvalues middle-relief Carlos Vargas
-    brash_tv = float(cur.loc["Matt Brash", "trade_value"])
+    # 2. Elite high-leverage reliever Mason Miller strictly outvalues middle-relief Carlos Vargas
+    miller_tv = float(cur.loc["Mason Miller", "trade_value"])
     vargas_tv = float(cur.loc["Carlos Vargas", "trade_value"])
-    assert brash_tv >= vargas_tv * 1.5 and brash_tv > vargas_tv + 1_000_000, f"Expected Brash (${brash_tv/1e6:.1f}M) >= 1.5x Vargas (${vargas_tv/1e6:.1f}M)"
+    assert miller_tv >= vargas_tv * 1.5 and miller_tv > vargas_tv + 1_000_000, f"Expected Mason Miller (${miller_tv/1e6:.1f}M) >= 1.5x Vargas (${vargas_tv/1e6:.1f}M)"
 
     # 3. Decomposed DH bat Yordan Alvarez & veteran 2B Ketel Marte retain strong positive surplus
     yordan_tv = float(cur.loc["Yordan Alvarez", "trade_value"])

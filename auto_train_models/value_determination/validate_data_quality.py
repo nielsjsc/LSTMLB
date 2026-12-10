@@ -37,7 +37,7 @@ def validate_database(db_path: Path = DEFAULT_DB) -> tuple[list[str], list[str]]
     try:
         cur = pd.read_sql_query(
             """
-            SELECT fg_id, mlbam_id, name, team, position, age, year, status,
+            SELECT mlbam_id, name, team, position, age, year, status,
                    years_control, control_through, fa_year, probable_fa_year,
                    salary_cost, trade_value
             FROM players

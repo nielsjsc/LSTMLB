@@ -29,7 +29,7 @@ _AUTO_TRAIN = Path(__file__).resolve().parents[2]
 if str(_AUTO_TRAIN) not in sys.path:
     sys.path.insert(0, str(_AUTO_TRAIN))
 
-from core.id_crosswalk import fg_to_mlbam, normalize_team_code
+from core.player_utils import normalize_team_code
 from core.name_utils import name_key as _name_key_fn
 from core.position_profiles import (
     build_position_profiles,
@@ -102,15 +102,15 @@ def _load_historical_appearances() -> pd.DataFrame:
     frames = []
     for path in (HISTORIC_BATTING_FILE_CLASSIC, HISTORIC_PITCHING_FILE_CLASSIC):
         if path.exists():
-            df = pd.read_csv(path, usecols=["IDfg", "Season", "Team"], low_memory=False)
-            df["IDfg"] = pd.to_numeric(df["IDfg"], errors="coerce")
+            df = pd.read_csv(path, usecols=["mlbam_id", "Season", "Team"], low_memory=False)
+            df["mlbam_id"] = pd.to_numeric(df["mlbam_id"], errors="coerce")
             df["Season"] = pd.to_numeric(df["Season"], errors="coerce")
-            df = df.dropna(subset=["IDfg", "Season"]).copy()
-            df["IDfg"] = df["IDfg"].astype(int)
+            df = df.dropna(subset=["mlbam_id", "Season"]).copy()
+            df["mlbam_id"] = df["mlbam_id"].astype(int)
             df["Season"] = df["Season"].astype(int)
             df["Team"] = df["Team"].map(normalize_team_code)
-            frames.append(df.drop_duplicates(subset=["IDfg", "Season"]))
-    _hist_app_cache = pd.concat(frames, ignore_index=True).drop_duplicates(["IDfg", "Season"]) if frames else pd.DataFrame()
+            frames.append(df.drop_duplicates(subset=["mlbam_id", "Season"]))
+    _hist_app_cache = pd.concat(frames, ignore_index=True).drop_duplicates(["mlbam_id", "Season"]) if frames else pd.DataFrame()
     return _hist_app_cache
 
 
@@ -118,7 +118,7 @@ def _estimate_service_and_team(idfg: int, as_of_season: int) -> tuple[float, str
     app = _load_historical_appearances()
     if app.empty:
         return 0.0, "MLB"
-    sub = app[(app["IDfg"] == idfg) & (app["Season"] <= as_of_season)].sort_values("Season")
+    sub = app[(app["mlbam_id"] == idfg) & (app["Season"] <= as_of_season)].sort_values("Season")
     if sub.empty:
         return 0.0, "MLB"
     seasons = int(sub["Season"].nunique())
@@ -133,15 +133,15 @@ def _enrich_cots_with_idfg(
     proj_players: pd.DataFrame,
     as_of_season: int,
 ) -> pd.DataFrame:
-    """Match Cot's player names to projected `IDfg` with historical team disambiguation."""
+    """Match Cot's player names to projected `mlbam_id` with historical team disambiguation."""
     name_to_idfgs: Dict[str, list[int]] = {}
     for _, row in proj_players.iterrows():
-        name_to_idfgs.setdefault(row["_name_key"], []).append(int(row["IDfg"]))
+        name_to_idfgs.setdefault(row["_name_key"], []).append(int(row["mlbam_id"]))
 
     app = _load_historical_appearances()
     recent_teams = (
         app[app["Season"].between(as_of_season - 1, as_of_season + 1)]
-        .groupby("IDfg")["Team"]
+        .groupby("mlbam_id")["Team"]
         .apply(set)
         .to_dict()
         if not app.empty
@@ -161,7 +161,7 @@ def _enrich_cots_with_idfg(
             idfg_col.append(pd.NA)
 
     out = cots.copy()
-    out["IDfg"] = pd.array(idfg_col, dtype="Int64")
+    out["mlbam_id"] = pd.array(idfg_col, dtype="Int64")
     return out
 
 
@@ -369,15 +369,15 @@ def compute_surplus_for_snapshot(
     # ── Enforce Hard MLB Debut Boundary (`>= 1` MLB game as of `cutoff_year`) ─
     first_mlb = _get_first_mlb_seasons()
     debuted_ids = {fg for fg, yr in first_mlb.items() if yr <= cutoff_year}
-    batter_df = batter_df[batter_df["IDfg"].isin(debuted_ids) & (batter_df["Year"] >= snapshot_year)].copy()
-    pitcher_df = pitcher_df[pitcher_df["IDfg"].isin(debuted_ids) & (pitcher_df["Year"] >= snapshot_year)].copy()
+    batter_df = batter_df[batter_df["mlbam_id"].isin(debuted_ids) & (batter_df["Year"] >= snapshot_year)].copy()
+    pitcher_df = pitcher_df[pitcher_df["mlbam_id"].isin(debuted_ids) & (pitcher_df["Year"] >= snapshot_year)].copy()
 
     if batter_df.empty and pitcher_df.empty:
         return pd.DataFrame()
 
     # ── Playing Time + WAR Engine (with post-28 spectrum drift) ──────────────
     hist_fielding, hist_batting = _get_hist_fielding_and_batting()
-    batter_ids = batter_df["IDfg"].unique().tolist()
+    batter_ids = batter_df["mlbam_id"].unique().tolist()
     position_profiles = build_position_profiles(
         hist_fielding, hist_batting, batter_ids, cutoff_year=cutoff_year
     )
@@ -399,12 +399,12 @@ def compute_surplus_for_snapshot(
         pitcher_df = calculate_pitcher_war_dataframe(pitcher_df)
 
     # ── Unify projections & reconcile two-way players ────────────────────────
-    bat_cols = [c for c in ("IDfg", "Name", "Year", "Age", "WAR", "PA", "Bat", "BsR", "Fld", "Pos", "Def", "Position") if c in batter_df.columns]
+    bat_cols = [c for c in ("mlbam_id", "Name", "Year", "Age", "WAR", "PA", "Bat", "BsR", "Fld", "Pos", "Def", "Position") if c in batter_df.columns]
     batter_slim = batter_df[bat_cols].copy()
     batter_slim["player_type"] = "batter"
     batter_slim["player_role"] = "Batter"
 
-    pit_cols = [c for c in ("IDfg", "Name", "Year", "Age", "WAR", "IP", "FIP", "ERA", "gmLI") if c in pitcher_df.columns]
+    pit_cols = [c for c in ("mlbam_id", "Name", "Year", "Age", "WAR", "IP", "FIP", "ERA", "gmLI") if c in pitcher_df.columns]
     pitcher_slim = pitcher_df[pit_cols].copy()
     pitcher_slim["player_type"] = "pitcher"
     pitcher_slim["player_role"] = (
@@ -414,13 +414,13 @@ def compute_surplus_for_snapshot(
     )
 
     all_proj = pd.concat([batter_slim, pitcher_slim], ignore_index=True)
-    dup_mask = all_proj.duplicated(subset=["IDfg", "Year"], keep=False)
+    dup_mask = all_proj.duplicated(subset=["mlbam_id", "Year"], keep=False)
     if dup_mask.any():
-        two_way_ids = set(all_proj.loc[dup_mask, "IDfg"].unique())
-        two_way = all_proj[all_proj["IDfg"].isin(two_way_ids)]
-        non_two = all_proj[~all_proj["IDfg"].isin(two_way_ids)]
+        two_way_ids = set(all_proj.loc[dup_mask, "mlbam_id"].unique())
+        two_way = all_proj[all_proj["mlbam_id"].isin(two_way_ids)]
+        non_two = all_proj[~all_proj["mlbam_id"].isin(two_way_ids)]
         summed = []
-        for _, grp in two_way.groupby(["IDfg", "Year"]):
+        for _, grp in two_way.groupby(["mlbam_id", "Year"]):
             bat_r = grp[grp["player_type"] == "batter"]
             pit_r = grp[grp["player_type"] == "pitcher"]
             bw = float(bat_r["WAR"].iloc[0]) if not bat_r.empty else 0.0
@@ -441,15 +441,15 @@ def compute_surplus_for_snapshot(
 
     proj_players = (
         all_proj.sort_values("Year")
-        .drop_duplicates(subset=["IDfg"])[["IDfg", "Name", "_name_key", "Age", "player_type", "player_role"]]
+        .drop_duplicates(subset=["mlbam_id"])[["mlbam_id", "Name", "_name_key", "Age", "player_type", "player_role"]]
         .copy()
     )
 
     cots = _enrich_cots_with_idfg(cots, proj_players, as_of_season=cutoff_year)
-    cots_id = cots.dropna(subset=["IDfg"]).drop_duplicates(subset=["IDfg"], keep="first")
+    cots_id = cots.dropna(subset=["mlbam_id"]).drop_duplicates(subset=["mlbam_id"], keep="first")
     cots_matched = cots_id.merge(
-        proj_players[["IDfg", "Name", "player_type", "player_role"]],
-        on="IDfg",
+        proj_players[["mlbam_id", "Name", "player_type", "player_role"]],
+        on="mlbam_id",
         how="left",
         suffixes=("", "_proj"),
     )
@@ -457,12 +457,12 @@ def compute_surplus_for_snapshot(
         cots_matched["Name"] = cots_matched["Name_proj"].fillna(cots_matched.get("player", ""))
         cots_matched = cots_matched.drop(columns=["Name_proj"])
 
-    matched_idfgs = set(cots_matched["IDfg"].astype(int))
-    unmatched_idfgs = set(proj_players["IDfg"].astype(int)) - matched_idfgs
+    matched_idfgs = set(cots_matched["mlbam_id"].astype(int))
+    unmatched_idfgs = set(proj_players["mlbam_id"].astype(int)) - matched_idfgs
 
     est_rows = []
     for idfg in unmatched_idfgs:
-        pp = proj_players[proj_players["IDfg"] == idfg]
+        pp = proj_players[proj_players["mlbam_id"] == idfg]
         if pp.empty:
             continue
         pp_row = pp.iloc[0]
@@ -471,7 +471,7 @@ def compute_surplus_for_snapshot(
         if yoc <= 0:
             continue
         est_rows.append({
-            "IDfg": int(idfg),
+            "mlbam_id": int(idfg),
             "Name": pp_row["Name"],
             "Team": hist_team,
             "player_type": pp_row["player_type"],
@@ -480,7 +480,7 @@ def compute_surplus_for_snapshot(
             "years_of_control": yoc,
         })
     estimated_df = pd.DataFrame(est_rows) if est_rows else pd.DataFrame(
-        columns=["IDfg", "Name", "Team", "player_type", "player_role", "service_time", "years_of_control"]
+        columns=["mlbam_id", "Name", "Team", "player_type", "player_role", "service_time", "years_of_control"]
     )
 
     salary_timeline = build_salary_timeline(cots_matched, estimated_df, snapshot_year)
@@ -488,7 +488,6 @@ def compute_surplus_for_snapshot(
         return pd.DataFrame()
 
     salary_timeline = _overlay_spotrac_salaries_and_options(salary_timeline, cots_year)
-    salary_timeline["mlbam_id"] = salary_timeline["IDfg"].map(lambda x: fg_to_mlbam(int(x)))
 
     # ── Shared V2 Valuation Spine ────────────────────────────────────────────
     extended = extend_fa_timeline(salary_timeline)
@@ -535,15 +534,14 @@ def _extract_player_summary(
         return pd.DataFrame()
 
     records = []
-    for idfg, pdata in pipeline_result.groupby("IDfg", sort=False):
+    for mid, pdata in pipeline_result.groupby("mlbam_id", sort=False):
         pdata = pdata.sort_values("Year")
         first = pdata.iloc[0]
-        mlbam = fg_to_mlbam(int(idfg))
 
         snap = pdata[pdata["Year"] == snapshot_year]
         age = float(snap["Age"].iloc[0]) if not snap.empty and pd.notna(snap["Age"].iloc[0]) else np.nan
 
-        pp = all_proj[all_proj["IDfg"] == idfg]
+        pp = all_proj[all_proj["mlbam_id"] == mid]
         player_type = pp["player_type"].iloc[0] if not pp.empty else "batter"
         role = str(first.get("player_role", "Batter"))
 
@@ -574,8 +572,7 @@ def _extract_player_summary(
                 per_year[f"salary_{yr}"] = round(float(s))
 
         rec = {
-            "fg_id": int(idfg),
-            "mlbam_id": int(mlbam) if mlbam is not None else pd.NA,
+            "mlbam_id": int(mid),
             "player_name": first.get("Name", ""),
             "snapshot_year": snapshot_year,
             "team": normalize_team_code(first.get("Team", "")),

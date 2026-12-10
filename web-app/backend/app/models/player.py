@@ -12,9 +12,8 @@ from app.database import Base
 class Player(Base):
     __tablename__ = "players"
 
-    # Primary Key & Canonical IDs
+    # Primary Key & Canonical ID
     id = Column(Integer, primary_key=True, index=True)
-    fg_id = Column(Integer, index=True)
     mlbam_id = Column(Integer, index=True)
 
     # Basic Info
@@ -107,9 +106,8 @@ class Player(Base):
         Index("idx_year_war_bat", "year", "war_bat"),
         Index("idx_year_war_pit", "year", "war_pit"),
         Index("idx_year_projection_type", "year", "projection_type"),
-        Index("idx_fg_year_proj", "fg_id", "year", "projection_type"),
         Index("idx_mlbam_year_proj", "mlbam_id", "year", "projection_type"),
     )
 
     def __repr__(self):
-        return f"<Player {self.name} (fg_id={self.fg_id})>"
+        return f"<Player {self.name} (mlbam_id={self.mlbam_id})>"

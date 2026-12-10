@@ -3,7 +3,7 @@
 =========================================
 
 Pulls a player's full lineage across every layer of LSTMLB on one screen:
-  1. Identity & Crosswalk (mlbam_id, fg_id, roster, control window, trade value)
+  1. Identity & Crosswalk (mlbam_id, mlbam_id, roster, control window, trade value)
   2. Raw Historic CSVs (batting, pitching, fielding + missing-year gap detection)
   3. MiLB & Statcast Feeds (milb_hitting_stats, milb_pitching_stats, statcast_expected)
   4. Contract & Override Layer (raw Spotrac vs. contract_overrides.yaml)
@@ -57,7 +57,7 @@ def search_players(query: str, limit: int = 15) -> List[Dict[str, Any]]:
         cur_year = datetime.now().year
         df = pd.read_sql_query(
             """
-            SELECT mlbam_id, fg_id, name, team, position, age, trade_value, years_control
+            SELECT mlbam_id, mlbam_id, name, team, position, age, trade_value, years_control
             FROM players
             WHERE projection_type = 'ros' AND year = ? AND LOWER(name) LIKE LOWER(?)
             ORDER BY COALESCE(ABS(trade_value), 0) DESC
@@ -71,7 +71,7 @@ def search_players(query: str, limit: int = 15) -> List[Dict[str, Any]]:
             existing_ids = set(df["mlbam_id"].dropna().astype(int).tolist())
             df2 = pd.read_sql_query(
                 """
-                SELECT DISTINCT mlbam_id, fg_id, name, team, position, age, NULL AS trade_value, NULL AS years_control
+                SELECT DISTINCT mlbam_id, mlbam_id, name, team, position, age, NULL AS trade_value, NULL AS years_control
                 FROM players
                 WHERE LOWER(name) LIKE LOWER(?)
                 LIMIT ?
@@ -86,16 +86,16 @@ def search_players(query: str, limit: int = 15) -> List[Dict[str, Any]]:
         con.close()
 
 
-def _load_csv_for_player(path: Path, fg_id: Optional[int], cols: List[str], sort_col: str = "Season") -> List[Dict[str, Any]]:
-    if not fg_id or not path.exists():
+def _load_csv_for_player(path: Path, mlbam_id: Optional[int], cols: List[str], sort_col: str = "Season") -> List[Dict[str, Any]]:
+    if not mlbam_id or not path.exists():
         return []
     try:
         hdr = pd.read_csv(path, nrows=0).columns.tolist()
         valid = [c for c in cols if c in hdr]
-        if "IDfg" not in valid:
+        if "mlbam_id" not in valid:
             return []
         df = pd.read_csv(path, usecols=valid, low_memory=False)
-        sub = df[df["IDfg"] == fg_id]
+        sub = df[df["mlbam_id"] == mlbam_id]
         if sub.empty:
             return []
         if sort_col in sub.columns:
@@ -118,7 +118,7 @@ def get_player_xray(mlbam_id: int) -> Dict[str, Any]:
             SELECT year, age, team, position, status, years_control, control_through, fa_year, probable_fa_year,
                    g_bat, wrc_plus, woba, hr, sb, bat, bsr, def_value, war_bat,
                    gs, ip, era, fip, k_pct_pit, bb_pct_pit, war_pit,
-                   salary_cost, trade_value, fg_id, mlbam_id, name
+                   salary_cost, trade_value, mlbam_id, mlbam_id, name
             FROM players
             WHERE mlbam_id = ? AND projection_type = 'ros'
             ORDER BY year
@@ -131,7 +131,7 @@ def get_player_xray(mlbam_id: int) -> Dict[str, Any]:
 
         row_cur = db_ros[db_ros["year"] == cur_year]
         head = row_cur.iloc[0] if not row_cur.empty else db_ros.iloc[0]
-        fg_id = int(head["fg_id"]) if pd.notna(head["fg_id"]) else None
+        mlbam_id = int(head["mlbam_id"]) if pd.notna(head["mlbam_id"]) else None
         name = str(head["name"])
 
         # Crosswalk
@@ -144,28 +144,28 @@ def get_player_xray(mlbam_id: int) -> Dict[str, Any]:
         # Layer 3: MiLB & Statcast from DB
         milb_hit = pd.DataFrame()
         milb_pit = pd.DataFrame()
-        if fg_id is not None:
+        if mlbam_id is not None:
             milb_hit = pd.read_sql_query(
                 """
                 SELECT season, level, team, age, pa, avg, obp, slg, ops, iso, bb_pct, k_pct, woba, wrc_plus
                 FROM milb_hitting_stats
-                WHERE IDfg = ?
+                WHERE mlbam_id = ?
                 ORDER BY season DESC, pa DESC
                 LIMIT 12
                 """,
                 con,
-                params=(str(fg_id),),
+                params=(str(mlbam_id),),
             )
             milb_pit = pd.read_sql_query(
                 """
                 SELECT season, level, team, age, ip, era, fip, xfip, whip, k_pct, bb_pct
                 FROM milb_pitching_stats
-                WHERE IDfg = ?
+                WHERE mlbam_id = ?
                 ORDER BY season DESC, ip DESC
                 LIMIT 12
                 """,
                 con,
-                params=(str(fg_id),),
+                params=(str(mlbam_id),),
             )
         sc_exp = pd.read_sql_query(
             """
@@ -183,37 +183,37 @@ def get_player_xray(mlbam_id: int) -> Dict[str, Any]:
     # Layer 2: Raw Historic CSVs
     hist_bat = _load_csv_for_player(
         HISTORIC_DIR / "mlb_batting_data_1950_2025_with_statcast.csv",
-        fg_id,
-        ["IDfg", "Season", "Team", "Age", "G", "PA", "HR", "SB", "BB%", "K%", "wOBA", "wRC+", "WAR"],
+        mlbam_id,
+        ["mlbam_id", "Season", "Team", "Age", "G", "PA", "HR", "SB", "BB%", "K%", "wOBA", "wRC+", "WAR"],
     )
     hist_pit = _load_csv_for_player(
         HISTORIC_DIR / "mlb_pitching_data_1950_2025_with_statcast.csv",
-        fg_id,
-        ["IDfg", "Season", "Team", "Age", "G", "GS", "IP", "ERA", "FIP", "K%", "BB%", "WAR", "sc_ff_avg_speed"],
+        mlbam_id,
+        ["mlbam_id", "Season", "Team", "Age", "G", "GS", "IP", "ERA", "FIP", "K%", "BB%", "WAR", "sc_ff_avg_speed"],
     )
     hist_fld = _load_csv_for_player(
         HISTORIC_DIR / "mlb_fielding_data_2000_2025_with_statcast.csv",
-        fg_id,
-        ["IDfg", "Season", "Team", "Pos", "G", "Inn", "OAA", "Def", "sc_total_runs", "sc_range_runs", "sc_arm_runs"],
+        mlbam_id,
+        ["mlbam_id", "Season", "Team", "Pos", "G", "Inn", "OAA", "Def", "sc_total_runs", "sc_range_runs", "sc_arm_runs"],
     )
 
     # Layer 5: Raw Model Predictions
     pred_bat = _load_csv_for_player(
         PIPELINE_DIR / "batter_predictions.csv",
-        fg_id,
-        ["IDfg", "Year", "Age", "wOBA", "BB%", "K%", "AVG", "OBP", "SLG", "wRC+"],
+        mlbam_id,
+        ["mlbam_id", "Year", "Age", "wOBA", "BB%", "K%", "AVG", "OBP", "SLG", "wRC+"],
         sort_col="Year",
     )
     pred_pit = _load_csv_for_player(
         PIPELINE_DIR / "pitcher_predictions.csv",
-        fg_id,
-        ["IDfg", "Year", "Age", "Role", "FIP", "ERA", "K%", "BB%", "SIERA"],
+        mlbam_id,
+        ["mlbam_id", "Year", "Age", "Role", "FIP", "ERA", "K%", "BB%", "SIERA"],
         sort_col="Year",
     )
     pred_fld = _load_csv_for_player(
         PIPELINE_DIR / "fielding_predictions.csv",
-        fg_id,
-        ["IDfg", "Year", "Age", "Pos", "sc_total_runs/150", "sc_range_runs/150", "sc_arm_runs/150"],
+        mlbam_id,
+        ["mlbam_id", "Year", "Age", "Pos", "sc_total_runs/150", "sc_range_runs/150", "sc_arm_runs/150"],
         sort_col="Year",
     )
 
@@ -253,7 +253,7 @@ def get_player_xray(mlbam_id: int) -> Dict[str, Any]:
     return {
         "identity": {
             "mlbam_id": mlbam_id,
-            "fg_id": fg_id,
+            "mlbam_id": mlbam_id,
             "name": name,
             "team": str(head["team"] or ""),
             "position": str(head["position"] or ""),

@@ -41,15 +41,15 @@ def _load_aging_curves() -> dict:
 def _safe_resolve_player_name(player_id: int, player_names: pd.DataFrame, raw_df: pd.DataFrame | None = None) -> str:
     """Resolve name with fallback to raw_df to avoid Unknown for debutants."""
     try:
-        if player_names is not None and not player_names.empty and 'IDfg' in player_names.columns:
-            m = player_names[player_names['IDfg'] == player_id]
+        if player_names is not None and not player_names.empty and 'mlbam_id' in player_names.columns:
+            m = player_names[player_names['mlbam_id'] == player_id]
             if not m.empty and 'Name' in m.columns and pd.notna(m.iloc[0]['Name']):
                 return str(m.iloc[0]['Name'])
     except Exception:
         pass
     try:
-        if raw_df is not None and not raw_df.empty and 'IDfg' in raw_df.columns and 'Name' in raw_df.columns:
-            m2 = raw_df[raw_df['IDfg'] == player_id]
+        if raw_df is not None and not raw_df.empty and 'mlbam_id' in raw_df.columns and 'Name' in raw_df.columns:
+            m2 = raw_df[raw_df['mlbam_id'] == player_id]
             if not m2.empty and pd.notna(m2.iloc[0]['Name']):
                 return str(m2.iloc[0]['Name'])
     except Exception:
@@ -438,13 +438,13 @@ def marcel_fielding_projections(
 
     Args:
         raw_df: Historical fielding data with per-150 stats computed
-        player_names: DataFrame with IDfg and Name columns
+        player_names: DataFrame with mlbam_id and Name columns
         position_group_map: Maps position (e.g. 'RF') to group ('outfield')
         input_features_map: Maps group to list of features
         future_years: Number of years to project
         cutoff_year: Last year of actual data
-        roster_ids: Optional set of IDfg values for active roster players
-        position_profiles: Dict mapping IDfg -> {pos: fraction}
+        roster_ids: Optional set of mlbam_id values for active roster players
+        position_profiles: Dict mapping mlbam_id -> {pos: fraction}
 
     Returns:
         DataFrame matching the fielding_predictions.csv format
@@ -507,13 +507,13 @@ def marcel_fielding_projections(
             (group_df['Season'] == cutoff_year) &
             (group_df['Inn'] >= MIN_POSITION_INNINGS) &
             (group_df['Pos'].isin(positions))
-        ][['IDfg', 'Pos', 'Inn']].copy()
+        ][['mlbam_id', 'Pos', 'Inn']].copy()
 
         if not players_current.empty:
             existing_group_ids = {pid for pid, _ in player_position_pairs}
-            for player_id in players_current['IDfg'].unique():
+            for player_id in players_current['mlbam_id'].unique():
                 if player_id not in existing_group_ids:
-                    player_rows = players_current[players_current['IDfg'] == player_id]
+                    player_rows = players_current[players_current['mlbam_id'] == player_id]
                     primary_pos = player_rows.loc[player_rows['Inn'].idxmax(), 'Pos']
                     if (player_id, primary_pos) not in seen_pairs:
                         player_position_pairs.append((player_id, primary_pos))
@@ -525,14 +525,14 @@ def marcel_fielding_projections(
             missing = roster_ids - current_ids
             if missing:
                 recovery = group_df[
-                    (group_df['IDfg'].isin(missing)) &
+                    (group_df['mlbam_id'].isin(missing)) &
                     (group_df['Season'] <= cutoff_year) &
                     (group_df['Inn'] >= MIN_POSITION_INNINGS) &
                     (group_df['Pos'].isin(positions))
                 ]
                 if not recovery.empty:
-                    for pid in recovery['IDfg'].unique():
-                        pr = recovery[recovery['IDfg'] == pid].sort_values(['Season', 'Inn'])
+                    for pid in recovery['mlbam_id'].unique():
+                        pr = recovery[recovery['mlbam_id'] == pid].sort_values(['Season', 'Inn'])
                         primary = pr.iloc[-1]['Pos']
                         if (pid, primary) not in seen_pairs:
                             player_position_pairs.append((pid, primary))
@@ -545,13 +545,13 @@ def marcel_fielding_projections(
             cross_weights = OUTFIELD_CROSS_POS_WEIGHTS.get(position)
             if cross_weights:
                 player_hist = group_df[
-                    (group_df['IDfg'] == player_id) &
+                    (group_df['mlbam_id'] == player_id) &
                     (group_df['Season'] <= cutoff_year) &
                     (group_df['Pos'].isin(cross_weights.keys()))
                 ].copy()
             else:
                 player_hist = group_df[
-                    (group_df['IDfg'] == player_id) &
+                    (group_df['mlbam_id'] == player_id) &
                     (group_df['Season'] <= cutoff_year) &
                     (group_df['Pos'] == position)
                 ].copy()
@@ -657,7 +657,7 @@ def marcel_fielding_projections(
                     'Name': player_name,
                     'Age': proj_age,
                     'Year': proj_year,
-                    'IDfg': player_id,
+                    'mlbam_id': player_id,
                     'Pos': position,
                     'Position_Group': group_name,
                 }
@@ -692,11 +692,11 @@ def marcel_baserunning_projections(
 
     Args:
         raw_df: Historical batting data with rate stats computed
-        player_names: DataFrame with IDfg and Name columns
+        player_names: DataFrame with mlbam_id and Name columns
         input_features: List of baserunning features (e.g. ['Age', 'sc_baserunning_...', 'SB_rate', 'CS_rate'])
         future_years: Number of years to project
         cutoff_year: Last year of actual data
-        roster_ids: Optional set of IDfg values for active roster players
+        roster_ids: Optional set of mlbam_id values for active roster players
 
     Returns:
         DataFrame matching the baserunning_predictions.csv format
@@ -722,16 +722,16 @@ def marcel_baserunning_projections(
     non_negative = {'SB_rate', 'CS_rate'}
 
     # Get current players
-    current_players = set(raw_df[raw_df['Season'] == cutoff_year]['IDfg'].unique())
+    current_players = set(raw_df[raw_df['Season'] == cutoff_year]['mlbam_id'].unique())
 
     # Roster recovery
     if roster_ids is not None:
         missing = roster_ids - current_players
         if missing:
             historical = set(raw_df[
-                (raw_df['IDfg'].isin(missing)) &
+                (raw_df['mlbam_id'].isin(missing)) &
                 (raw_df['Season'] <= cutoff_year)
-            ]['IDfg'].unique())
+            ]['mlbam_id'].unique())
             current_players = current_players | historical
             if historical:
                 logger.info(f"Marcel baserunning: recovered {len(historical)} roster players from history")
@@ -742,7 +742,7 @@ def marcel_baserunning_projections(
 
     for player_id in current_players:
         player_hist = raw_df[
-            (raw_df['IDfg'] == player_id) &
+            (raw_df['mlbam_id'] == player_id) &
             (raw_df['Season'] <= cutoff_year)
         ].copy()
         player_hist = player_hist.dropna(subset=stats)
@@ -778,7 +778,7 @@ def marcel_baserunning_projections(
             proj_year = cutoff_year + year_offset
             proj_age = last_age + (cutoff_year - last_season) + year_offset
 
-            prediction = {'Name': player_name, 'IDfg': player_id,
+            prediction = {'Name': player_name, 'mlbam_id': player_id,
                           'Year': proj_year, 'Age': proj_age}
 
             for stat in stats:
@@ -1250,7 +1250,7 @@ def marcel_batter_projections(
     current_players = raw_df[
         (raw_df['Season'] == cutoff_year) &
         (raw_df['PA'] >= min_pa_current)
-    ]['IDfg'].unique()
+    ]['mlbam_id'].unique()
     current_ids = set(current_players)
 
     # Roster recovery: add MLB-debuted roster players from history (even tiny stints >= 1 PA)
@@ -1258,10 +1258,10 @@ def marcel_batter_projections(
         missing = roster_ids - current_ids
         if missing:
             historical = set(raw_df[
-                (raw_df['IDfg'].isin(missing)) &
+                (raw_df['mlbam_id'].isin(missing)) &
                 (raw_df['Season'] <= cutoff_year) &
                 (raw_df['PA'] >= 1)
-            ]['IDfg'].unique())
+            ]['mlbam_id'].unique())
             current_ids = current_ids | historical
             if historical:
                 logger.info(f"Marcel batting: recovered {len(historical)} roster players from history")
@@ -1307,7 +1307,7 @@ def marcel_batter_projections(
         }
 
     try:
-        from core.id_crosswalk import load_recent_prospect_info
+        from core.player_utils import load_recent_prospect_info
         from core.name_utils import name_key as _nk_fn
         _raw_for_name_map = raw_df if 'raw_df' in locals() else None
         name_to_fg = {
@@ -1324,7 +1324,7 @@ def marcel_batter_projections(
 
     for player_id in current_ids:
         all_player_mlb = raw_df[
-            (raw_df['IDfg'] == player_id) &
+            (raw_df['mlbam_id'] == player_id) &
             (raw_df['Season'] <= cutoff_year) &
             (raw_df['PA'] >= 1)
         ]
@@ -1520,7 +1520,7 @@ def marcel_batter_projections(
             # Build output row
             row = {
                 'Name': player_name,
-                'IDfg': player_id,
+                'mlbam_id': player_id,
                 'Year': proj_year,
                 'Age': proj_age,
                 'PA': 650,
@@ -1561,7 +1561,7 @@ def marcel_batter_projections(
 
     # Standard output column order (backward-compatible + new columns)
     output_cols = [
-        'Name', 'IDfg', 'Year', 'Age', 'PA',
+        'Name', 'mlbam_id', 'Year', 'Age', 'PA',
         'BB%', 'K%', 'AVG', 'OBP', 'SLG', 'wOBA',   # legacy rate stats
         'HR', '2B', '3B', 'RBI', 'R', 'HBP',          # counting stats
         'ISO', 'BABIP', 'HR/FB', 'GB%', 'LD%', 'FB%', # base components
@@ -1805,7 +1805,7 @@ _cached_primary_batter_ids_by_cutoff: Dict[int, Set[int]] = {}
 
 
 def _get_primary_batter_ids(cutoff_year: int) -> Set[int]:
-    """Return IDfg set of players with >= 50 career MLB PA through cutoff_year."""
+    """Return mlbam_id set of players with >= 50 career MLB PA through cutoff_year."""
     if cutoff_year in _cached_primary_batter_ids_by_cutoff:
         return _cached_primary_batter_ids_by_cutoff[cutoff_year]
 
@@ -1818,12 +1818,12 @@ def _get_primary_batter_ids(cutoff_year: int) -> Set[int]:
     for p in cand_files:
         if p.exists():
             try:
-                bdf = pd.read_csv(p, usecols=['IDfg', 'Season', 'PA'], low_memory=False)
-                bdf['IDfg'] = pd.to_numeric(bdf['IDfg'], errors='coerce')
+                bdf = pd.read_csv(p, usecols=['mlbam_id', 'Season', 'PA'], low_memory=False)
+                bdf['mlbam_id'] = pd.to_numeric(bdf['mlbam_id'], errors='coerce')
                 bdf['Season'] = pd.to_numeric(bdf['Season'], errors='coerce')
                 bdf['PA'] = pd.to_numeric(bdf['PA'], errors='coerce').fillna(0.0)
-                sub = bdf[(bdf['IDfg'].notna()) & (bdf['Season'] <= cutoff_year)]
-                pa_by_fg = sub.groupby('IDfg')['PA'].sum()
+                sub = bdf[(bdf['mlbam_id'].notna()) & (bdf['Season'] <= cutoff_year)]
+                pa_by_fg = sub.groupby('mlbam_id')['PA'].sum()
                 b_ids = {int(fg) for fg, tot in pa_by_fg.items() if tot >= 50.0}
                 break
             except Exception:
@@ -2037,10 +2037,10 @@ def marcel_pitcher_projections(
 
     Args:
         raw_df: Historical pitching data with rate stats computed
-        player_names: DataFrame with IDfg and Name columns
+        player_names: DataFrame with mlbam_id and Name columns
         future_years: Number of years to project
         cutoff_year: Last year of actual data
-        roster_ids: Optional set of IDfg values for active roster players
+        roster_ids: Optional set of mlbam_id values for active roster players
 
     Returns:
         DataFrame matching the pitcher_predictions.csv format
@@ -2065,8 +2065,8 @@ def marcel_pitcher_projections(
     qualifying_ids: Set[int] = set()
 
     if not pitchers_current.empty and 'GS' in pitchers_current.columns and 'G' in pitchers_current.columns:
-        for pid in pitchers_current['IDfg'].unique():
-            pdata = pitchers_current[pitchers_current['IDfg'] == pid]
+        for pid in pitchers_current['mlbam_id'].unique():
+            pdata = pitchers_current[pitchers_current['mlbam_id'] == pid]
             total_g = pdata['G'].sum()
             total_gs = pdata['GS'].sum()
             total_ip = pdata['IP'].sum() if 'IP' in pdata.columns else 0
@@ -2086,10 +2086,10 @@ def marcel_pitcher_projections(
 
     # Recover from previous year if not in current
     if not pitchers_prev.empty and 'GS' in pitchers_prev.columns:
-        for pid in pitchers_prev['IDfg'].unique():
+        for pid in pitchers_prev['mlbam_id'].unique():
             if pid in player_roles:
                 continue
-            pdata = pitchers_prev[pitchers_prev['IDfg'] == pid]
+            pdata = pitchers_prev[pitchers_prev['mlbam_id'] == pid]
             total_g = pdata['G'].sum()
             total_gs = pdata['GS'].sum()
             total_ip = pdata['IP'].sum() if 'IP' in pdata.columns else 0
@@ -2116,7 +2116,7 @@ def marcel_pitcher_projections(
                 if pid in player_roles:
                     continue
                 phist = raw_df[
-                    (raw_df['IDfg'] == pid) &
+                    (raw_df['mlbam_id'] == pid) &
                     (raw_df['Season'] <= cutoff_year) &
                     (raw_df['IP'] >= 1.0)
                 ]
@@ -2138,8 +2138,8 @@ def marcel_pitcher_projections(
     mopup_ids = [
         pid for pid in list(player_roles.keys())
         if int(pid) in primary_batter_ids and (
-            float(raw_df[(raw_df['IDfg'] == pid) & (raw_df['Season'] <= cutoff_year)]['IP'].max() or 0.0) < 15.0
-            and float(raw_df[(raw_df['IDfg'] == pid) & (raw_df['Season'] <= cutoff_year)]['GS'].max() or 0.0) < 1.0
+            float(raw_df[(raw_df['mlbam_id'] == pid) & (raw_df['Season'] <= cutoff_year)]['IP'].max() or 0.0) < 15.0
+            and float(raw_df[(raw_df['mlbam_id'] == pid) & (raw_df['Season'] <= cutoff_year)]['GS'].max() or 0.0) < 1.0
         )
     ]
     for pid in mopup_ids:
@@ -2153,7 +2153,7 @@ def marcel_pitcher_projections(
                 f"{sum(1 for r in player_roles.values() if r == 'RP')} RP)")
 
     try:
-        from core.id_crosswalk import load_recent_prospect_info
+        from core.player_utils import load_recent_prospect_info
         pitcher_prospect_lookup = load_recent_prospect_info(cutoff_year + 1, recency_years=3)
     except Exception as exc:
         logger.warning(f"Could not load prospect info for pitcher priors: {exc}")
@@ -2209,7 +2209,7 @@ def marcel_pitcher_projections(
         min_ip_season = 20 if role == 'SP' else 10
 
         all_pit_mlb = raw_df[
-            (raw_df['IDfg'] == player_id) &
+            (raw_df['mlbam_id'] == player_id) &
             (raw_df['Season'] <= cutoff_year) &
             (raw_df['IP'] >= 1.0)
         ]
@@ -2365,7 +2365,7 @@ def marcel_pitcher_projections(
                 'Year': proj_year,
                 'Age': proj_age,
                 'Role': role,
-                'IDfg': player_id,
+                'mlbam_id': player_id,
                 'K%': projected['K%'],
                 'BB%': projected['BB%'],
                 'HBP%': projected['HBP%'],

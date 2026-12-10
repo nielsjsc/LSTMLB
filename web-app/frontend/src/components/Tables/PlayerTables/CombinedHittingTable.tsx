@@ -253,7 +253,7 @@ const CombinedHittingTable: React.FC<CombinedHittingTableProps> = ({
       production_value: null as any,
       salary_cost: null as any,
       annual_surplus: null as any,
-      g_bat: null as any,
+      g_bat: (m.g ?? null) as any,
       war_bat: null as any,
       bb_pct_bat: m.bb_pct != null ? (m.bb_pct > 1 ? m.bb_pct / 100 : m.bb_pct) : (null as any),
       k_pct_bat: m.k_pct != null ? (m.k_pct > 1 ? m.k_pct / 100 : m.k_pct) : (null as any),
@@ -267,12 +267,12 @@ const CombinedHittingTable: React.FC<CombinedHittingTableProps> = ({
       bat: null as any,
       bsr: null as any,
       def_value: null as any,
-      hr: null as any,
+      hr: (m.hr ?? null) as any,
       doubles: null as any,
       triples: null as any,
-      r: null as any,
-      rbi: null as any,
-      sb: null as any,
+      r: (m.r ?? null) as any,
+      rbi: (m.rbi ?? null) as any,
+      sb: (m.sb ?? null) as any,
       cs: null as any,
       _isMilb: true,
       _levelOrder: MILB_LEVEL_ORDER[m.level] ?? 5,
@@ -347,10 +347,7 @@ const CombinedHittingTable: React.FC<CombinedHittingTableProps> = ({
               {headers.map((header) => {
                 const left = isLeftCol(header.key);
                 const isYear = header.key === 'year';
-                const val =
-                  isMilb && header.key === 'g_bat' && row._pa != null
-                    ? `${row._pa} PA`
-                    : formatCell(header.key, row[header.key]);
+                const val = formatCell(header.key, row[header.key]);
                 return (
                   <td
                     key={header.key}

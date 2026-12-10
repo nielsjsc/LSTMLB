@@ -71,7 +71,7 @@ def _get_cached_dataset(data_path: Path, kind: str) -> tuple[pd.DataFrame, pd.Da
         elif kind == "pitcher":
             names = generate_pitcher_names(raw_df)
         else:
-            names = pd.DataFrame(raw_df[["Name", "IDfg"]].drop_duplicates()).sort_values("Name")
+            names = pd.DataFrame(raw_df[["Name", "mlbam_id"]].drop_duplicates()).sort_values("Name")
         _RAW_DF_CACHE[key] = (raw_df, names)
     return _RAW_DF_CACHE[key]
 
@@ -208,7 +208,7 @@ def _generate_fielding_predictions(
     # Build position profiles
     if _BATTING_GAMES_CACHE is None:
         _BATTING_GAMES_CACHE = load_batting_for_games()
-    all_player_ids = raw_df["IDfg"].unique().tolist()
+    all_player_ids = raw_df["mlbam_id"].unique().tolist()
     profiles = build_position_profiles(
         raw_df, _BATTING_GAMES_CACHE, all_player_ids, cutoff_year=cutoff_year,
     )
@@ -228,7 +228,7 @@ def _generate_fielding_predictions(
         return None
 
     # Ensure metadata columns are first
-    meta = ["Name", "Age", "Year", "IDfg", "Pos"]
+    meta = ["Name", "Age", "Year", "mlbam_id", "Pos"]
     feat = [c for c in predictions.columns if c not in meta]
     predictions = predictions[meta + feat]
 

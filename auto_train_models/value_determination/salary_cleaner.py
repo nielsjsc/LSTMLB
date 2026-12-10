@@ -4,7 +4,7 @@ Spotrac Salary Cleaner & Player ID Matcher
 
 Cleans raw Spotrac contract data (`mlb_salary_data.csv`), computes accurate
 CBA annual cash/escrow obligations, deduplicates using `spotrac_id` (never
-confusing Spotrac's internal ID with FanGraphs `IDfg`), and matches contracts
+confusing Spotrac's internal ID with FanGraphs `mlbam_id`), and matches contracts
 to MLB player IDs with automatic team-based homonym disambiguation.
 
 CBA Annual Obligation Rules:
@@ -30,7 +30,7 @@ from typing import Optional
 import numpy as np
 import pandas as pd
 
-from core.id_crosswalk import normalize_team_code
+from core.player_utils import normalize_team_code
 from core.name_utils import (
     _SUFFIX_RE as _SUFFIXES,
     normalize_name,
@@ -113,7 +113,7 @@ def clean_salary_data(df: pd.DataFrame) -> pd.DataFrame:
     cleaned = cleaned.dropna(subset=["Year"]).copy()
     cleaned["Year"] = cleaned["Year"].astype(int)
 
-    # Scoped strictly to salary cleaning — never named IDfg!
+    # Scoped strictly to salary cleaning — never named mlbam_id!
     if raw_id_col and raw_id_col in cleaned.columns:
         cleaned["spotrac_id"] = pd.to_numeric(cleaned[raw_id_col], errors="coerce")
         fallback_mask = cleaned["spotrac_id"].isna()
@@ -431,25 +431,25 @@ def _resolve_spotrac_to_fg_id(
     org_data: Optional[pd.DataFrame] = None,
 ) -> dict[int, tuple[int, str, str]]:
     """
-    Map `spotrac_id -> (IDfg, Name, player_role)` using normalized names,
+    Map `spotrac_id -> (mlbam_id, Name, player_role)` using normalized names,
     suffix-stripping, roster alias fallback, and automatic team disambiguation
     for same-name players (e.g. Max Muncy, Luis Garcia, Will Smith, Logan Allen).
     """
-    # Build candidate pool from predictions: IDfg -> {name, role, team, name_variants}
+    # Build candidate pool from predictions: mlbam_id -> {name, role, team, name_variants}
     roster_team_by_fg: dict[int, str] = {}
     roster_variants_by_fg: dict[int, set[str]] = {}
 
     if org_data is not None and not org_data.empty:
         for _, r in org_data.iterrows():
-            if pd.notna(r.get("IDfg")):
-                fg = int(r["IDfg"])
+            if pd.notna(r.get("mlbam_id")):
+                fg = int(r["mlbam_id"])
                 roster_team_by_fg[fg] = normalize_team_code(r.get("Team"))
 
     if Config.Paths.ROSTER_FILE.exists():
         try:
             roster_raw = pd.read_csv(Config.Paths.ROSTER_FILE, low_memory=False)
             for _, r in roster_raw.iterrows():
-                fg_val = pd.to_numeric(r.get("fg_id"), errors="coerce")
+                fg_val = pd.to_numeric(r.get("mlbam_id"), errors="coerce")
                 if pd.isna(fg_val) or fg_val <= 0:
                     continue
                 fg = int(fg_val)
@@ -467,11 +467,11 @@ def _resolve_spotrac_to_fg_id(
         except Exception as exc:
             logger.debug("Could not read roster variants: %s", exc)
 
-    pred_players = player_ref[["IDfg", "Name", "player_role"]].drop_duplicates("IDfg")
+    pred_players = player_ref[["mlbam_id", "Name", "player_role"]].drop_duplicates("mlbam_id")
     name_to_candidates: dict[str, list[tuple[int, str, str, str]]] = {}
 
     for _, prow in pred_players.iterrows():
-        fg = int(prow["IDfg"])
+        fg = int(prow["mlbam_id"])
         pname = str(prow["Name"])
         prole = str(prow["player_role"])
         pteam = roster_team_by_fg.get(fg, "FA")
@@ -488,7 +488,7 @@ def _resolve_spotrac_to_fg_id(
     # Also allow roster-only players (not in predictions) as fallback
     roster_only_lookup: dict[str, list[tuple[int, str, str]]] = {}
     for fg, variants in roster_variants_by_fg.items():
-        if fg in set(pred_players["IDfg"].astype(int)):
+        if fg in set(pred_players["mlbam_id"].astype(int)):
             continue
         rteam = roster_team_by_fg.get(fg, "FA")
         for k in variants:
@@ -514,7 +514,7 @@ def _resolve_spotrac_to_fg_id(
         cands: list[tuple[int, str, str, str]] = []
         for k in (k1, k2, k3, k4):
             if k and k in name_to_candidates:
-                # Deduplicate by IDfg while preserving order
+                # Deduplicate by mlbam_id while preserving order
                 seen_fg = set()
                 cands = [
                     c for c in name_to_candidates[k]
@@ -556,16 +556,16 @@ def merge_salary_with_ids(
     org_data: Optional[pd.DataFrame] = None,
 ) -> pd.DataFrame:
     """
-    Resolve Spotrac contracts to `IDfg` and outer-merge with prediction player-years.
+    Resolve Spotrac contracts to `mlbam_id` and outer-merge with prediction player-years.
 
-    Unlike V1's name-based outer join, resolving `spotrac_id -> IDfg` up front
+    Unlike V1's name-based outer join, resolving `spotrac_id -> mlbam_id` up front
     prevents homonym Cartesian collisions (e.g., Max Muncy LAD vs Max Muncy ATH).
     """
     def _prep_ref(df: pd.DataFrame, default_role: str) -> pd.DataFrame:
         if df.empty:
-            return pd.DataFrame(columns=["Name", "IDfg", "player_role", "Year"])
+            return pd.DataFrame(columns=["Name", "mlbam_id", "player_role", "Year"])
         role_col = "player_role" if "player_role" in df.columns else "position_group"
-        out = df[["Name", "IDfg", "Year"]].copy()
+        out = df[["Name", "mlbam_id", "Year"]].copy()
         if role_col in df.columns:
             out["player_role"] = df[role_col].replace({"POS": "Batter", "batter": "Batter", "hitter": "Batter"})
         else:
@@ -580,22 +580,22 @@ def merge_salary_with_ids(
         ],
         ignore_index=True,
     )
-    # Collapse two-way players to one reference row per (IDfg, Year) for contract timeline building
-    player_ref = player_ref.drop_duplicates(subset=["IDfg", "Year"], keep="first")
+    # Collapse two-way players to one reference row per (mlbam_id, Year) for contract timeline building
+    player_ref = player_ref.drop_duplicates(subset=["mlbam_id", "Year"], keep="first")
 
     sp_to_fg = _resolve_spotrac_to_fg_id(salary_df, player_ref, org_data=org_data)
 
     sal = salary_df.copy()
-    sal["IDfg"] = sal["spotrac_id"].map(lambda sid: sp_to_fg[sid][0] if sid in sp_to_fg else np.nan)
+    sal["mlbam_id"] = sal["spotrac_id"].map(lambda sid: sp_to_fg[sid][0] if sid in sp_to_fg else np.nan)
     sal["_matched_name"] = sal["spotrac_id"].map(lambda sid: sp_to_fg[sid][1] if sid in sp_to_fg else np.nan)
     sal["_matched_role"] = sal["spotrac_id"].map(lambda sid: sp_to_fg[sid][2] if sid in sp_to_fg else np.nan)
 
-    matched_sal = sal[sal["IDfg"].notna()].copy()
-    matched_sal["IDfg"] = matched_sal["IDfg"].astype(int)
-    # If two Spotrac entries mapped to the same (IDfg, Year), keep the one with valid Payroll
+    matched_sal = sal[sal["mlbam_id"].notna()].copy()
+    matched_sal["mlbam_id"] = matched_sal["mlbam_id"].astype(int)
+    # If two Spotrac entries mapped to the same (mlbam_id, Year), keep the one with valid Payroll
     matched_sal = (
         matched_sal.sort_values(["Payroll"], ascending=False, na_position="last")
-        .drop_duplicates(subset=["IDfg", "Year"], keep="first")
+        .drop_duplicates(subset=["mlbam_id", "Year"], keep="first")
     )
 
     unmatched_count = sal["spotrac_id"].nunique() - matched_sal["spotrac_id"].nunique()
@@ -607,20 +607,20 @@ def merge_salary_with_ids(
             unmatched_count,
         )
 
-    merge_cols = ["IDfg", "Year", "Payroll", "Status", "Years_of_Service", "_matched_name", "_matched_role"]
-    merged = player_ref.merge(matched_sal[merge_cols], on=["IDfg", "Year"], how="outer")
+    merge_cols = ["mlbam_id", "Year", "Payroll", "Status", "Years_of_Service", "_matched_name", "_matched_role"]
+    merged = player_ref.merge(matched_sal[merge_cols], on=["mlbam_id", "Year"], how="outer")
 
     merged["Name"] = merged["Name"].fillna(merged["_matched_name"])
     merged["player_role"] = merged["player_role"].fillna(merged["_matched_role"]).fillna("Batter")
     merged["position_group"] = merged["player_role"]  # Keep alias for downstream callers during transition
     merged = merged.drop(columns=["_matched_name", "_matched_role"], errors="ignore")
 
-    merged = merged[merged["IDfg"].notna()].copy()
-    merged["IDfg"] = merged["IDfg"].astype(int)
+    merged = merged[merged["mlbam_id"].notna()].copy()
+    merged["mlbam_id"] = merged["mlbam_id"].astype(int)
     logger.info(
         "Salary merge complete: %d player-year rows across %d unique MLB players",
         len(merged),
-        merged["IDfg"].nunique(),
+        merged["mlbam_id"].nunique(),
     )
     return merged
 
@@ -647,22 +647,22 @@ def complete_years_of_service(
         result["Partial_Current_Year"] = False
     result["Partial_Current_Year"] = result["Partial_Current_Year"].fillna(False).astype(bool)
 
-    if "IDfg" not in result.columns or "Year" not in result.columns:
+    if "mlbam_id" not in result.columns or "Year" not in result.columns:
         return result
 
     historical_yos: dict[int, int] = {}
     for history in (batting_history, pitching_history):
-        if history is None or not {"IDfg", "Season"}.issubset(history.columns):
+        if history is None or not {"mlbam_id", "Season"}.issubset(history.columns):
             continue
-        h_ids = pd.to_numeric(history["IDfg"], errors="coerce")
+        h_ids = pd.to_numeric(history["mlbam_id"], errors="coerce")
         h_seasons = pd.to_numeric(history["Season"], errors="coerce")
-        h_frame = pd.DataFrame({"IDfg": h_ids, "Season": h_seasons}).dropna()
+        h_frame = pd.DataFrame({"mlbam_id": h_ids, "Season": h_seasons}).dropna()
         h_frame = h_frame[h_frame["Season"] < current_year]
-        for pid, seasons in h_frame.groupby("IDfg")["Season"].nunique().items():
+        for pid, seasons in h_frame.groupby("mlbam_id")["Season"].nunique().items():
             key = int(pid)
             historical_yos[key] = max(historical_yos.get(key, 0), int(seasons))
 
-    for player_id, group_indices in result.groupby("IDfg", dropna=True).groups.items():
+    for player_id, group_indices in result.groupby("mlbam_id", dropna=True).groups.items():
         group = result.loc[group_indices].sort_values("Year")
         valid = group.dropna(subset=["Years_of_Service", "Year"])
 

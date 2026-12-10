@@ -42,31 +42,6 @@ router = APIRouter()
 _PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent.parent.parent
 _HISTORIC_MLB_DIR = _PROJECT_ROOT / "data" / "historic_mlb"
 
-# ── Crosswalk cache (IDfg ↔ mlbam_id) ──────────────────────────────────
-_CROSSWALK_CACHE: Optional[Dict[int, int]] = None   # mlbam_id → IDfg
-
-
-def _get_crosswalk_map() -> Dict[int, int]:
-    """Return {mlbam_id: IDfg} mapping, cached in memory."""
-    global _CROSSWALK_CACHE
-    if _CROSSWALK_CACHE is not None:
-        return _CROSSWALK_CACHE
-    cw_path = _PROJECT_ROOT / "data" / "generated" / "player_id_crosswalk.csv"
-    if not cw_path.exists():
-        _CROSSWALK_CACHE = {}
-        return _CROSSWALK_CACHE
-    cw = pd.read_csv(cw_path)
-    mapping = {}
-    for _, row in cw.iterrows():
-        try:
-            mid = int(row["mlbam_id"]) if pd.notna(row.get("mlbam_id")) else None
-            fid = int(row["fg_id"]) if pd.notna(row.get("fg_id")) else None
-            if mid and fid:
-                mapping[mid] = fid
-        except (ValueError, TypeError):
-            pass
-    _CROSSWALK_CACHE = mapping
-    return mapping
 
 
 def _safe_val(v):
@@ -96,8 +71,8 @@ def _load_current_season_stats(idfg: int, db: Session = None) -> Optional[Dict[s
     if bat_file.exists():
         try:
             bat = pd.read_csv(bat_file, low_memory=False)
-            bat["IDfg"] = pd.to_numeric(bat["IDfg"], errors="coerce")
-            row = bat[(bat["Season"] == CURRENT_YEAR) & (bat["IDfg"] == idfg)]
+            bat["mlbam_id"] = pd.to_numeric(bat["mlbam_id"], errors="coerce")
+            row = bat[(bat["Season"] == CURRENT_YEAR) & (bat["mlbam_id"] == idfg)]
             if not row.empty:
                 r = row.iloc[0]
                 result["batting"] = {
@@ -138,8 +113,8 @@ def _load_current_season_stats(idfg: int, db: Session = None) -> Optional[Dict[s
     if pit_file.exists():
         try:
             pit = pd.read_csv(pit_file, low_memory=False)
-            pit["IDfg"] = pd.to_numeric(pit["IDfg"], errors="coerce")
-            row = pit[(pit["Season"] == CURRENT_YEAR) & (pit["IDfg"] == idfg)]
+            pit["mlbam_id"] = pd.to_numeric(pit["mlbam_id"], errors="coerce")
+            row = pit[(pit["Season"] == CURRENT_YEAR) & (pit["mlbam_id"] == idfg)]
             if not row.empty:
                 r = row.iloc[0]
                 result["pitching"] = {
@@ -173,7 +148,7 @@ def _load_current_season_stats(idfg: int, db: Session = None) -> Optional[Dict[s
     if not result and db is not None:
         try:
             from app.models.historical import HistoricalPlayer
-            hp = db.query(HistoricalPlayer).filter(HistoricalPlayer.idfg == idfg).first()
+            hp = db.query(HistoricalPlayer).filter(HistoricalPlayer.mlbam == idfg).first()
             if hp:
                 # Search batting JSON array for current-year season
                 for s in (hp.batting or []):
@@ -197,7 +172,7 @@ def _load_current_season_stats(idfg: int, db: Session = None) -> Optional[Dict[s
                 pre_row = (
                     db.query(Player.salary_cost)
                     .filter(
-                        Player.fg_id == idfg,
+                        Player.mlbam_id == idfg,
                         Player.year == CURRENT_YEAR,
                         Player.projection_type == "preseason",
                     )
@@ -209,7 +184,7 @@ def _load_current_season_stats(idfg: int, db: Session = None) -> Optional[Dict[s
                     ros_row = (
                         db.query(Player.salary_cost)
                         .filter(
-                            Player.fg_id == idfg,
+                            Player.mlbam_id == idfg,
                             Player.year == CURRENT_YEAR,
                             Player.projection_type == "ros",
                         )
@@ -335,7 +310,6 @@ def _build_prospect_data(db: Session, *, mlbam_id: int = None, name: str = None)
 
     return {
         "prospect_id": anchor.id,
-        "fg_id": latest.fg_id,
         "mlbam_id": latest.mlbam_id,
         "name": latest.name,
         "org": latest.org,
@@ -399,8 +373,7 @@ async def get_players(
 
         active_results = [
             {
-                "id": p.mlbam_id or p.fg_id,
-                "fg_id": p.fg_id,
+                "id": p.mlbam_id,
                 "mlbam_id": p.mlbam_id,
                 "name": p.name,
                 "team": p.team,
@@ -468,7 +441,6 @@ async def get_players(
                     prospect_results.append({
                         "id": pr.mlbam_id or pr.id,
                         "prospect_id": pr.id,
-                        "fg_id": pr.fg_id,
                         "mlbam_id": pr.mlbam_id,
                         "name": pr.name,
                         "team": (pr.org or "---").upper(),
@@ -505,8 +477,7 @@ async def get_players(
                         continue
                     teams_str = ", ".join((hp.teams or [])[:3])
                     historical_results.append({
-                        "id": mlbam or hp.idfg,
-                        "fg_id": hp.idfg,
+                        "id": mlbam,
                         "mlbam_id": mlbam,
                         "name": hp.name,
                         "team": teams_str or "---",
@@ -673,11 +644,9 @@ def _build_historical_response(hist: dict, db: Session) -> dict:
         "name": hist["name"],
         "team": last_team,
         "position": "P" if hist.get("is_pitcher") else "Pos",
-        "fg_id": hist.get("idfg"),
         "mlbam_id": hist.get("mlbam"),
         "isHistorical": True,
         "historicalMeta": {
-            "idfg": hist.get("idfg"),
             "bbref": hist.get("bbref"),
             "birth_year": hist.get("birth_year"),
             "death_year": hist.get("death_year"),
@@ -704,7 +673,7 @@ async def get_player_details(player_id: int, db: Session = Depends(get_db)):
         player_years = query.order_by(Player.year).all()
 
         if not player_years:
-            query = db.query(Player).filter(Player.fg_id == player_id, Player.projection_type == "ros")
+            query = db.query(Player).filter(Player.mlbam_id == player_id, Player.projection_type == "ros")
             player_years = query.order_by(Player.year).all()
 
         if not player_years:
@@ -724,7 +693,6 @@ async def get_player_details(player_id: int, db: Session = Depends(get_db)):
                     "name": prospect_data["name"],
                     "team": prospect_data["org"],
                     "position": prospect_data["position"],
-                    "fg_id": prospect_data.get("fg_id"),
                     "mlbam_id": player_id,
                     "isProspectOnly": True,
                     "prospectData": prospect_data,
@@ -743,7 +711,6 @@ async def get_player_details(player_id: int, db: Session = Depends(get_db)):
             "name": current_year_data.name,
             "team": current_year_data.team,
             "position": current_year_data.position,
-            "fg_id": current_year_data.fg_id,
             "mlbam_id": current_year_data.mlbam_id,
             "projections": [
                 {
@@ -848,7 +815,7 @@ async def get_player_details(player_id: int, db: Session = Depends(get_db)):
         if prospect_data is not None:
             response["prospectData"] = prospect_data
 
-        idfg = current_year_data.fg_id
+        idfg = current_year_data.mlbam_id
         if idfg:
             season_stats = _load_current_season_stats(int(idfg), db=db)
             if season_stats:
@@ -962,7 +929,7 @@ async def get_trade_value_history(
         player = (
             db.query(Player)
             .filter(
-                or_(Player.mlbam_id == pid, Player.fg_id == pid),
+                Player.mlbam_id == pid,
                 Player.projection_type == "ros",
                 Player.year == CURRENT_YEAR,
             )
@@ -972,7 +939,7 @@ async def get_trade_value_history(
             player = (
                 db.query(Player)
                 .filter(
-                    or_(Player.mlbam_id == pid, Player.fg_id == pid),
+                    Player.mlbam_id == pid,
                     Player.projection_type == "ros",
                 )
                 .first()
@@ -991,10 +958,10 @@ async def get_trade_value_history(
             .all()
         )
 
-    if not rows and player is not None and player.fg_id is not None:
+    if False:
         rows = (
             db.query(TradeValueHistory)
-            .filter(TradeValueHistory.fg_id == player.fg_id)
+            
             .order_by(TradeValueHistory.date)
             .all()
         )
@@ -1003,11 +970,11 @@ async def get_trade_value_history(
         return JSONResponse([])
 
     opt_out_year = None
-    if player is not None and player.fg_id is not None:
+    if player is not None and player.mlbam_id is not None:
         opt_out_year = (
             db.query(Player.year)
             .filter(
-                Player.fg_id == player.fg_id,
+                Player.mlbam_id == player.mlbam_id,
                 Player.projection_type == "ros",
                 Player.status.in_(["Opt-Out", "Player Option"]),
             )
@@ -1076,7 +1043,7 @@ async def get_player_fielding_stats(player_id: int, db: Session = Depends(get_db
 
     try:
         player = db.query(Player).filter(
-            or_(Player.mlbam_id == player_id, Player.fg_id == player_id),
+            Player.mlbam_id == player_id,
             Player.projection_type == "ros",
         ).first()
 
@@ -1084,13 +1051,13 @@ async def get_player_fielding_stats(player_id: int, db: Session = Depends(get_db
             return JSONResponse([])
 
         mlbam_id = player.mlbam_id
-        idfg = player.fg_id
+        idfg = None
 
         conditions = []
         if mlbam_id:
             conditions.append(FieldingStats.mlb_id == int(mlbam_id))
         if idfg:
-            conditions.append(FieldingStats.idfg == int(idfg))
+            pass
 
         if not conditions:
             return JSONResponse([])
@@ -1277,7 +1244,7 @@ async def get_player_info(player_id: str, db: Session = Depends(get_db)):
     try:
         pid = int(player_id)
         player = db.query(Player).filter(
-            or_(Player.mlbam_id == pid, Player.fg_id == pid),
+            Player.mlbam_id == pid,
             Player.projection_type == "ros",
         ).first()
     except (ValueError, TypeError):
@@ -1380,7 +1347,7 @@ _MLB_TEAM_TO_ABBREV: Dict[str, str] = {
 def _build_name_index(db: Session) -> Dict[str, List[Dict[str, Any]]]:
     """Build a name→[{mlbam_id, fg_id, name}] index for matching players in trade descriptions."""
     players = db.query(
-        Player.name, Player.mlbam_id, Player.fg_id
+        Player.name, Player.mlbam_id
     ).filter(Player.year == CURRENT_YEAR, Player.projection_type == "ros").all()
 
     index: Dict[str, List[Dict[str, Any]]] = {}
@@ -1391,7 +1358,6 @@ def _build_name_index(db: Session) -> Dict[str, List[Dict[str, Any]]]:
         index.setdefault(key, []).append({
             "name": p.name,
             "mlbam_id": p.mlbam_id,
-            "fg_id": p.fg_id,
         })
     return index
 
@@ -1411,7 +1377,6 @@ def _find_players_in_description(
                     found.append({
                         "name": pname,
                         "mlbId": player["mlbam_id"],
-                        "fgId": player["fg_id"],
                     })
                     seen_ids.add(player["mlbam_id"])
 
@@ -1446,76 +1411,12 @@ async def _fetch_transactions(mlb_id: int) -> List[Dict[str, Any]]:
 
 @router.get("/{player_id}/milb-stats")
 async def get_player_milb_stats(player_id: str, db: Session = Depends(get_db)):
-    """Return all MiLB hitting & pitching stats for a player.
-
-    Resolves the player's FanGraphs ID via the Player model (real_id) or
-    the PlayerIdCrosswalk (mlbam_id → fg_id), then queries MiLB stat tables.
-    """
+    """Return all MiLB hitting & pitching stats for a player natively by mlbam_id."""
     from app.models.milb_stats import MiLBHittingStats, MiLBPitchingStats
-    from app.models.player_id_crosswalk import PlayerIdCrosswalk
 
     try:
-        pid = int(player_id)
-        player = db.query(Player).filter(
-            or_(Player.mlbam_id == pid, Player.fg_id == pid),
-            Player.projection_type == "ros",
-        ).first()
+        mid = int(player_id)
     except (ValueError, TypeError):
-        player = None
-
-    candidate_fgids: list[str] = []
-
-    if player:
-        if player.fg_id is not None:
-            candidate_fgids.append(str(player.fg_id))
-        if player.mlbam_id is not None:
-            xref = (
-                db.query(PlayerIdCrosswalk)
-                .filter(PlayerIdCrosswalk.mlbam_id == player.mlbam_id)
-                .first()
-            )
-            if xref and xref.fg_id and xref.fg_id not in candidate_fgids:
-                candidate_fgids.append(xref.fg_id)
-    else:
-        # No Player record — try crosswalk directly (player_id may be mlbam_id)
-        try:
-            xref = (
-                db.query(PlayerIdCrosswalk)
-                .filter(PlayerIdCrosswalk.mlbam_id == int(player_id))
-                .first()
-            )
-            if xref and xref.fg_id:
-                candidate_fgids.append(xref.fg_id)
-        except (ValueError, TypeError):
-            pass
-        # Also try raw player_id as IDfg
-        candidate_fgids.append(player_id)
-
-    if player and player.name:
-        # Also resolve pre-debut FanGraphs minor-league IDs (`sa...`) for graduated rookies
-        # whose 2026+ MiLB rows use their numeric MLB IDfg while pre-2026 rows used `sa...`.
-        # Match strictly by exact name (case-insensitive) + birth year (±1 yr) to avoid homonyms.
-        approx_by = None
-        if player.year is not None and player.age is not None:
-            approx_by = int(player.year) - int(round(float(player.age)))
-        for model_cls in (MiLBHittingStats, MiLBPitchingStats):
-            sa_rows = (
-                db.query(model_cls.IDfg, model_cls.season, model_cls.age)
-                .filter(
-                    func.lower(model_cls.name) == player.name.lower(),
-                    model_cls.IDfg.like("sa%"),
-                )
-                .all()
-            )
-            for sa_id, s_yr, s_age in sa_rows:
-                if not sa_id or sa_id in candidate_fgids:
-                    continue
-                if approx_by is not None and s_yr is not None and s_age is not None:
-                    if abs((int(s_yr) - int(round(float(s_age)))) - approx_by) > 1:
-                        continue
-                candidate_fgids.append(str(sa_id))
-
-    if not candidate_fgids:
         return {"hitting": [], "pitching": []}
 
     hitting: list[dict] = []
@@ -1524,7 +1425,7 @@ async def get_player_milb_stats(player_id: str, db: Session = Depends(get_db)):
     seen_h: set[tuple] = set()
     hitting_rows = (
         db.query(MiLBHittingStats)
-        .filter(MiLBHittingStats.IDfg.in_(candidate_fgids))
+        .filter(MiLBHittingStats.mlbam_id == mid)
         .order_by(MiLBHittingStats.season.desc(), MiLBHittingStats.level)
         .all()
     )
@@ -1538,7 +1439,12 @@ async def get_player_milb_stats(player_id: str, db: Session = Depends(get_db)):
             "team": h.team,
             "level": h.level,
             "age": h.age,
+            "g": h.g,
             "pa": h.pa,
+            "hr": h.hr,
+            "r": h.r,
+            "rbi": h.rbi,
+            "sb": h.sb,
             "bb_pct": round(h.bb_pct * 100, 1) if h.bb_pct is not None else None,
             "k_pct": round(h.k_pct * 100, 1) if h.k_pct is not None else None,
             "avg": round(h.avg, 3) if h.avg is not None else None,
@@ -1555,7 +1461,7 @@ async def get_player_milb_stats(player_id: str, db: Session = Depends(get_db)):
     seen_p: set[tuple] = set()
     pitching_rows = (
         db.query(MiLBPitchingStats)
-        .filter(MiLBPitchingStats.IDfg.in_(candidate_fgids))
+        .filter(MiLBPitchingStats.mlbam_id == mid)
         .order_by(MiLBPitchingStats.season.desc(), MiLBPitchingStats.level)
         .all()
     )
@@ -1569,6 +1475,11 @@ async def get_player_milb_stats(player_id: str, db: Session = Depends(get_db)):
             "team": p.team,
             "level": p.level,
             "age": p.age,
+            "w": p.w,
+            "l": p.l,
+            "g": p.g,
+            "gs": p.gs,
+            "sv": p.sv,
             "ip": round(p.ip, 1) if p.ip is not None else None,
             "k_9": round(p.k_9, 2) if p.k_9 is not None else None,
             "bb_9": round(p.bb_9, 2) if p.bb_9 is not None else None,
@@ -1601,7 +1512,7 @@ async def get_player_transactions(player_id: str, db: Session = Depends(get_db))
     try:
         pid = int(player_id)
         player = db.query(Player).filter(
-            or_(Player.mlbam_id == pid, Player.fg_id == pid),
+            Player.mlbam_id == pid,
             Player.projection_type == "ros",
         ).first()
     except (ValueError, TypeError):

@@ -15,7 +15,7 @@ import math
 import numpy as np
 import pandas as pd
 
-from core.id_crosswalk import normalize_team_code
+from core.player_utils import normalize_team_code
 from value_determination.config import Config, logger
 
 _H = Config.History
@@ -73,7 +73,7 @@ def build_salary_timeline(
 
     # ── 1. Cot's matched players ─────────────────────────────────────────────
     for _, p in cots_with_idfg.iterrows():
-        idfg = p.get("IDfg")
+        idfg = p.get("mlbam_id")
         if pd.isna(idfg):
             continue
 
@@ -131,7 +131,7 @@ def build_salary_timeline(
                 payroll = np.nan
 
             rows.append({
-                "IDfg": int(idfg),
+                "mlbam_id": int(idfg),
                 "Name": name,
                 "Year": yr,
                 "Status": status,
@@ -146,7 +146,7 @@ def build_salary_timeline(
         fa_year = snapshot_year + yoc
         fa_svc = (svc + yoc) if pd.notna(svc) else float(yoc)
         rows.append({
-            "IDfg": int(idfg),
+            "mlbam_id": int(idfg),
             "Name": name,
             "Year": fa_year,
             "Status": "Free Agent",
@@ -160,7 +160,7 @@ def build_salary_timeline(
 
     # ── 2. Estimated controlled MLB players (not listed in Cot's) ────────────
     for _, p in estimated_players.iterrows():
-        idfg = p["IDfg"]
+        idfg = p["mlbam_id"]
         name = p.get("Name", "")
         svc = _safe_float(p.get("service_time"), default=np.nan)
         yoc = int(_safe_float(p.get("years_of_control"), default=0))
@@ -183,7 +183,7 @@ def build_salary_timeline(
 
             payroll = float(_H.HISTORICAL_MIN_SALARY.get(yr, 720_000)) if status == "Pre-Arb" else np.nan
             rows.append({
-                "IDfg": int(idfg),
+                "mlbam_id": int(idfg),
                 "Name": name,
                 "Year": yr,
                 "Status": status,
@@ -198,7 +198,7 @@ def build_salary_timeline(
         fa_year = snapshot_year + yoc
         fa_svc = (svc + yoc) if pd.notna(svc) else float(yoc)
         rows.append({
-            "IDfg": int(idfg),
+            "mlbam_id": int(idfg),
             "Name": name,
             "Year": fa_year,
             "Status": "Free Agent",
@@ -212,12 +212,12 @@ def build_salary_timeline(
 
     if not rows:
         return pd.DataFrame(columns=[
-            "IDfg", "Name", "Year", "Status", "Normalized_Status",
+            "mlbam_id", "Name", "Year", "Status", "Normalized_Status",
             "Payroll", "Years_of_Service", "Team", "player_role", "position_group",
         ])
 
     result = pd.DataFrame(rows)
-    result = result.drop_duplicates(subset=["IDfg", "Year"], keep="first")
-    result = result.sort_values(["IDfg", "Year"]).reset_index(drop=True)
-    logger.info("[%d] Cot's salary timeline: %d players, %d rows", snapshot_year, result["IDfg"].nunique(), len(result))
+    result = result.drop_duplicates(subset=["mlbam_id", "Year"], keep="first")
+    result = result.sort_values(["mlbam_id", "Year"]).reset_index(drop=True)
+    logger.info("[%d] Cot's salary timeline: %d players, %d rows", snapshot_year, result["mlbam_id"].nunique(), len(result))
     return result

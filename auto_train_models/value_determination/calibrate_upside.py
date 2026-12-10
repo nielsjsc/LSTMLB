@@ -35,7 +35,7 @@ ROOT_DIR = AUTO_TRAIN_DIR.parent
 if str(AUTO_TRAIN_DIR) not in sys.path:
     sys.path.insert(0, str(AUTO_TRAIN_DIR))
 
-from core.id_crosswalk import get_crosswalk, parse_fv_grade
+from core.player_utils import parse_fv_grade
 from value_determination.config import Config
 
 DATA_DIR = ROOT_DIR / "data"
@@ -60,25 +60,19 @@ FEATURE_NAMES = [
 
 
 def _load_peak_fv_by_year() -> Dict[int, List[Tuple[int, float]]]:
-    """Load `(year, fv_num)` records per `IDfg` from SQLite `prospects` (strictly causal lookup)."""
-    mlbam_to_fg, _ = get_crosswalk()
+    """Load `(year, fv_num)` records per `mlbam_id` from SQLite `prospects` (strictly causal lookup)."""
     out: Dict[int, List[Tuple[int, float]]] = {}
     if not DB_PATH.exists():
         return out
     conn = sqlite3.connect(str(DB_PATH))
-    df = pd.read_sql("SELECT mlbam_id, fg_id, year, fv FROM prospects WHERE fv IS NOT NULL", conn)
+    df = pd.read_sql("SELECT mlbam_id, year, fv FROM prospects WHERE fv IS NOT NULL AND mlbam_id IS NOT NULL", conn)
     conn.close()
     for _, r in df.iterrows():
         fv = parse_fv_grade(r["fv"])
         if fv is None:
             continue
-        idfg = None
-        if pd.notna(r["fg_id"]) and str(r["fg_id"]).isdigit():
-            idfg = int(r["fg_id"])
-        elif pd.notna(r["mlbam_id"]):
-            idfg = mlbam_to_fg.get(int(r["mlbam_id"]))
-        if idfg is not None and pd.notna(r["year"]):
-            out.setdefault(int(idfg), []).append((int(r["year"]), float(fv)))
+        if pd.notna(r["mlbam_id"]) and pd.notna(r["year"]):
+            out.setdefault(int(r["mlbam_id"]), []).append((int(r["year"]), float(fv)))
     return out
 
 
@@ -147,23 +141,23 @@ def _pinball_loss(y: np.ndarray, y_hat: np.ndarray, q: float) -> float:
 def _build_batter_panel(fv_map: Dict[int, List[Tuple[int, float]]]) -> pd.DataFrame:
     bat = pd.read_csv(
         BAT_CSV,
-        usecols=["IDfg", "Season", "Name", "Age", "PA", "WAR", "Off", "Def", "Fld", "Pos", "wRC+", "xwOBA"],
+        usecols=["mlbam_id", "Season", "Name", "Age", "PA", "WAR", "Off", "Def", "Fld", "Pos", "wRC+", "xwOBA"],
         low_memory=False,
     )
     bat = bat[bat["Season"] >= 2011].copy()
-    for c in ["IDfg", "Season", "Age", "PA", "WAR", "Off", "Def", "Fld", "Pos", "wRC+", "xwOBA"]:
+    for c in ["mlbam_id", "Season", "Age", "PA", "WAR", "Off", "Def", "Fld", "Pos", "wRC+", "xwOBA"]:
         bat[c] = pd.to_numeric(bat[c], errors="coerce")
-    bat = bat.dropna(subset=["IDfg", "Season", "PA", "WAR", "Age"])
-    bat["IDfg"] = bat["IDfg"].astype(int)
+    bat = bat.dropna(subset=["mlbam_id", "Season", "PA", "WAR", "Age"])
+    bat["mlbam_id"] = bat["mlbam_id"].astype(int)
     bat["Season"] = bat["Season"].astype(int)
     bat["W_econ"] = _compute_batter_wecon(bat)
     # 162-game normalize 2020 COVID season
     bat["W_econ_162"] = np.where(bat["Season"] == 2020, bat["W_econ"] * COVID_SCALE, bat["W_econ"])
     bat["PA_162"] = np.where(bat["Season"] == 2020, bat["PA"] * COVID_SCALE, bat["PA"])
 
-    # Aggregate multi-stint rows per (IDfg, Season)
+    # Aggregate multi-stint rows per (mlbam_id, Season)
     agg = (
-        bat.groupby(["IDfg", "Season"], as_index=False)
+        bat.groupby(["mlbam_id", "Season"], as_index=False)
         .agg(
             Name=("Name", "first"),
             Age=("Age", "first"),
@@ -174,16 +168,16 @@ def _build_batter_panel(fv_map: Dict[int, List[Tuple[int, float]]]) -> pd.DataFr
             xw_num=("xwOBA", lambda s: float(np.nansum(s * bat.loc[s.index, "PA"]))),
             xw_pa=("xwOBA", lambda s: float(bat.loc[s.dropna().index, "PA"].sum())),
         )
-        .sort_values(["IDfg", "Season"])
+        .sort_values(["mlbam_id", "Season"])
     )
     agg["wRC+"] = np.where(agg["PA"] > 0, agg["wRC_num"] / agg["PA"], 100.0)
     agg["xwOBA"] = np.where(agg["xw_pa"] > 0, agg["xw_num"] / agg["xw_pa"], np.nan)
 
-    wecon_lookup = agg.set_index(["IDfg", "Season"])["W_econ"].to_dict()
-    pa162_lookup = agg.set_index(["IDfg", "Season"])["PA_162"].to_dict()
+    wecon_lookup = agg.set_index(["mlbam_id", "Season"])["W_econ"].to_dict()
+    pa162_lookup = agg.set_index(["mlbam_id", "Season"])["PA_162"].to_dict()
 
     rows = []
-    for fg, grp in agg.groupby("IDfg"):
+    for fg, grp in agg.groupby("mlbam_id"):
         grp = grp.sort_values("Season").reset_index(drop=True)
         for idx, r in grp.iterrows():
             yr = int(r["Season"])
@@ -241,7 +235,7 @@ def _build_batter_panel(fv_map: Dict[int, List[Tuple[int, float]]]) -> pd.DataFr
             peak3_gap = float(max(0.0, peak3_wecon - proj_wecon))
 
             rows.append({
-                "IDfg": fg,
+                "mlbam_id": fg,
                 "Name": r["Name"],
                 "Season": yr,
                 "Age": age,
@@ -270,20 +264,20 @@ def _build_batter_panel(fv_map: Dict[int, List[Tuple[int, float]]]) -> pd.DataFr
 def _build_pitcher_panel(fv_map: Dict[int, List[Tuple[int, float]]], role: str) -> pd.DataFrame:
     pit = pd.read_csv(
         PIT_CSV,
-        usecols=["IDfg", "Season", "Name", "Age", "IP", "G", "GS", "WAR", "FIP"],
+        usecols=["mlbam_id", "Season", "Name", "Age", "IP", "G", "GS", "WAR", "FIP"],
         low_memory=False,
     )
     pit = pit[pit["Season"] >= 2011].copy()
-    for c in ["IDfg", "Season", "Age", "IP", "G", "GS", "WAR", "FIP"]:
+    for c in ["mlbam_id", "Season", "Age", "IP", "G", "GS", "WAR", "FIP"]:
         pit[c] = pd.to_numeric(pit[c], errors="coerce")
-    pit = pit.dropna(subset=["IDfg", "Season", "IP", "WAR", "Age"])
-    pit["IDfg"] = pit["IDfg"].astype(int)
+    pit = pit.dropna(subset=["mlbam_id", "Season", "IP", "WAR", "Age"])
+    pit["mlbam_id"] = pit["mlbam_id"].astype(int)
     pit["Season"] = pit["Season"].astype(int)
     pit["WAR_162"] = np.where(pit["Season"] == 2020, pit["WAR"] * COVID_SCALE, pit["WAR"])
     pit["IP_162"] = np.where(pit["Season"] == 2020, pit["IP"] * COVID_SCALE, pit["IP"])
 
     agg = (
-        pit.groupby(["IDfg", "Season"], as_index=False)
+        pit.groupby(["mlbam_id", "Season"], as_index=False)
         .agg(
             Name=("Name", "first"),
             Age=("Age", "first"),
@@ -294,19 +288,19 @@ def _build_pitcher_panel(fv_map: Dict[int, List[Tuple[int, float]]], role: str) 
             W_econ=("WAR_162", "sum"),
             fip_num=("FIP", lambda s: float(np.nansum(s * pit.loc[s.index, "IP"]))),
         )
-        .sort_values(["IDfg", "Season"])
+        .sort_values(["mlbam_id", "Season"])
     )
     agg["FIP"] = np.where(agg["IP"] > 0, agg["fip_num"] / agg["IP"], 4.20)
     agg["is_sp"] = (agg["GS"] >= 5) & (agg["GS"] >= 0.4 * agg["G"])
 
-    wecon_lookup = agg.set_index(["IDfg", "Season"])["W_econ"].to_dict()
-    ip162_lookup = agg.set_index(["IDfg", "Season"])["IP_162"].to_dict()
+    wecon_lookup = agg.set_index(["mlbam_id", "Season"])["W_econ"].to_dict()
+    ip162_lookup = agg.set_index(["mlbam_id", "Season"])["IP_162"].to_dict()
     k_vol = 300.0 if role == "SP" else 100.0
     min_ip = 40.0 if role == "SP" else 20.0
     fip_pivot = Config.Market.SP_FIP_PIVOT if role == "SP" else Config.Market.RP_FIP_PIVOT
 
     rows = []
-    for fg, grp in agg.groupby("IDfg"):
+    for fg, grp in agg.groupby("mlbam_id"):
         grp = grp.sort_values("Season").reset_index(drop=True)
         for _, r in grp.iterrows():
             yr = int(r["Season"])
@@ -352,7 +346,7 @@ def _build_pitcher_panel(fv_map: Dict[int, List[Tuple[int, float]]], role: str) 
             peak3_gap = float(max(0.0, peak3_wecon - proj_wecon))
 
             rows.append({
-                "IDfg": fg,
+                "mlbam_id": fg,
                 "Name": r["Name"],
                 "Season": yr,
                 "Age": age,

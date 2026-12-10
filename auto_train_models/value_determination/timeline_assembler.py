@@ -15,7 +15,7 @@ from typing import Optional
 import numpy as np
 import pandas as pd
 
-from core.id_crosswalk import fg_to_mlbam, normalize_team_code
+from core.player_utils import normalize_team_code
 from core.name_utils import name_key as _name_key_fn
 from .config import CURRENT_YEAR, Config, HITTER_COLUMNS, PITCHER_COLUMNS, logger
 from .dollar_valuation import calculate_production_value
@@ -67,11 +67,11 @@ def integrate_historical_stats(
     player timeline with `production_value`, `salary_cost`, and `annual_surplus`.
     """
     role_col = "player_role" if "player_role" in timeline_df.columns else "position_group"
-    current_players = timeline_df[["IDfg", "Name", role_col]].drop_duplicates(subset=["IDfg"]).copy()
+    current_players = timeline_df[["mlbam_id", "Name", role_col]].drop_duplicates(subset=["mlbam_id"]).copy()
     current_players = current_players.rename(columns={role_col: "player_role"})
 
     batter_cols = [
-        "IDfg", "Season", "Name", "Team", "G", "PA", "WAR", "BB%", "K%", "AVG",
+        "mlbam_id", "Season", "Name", "Team", "G", "PA", "WAR", "BB%", "K%", "AVG",
         "OBP", "SLG", "OPS", "wOBA", "wRC+", "Bat", "BsR", "Def", "Age",
         "HR", "2B", "3B", "R", "RBI", "SB", "CS",
         "xBA", "xSLG", "xwOBA", "sc_est_ba", "sc_est_slg", "sc_est_woba",
@@ -80,7 +80,7 @@ def integrate_historical_stats(
     avail_bat = [c for c in batter_cols if c in batting_history.columns]
     batting_filtered = (
         batting_history[
-            batting_history["IDfg"].isin(current_players["IDfg"])
+            batting_history["mlbam_id"].isin(current_players["mlbam_id"])
             & (batting_history["Season"] < current_year)
         ][avail_bat]
         .rename(columns={
@@ -93,13 +93,13 @@ def integrate_historical_stats(
     )
 
     pitcher_cols = [
-        "IDfg", "GS", "Season", "Name", "Team", "G", "WAR", "ERA", "FIP", "SIERA", "IP",
+        "mlbam_id", "GS", "Season", "Name", "Team", "G", "WAR", "ERA", "FIP", "SIERA", "IP",
         "K%", "BB%", "Age", "HR/FB", "FB%", "GB%", "K/9", "BB/9", "HR/9",
     ]
     avail_pit = [c for c in pitcher_cols if c in pitching_history.columns]
     pitching_filtered = (
         pitching_history[
-            pitching_history["IDfg"].isin(current_players["IDfg"])
+            pitching_history["mlbam_id"].isin(current_players["mlbam_id"])
             & (pitching_history["Season"] < current_year)
         ][avail_pit]
         .rename(columns={
@@ -116,7 +116,7 @@ def integrate_historical_stats(
 
     historical = batting_filtered.merge(
         pitching_filtered,
-        on=["IDfg", "Year"],
+        on=["mlbam_id", "Year"],
         how="outer",
         suffixes=("_bat", "_pit"),
     )
@@ -127,7 +127,7 @@ def integrate_historical_stats(
             historical[col] = historical[c_bat].fillna(historical[c_pit])
             historical = historical.drop(columns=[c_bat, c_pit])
 
-    historical = historical.merge(current_players[["IDfg", "player_role"]], on="IDfg", how="left")
+    historical = historical.merge(current_players[["mlbam_id", "player_role"]], on="mlbam_id", how="left")
     historical["WAR_batter"] = historical.get("WAR_batter", pd.Series(0.0, index=historical.index)).fillna(0.0)
     historical["WAR_pitcher"] = historical.get("WAR_pitcher", pd.Series(0.0, index=historical.index)).fillna(0.0)
     historical["WAR"] = historical["WAR_batter"] + historical["WAR_pitcher"]
@@ -160,20 +160,20 @@ def integrate_historical_stats(
     # Preserve Spotrac salary_cost on any overlapping pre-current_year rows
     timeline_salary = (
         timeline_df[timeline_df["salary_cost"].notna()]
-        .set_index(["IDfg", "Year"])["salary_cost"]
+        .set_index(["mlbam_id", "Year"])["salary_cost"]
         .to_dict()
     )
 
     complete = pd.concat([timeline_df, historical], ignore_index=True)
     complete = (
-        complete.sort_values(["IDfg", "Year"])
-        .drop_duplicates(subset=["IDfg", "Year"], keep="last")
+        complete.sort_values(["mlbam_id", "Year"])
+        .drop_duplicates(subset=["mlbam_id", "Year"], keep="last")
         .reset_index(drop=True)
     )
 
     if timeline_salary:
         for (idfg, yr), sal in timeline_salary.items():
-            mask = (complete["IDfg"] == idfg) & (complete["Year"] == yr) & complete["salary_cost"].isna()
+            mask = (complete["mlbam_id"] == idfg) & (complete["Year"] == yr) & complete["salary_cost"].isna()
             if mask.any():
                 complete.loc[mask, "salary_cost"] = sal
                 complete.loc[mask, "annual_surplus"] = complete.loc[mask, "production_value"] - sal
@@ -209,7 +209,7 @@ def assemble_player_timeline(
     )
 
     essential_cols = [
-        "Name", "IDfg", "player_role", "Year", "Team",
+        "Name", "mlbam_id", "player_role", "Year", "Team",
         "Payroll", "spotrac_salary", "Years_of_Service",
         "Status", "Normalized_Status", "WAR", "production_value",
         "salary_cost", "annual_surplus",
@@ -217,17 +217,17 @@ def assemble_player_timeline(
     avail_essential = [c for c in essential_cols if c in prediction_data.columns]
     prediction_data = prediction_data[avail_essential].copy()
 
-    batter_ids = set(batter_data["IDfg"].unique()) if not batter_data.empty else set()
+    batter_ids = set(batter_data["mlbam_id"].unique()) if not batter_data.empty else set()
     pitcher_ids = (
-        (set(sp_data["IDfg"].unique()) if not sp_data.empty else set())
-        | (set(rp_data["IDfg"].unique()) if not rp_data.empty else set())
+        (set(sp_data["mlbam_id"].unique()) if not sp_data.empty else set())
+        | (set(rp_data["mlbam_id"].unique()) if not rp_data.empty else set())
     )
     two_way_players = batter_ids & pitcher_ids
-    prediction_data["Two_Way"] = prediction_data["IDfg"].isin(two_way_players)
+    prediction_data["Two_Way"] = prediction_data["mlbam_id"].isin(two_way_players)
 
     # Batter stat line
-    batter_stat_cols = ["IDfg", "prediction_year", "WAR", "Position", "Fld", "Pos"] + [
-        c for c in HITTER_COLUMNS if c not in ("Name", "IDfg", "WAR", "Position")
+    batter_stat_cols = ["mlbam_id", "prediction_year", "WAR", "Position", "Fld", "Pos"] + [
+        c for c in HITTER_COLUMNS if c not in ("Name", "mlbam_id", "WAR", "Position")
     ] + ["xBA", "xSLG", "xwOBA", "sc_est_ba", "sc_est_slg", "sc_est_woba", "sc_ba", "sc_slg", "sc_woba"]
     avail_bat = [c for c in dict.fromkeys(batter_stat_cols) if c in batter_data.columns]
     batter_stats = batter_data[avail_bat].rename(columns={
@@ -238,11 +238,11 @@ def assemble_player_timeline(
         "Age": "Age_bat",
         "WAR": "WAR_batter",
         "Position": "Position_batter",
-    }).drop_duplicates(subset=["IDfg", "Year"])
+    }).drop_duplicates(subset=["mlbam_id", "Year"])
 
     # Pitcher stat line
-    pitcher_stat_cols = ["IDfg", "prediction_year", "WAR", "Position"] + [
-        c for c in PITCHER_COLUMNS if c not in ("Name", "IDfg", "WAR", "Position")
+    pitcher_stat_cols = ["mlbam_id", "prediction_year", "WAR", "Position"] + [
+        c for c in PITCHER_COLUMNS if c not in ("Name", "mlbam_id", "WAR", "Position")
     ]
     sp_avail = [c for c in dict.fromkeys(pitcher_stat_cols) if c in sp_data.columns]
     rp_avail = [c for c in dict.fromkeys(pitcher_stat_cols) if c in rp_data.columns]
@@ -260,11 +260,11 @@ def assemble_player_timeline(
             "WAR": "WAR_pitcher",
             "Position": "Position_pitcher",
         })
-        .drop_duplicates(subset=["IDfg", "Year"])
+        .drop_duplicates(subset=["mlbam_id", "Year"])
     )
 
-    prediction_data = prediction_data.merge(batter_stats, on=["IDfg", "Year"], how="left")
-    prediction_data = prediction_data.merge(pitcher_stats, on=["IDfg", "Year"], how="left")
+    prediction_data = prediction_data.merge(batter_stats, on=["mlbam_id", "Year"], how="left")
+    prediction_data = prediction_data.merge(pitcher_stats, on=["mlbam_id", "Year"], how="left")
 
     mask_tw = prediction_data["Two_Way"]
     if "Position_batter" in prediction_data.columns and "Position_pitcher" in prediction_data.columns:
@@ -324,10 +324,10 @@ def assemble_player_timeline(
         prediction_data = prediction_data.drop(columns=["Age_pit"], errors="ignore")
 
     result = pd.concat([historical_data, prediction_data], ignore_index=True)
-    result = result.sort_values(["IDfg", "Year"]).reset_index(drop=True)
+    result = result.sort_values(["mlbam_id", "Year"]).reset_index(drop=True)
 
     # Backfill Age on salary-extended post-horizon rows (e.g. 2040 FA rows)
-    for pid, grp in result.groupby("IDfg", sort=False):
+    for pid, grp in result.groupby("mlbam_id", sort=False):
         valid_age = grp.dropna(subset=["Age", "Year"])
         if not valid_age.empty and grp["Age"].isna().any():
             base_age = float(valid_age.iloc[0]["Age"])
@@ -336,7 +336,7 @@ def assemble_player_timeline(
             result.loc[miss_idx, "Age"] = base_age + (result.loc[miss_idx, "Year"] - base_yr)
 
     if "Position" in result.columns:
-        result["Position"] = result.groupby("IDfg")["Position"].bfill().ffill()
+        result["Position"] = result.groupby("mlbam_id")["Position"].bfill().ffill()
 
     # Replace raw Status with Normalized_Status and drop temporary columns
     if "Normalized_Status" in result.columns:
@@ -348,6 +348,5 @@ def assemble_player_timeline(
         result["OPS"] = (result["OBP"] + result["SLG"]).round(3)
 
     result["Team"] = result["Team"].map(normalize_team_code)
-    result["mlbam_id"] = result["IDfg"].map(lambda x: fg_to_mlbam(int(x)) if pd.notna(x) else None)
-
+    
     return result

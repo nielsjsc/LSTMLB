@@ -41,7 +41,7 @@ def _snapshot_valuations() -> Dict[int, Dict[str, Any]]:
         next_year = cur_year + 1
         df_cur = pd.read_sql_query(
             """
-            SELECT mlbam_id, fg_id, name, team, position, years_control, trade_value
+            SELECT mlbam_id, name, team, position, years_control, trade_value
             FROM players
             WHERE projection_type = 'ros' AND year = ? AND mlbam_id IS NOT NULL
             """,
@@ -68,8 +68,7 @@ def _snapshot_valuations() -> Dict[int, Dict[str, Any]]:
             wp = float(r["war_pit"]) if pd.notna(r.get("war_pit")) else 0.0
             out[mid] = {
                 "mlbam_id": mid,
-                "fg_id": int(r["fg_id"]) if pd.notna(r.get("fg_id")) else None,
-                "name": str(r["name"]),
+                    "name": str(r["name"]),
                 "team": str(r["team"] or ""),
                 "position": str(r["position"] or ""),
                 "years_control": int(r["years_control"]) if pd.notna(r.get("years_control")) else None,

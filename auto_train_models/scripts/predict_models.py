@@ -59,8 +59,8 @@ def load_roster_ids() -> Optional[set]:
         return None
     
     roster = pd.read_csv(ROSTER_FILE)
-    roster_with_fg = roster.dropna(subset=['fg_id'])
-    roster_ids = set(pd.to_numeric(roster_with_fg['fg_id'], errors='coerce').dropna().astype(int))
+    roster_with_fg = roster.dropna(subset=['mlbam_id'])
+    roster_ids = set(pd.to_numeric(roster_with_fg['mlbam_id'], errors='coerce').dropna().astype(int))
     logger.info(f"Loaded {len(roster_ids)} roster player IDs from {ROSTER_FILE.name}")
     return roster_ids
 
@@ -79,7 +79,7 @@ def resolve_data_path(config_data_file: str) -> Path:
 def get_pitcher_names(raw_df: pd.DataFrame) -> pd.DataFrame:
     pitcher_names_path = DATA_DIR / 'pitcher_names.csv'
     if not pitcher_names_path.exists():
-        player_names = pd.DataFrame(raw_df[['Name', 'IDfg']].drop_duplicates()).sort_values('Name')
+        player_names = pd.DataFrame(raw_df[['Name', 'mlbam_id']].drop_duplicates()).sort_values('Name')
         player_names.to_csv(pitcher_names_path, index=False)
     else:
         player_names = pd.read_csv(pitcher_names_path)
@@ -246,7 +246,7 @@ def generate_fielding_predictions(
     
     raw_df = pd.read_csv(data_file_path)
     raw_df = calculate_rate_stats(raw_df)
-    player_names = pd.DataFrame(raw_df[['Name', 'IDfg']].drop_duplicates()).sort_values('Name')
+    player_names = pd.DataFrame(raw_df[['Name', 'mlbam_id']].drop_duplicates()).sort_values('Name')
     
     config_map = {
         'infield': 'defense_infield',
@@ -267,7 +267,7 @@ def generate_fielding_predictions(
         
     from core.position_profiles import build_position_profiles, load_batting_for_games
     batting_for_games = load_batting_for_games()
-    all_player_ids = raw_df['IDfg'].unique().tolist()
+    all_player_ids = raw_df['mlbam_id'].unique().tolist()
     if roster_ids:
         all_player_ids = list(set(all_player_ids) | roster_ids)
     profiles = build_position_profiles(raw_df, batting_for_games, all_player_ids, cutoff_year=cutoff_year)
@@ -287,7 +287,7 @@ def generate_fielding_predictions(
         if 'Position_Group' in predictions_df.columns:
             predictions_df = predictions_df.drop(columns=['Position_Group'])
         
-        metadata_cols = ['Name', 'Age', 'Year', 'IDfg', 'Pos']
+        metadata_cols = ['Name', 'Age', 'Year', 'mlbam_id', 'Pos']
         feature_cols = [col for col in predictions_df.columns if col not in metadata_cols]
         predictions_df = predictions_df[metadata_cols + feature_cols]
         
@@ -361,20 +361,20 @@ def generate_integrated_batter_predictions(
         if baserunning_df is None: return None
         
     org_data = load_player_orgs(GENERATED_DIR)
-    batter_df = batter_df.merge(org_data, on='IDfg', how='left')
+    batter_df = batter_df.merge(org_data, on='mlbam_id', how='left')
     
     war_components_list = []
     for idx, row in batter_df.iterrows():
         try:
             war, components = calculate_war_components(row, baserunning_df, fielding_df)
-            components['IDfg'] = row['IDfg']
+            components['mlbam_id'] = row['mlbam_id']
             components['Year'] = row['Year']
             war_components_list.append(components)
         except Exception as e:
             continue
             
     war_df = pd.DataFrame(war_components_list)
-    integrated_df = batter_df.merge(war_df, on=['IDfg', 'Year'], how='left', suffixes=('_old', ''))
+    integrated_df = batter_df.merge(war_df, on=['mlbam_id', 'Year'], how='left', suffixes=('_old', ''))
     
     columns_to_remove = [col for col in integrated_df.columns if col.endswith('_old')]
     integrated_df = integrated_df.drop(columns=columns_to_remove, errors='ignore')

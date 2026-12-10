@@ -148,10 +148,10 @@ TASKS: List[TaskSpec] = [
     ),
     TaskSpec(
         id="scrape_injuries",
-        label="FanGraphs Injuries (Selenium)",
+        label="MLB Stats API Injuries (Selenium)",
         stage="ingest",
         stage_order=1,
-        description="Scrape FanGraphs IL/injury ledger via headless Chrome.",
+        description="Scrape MLB Stats API IL/injury ledger via headless Chrome.",
         est_seconds=45,
         parallel_safe=True,
         requires_selenium=True,
@@ -214,17 +214,6 @@ TASKS: List[TaskSpec] = [
             "data/historic_mlb/mlb_pitching_data_1950_2025_with_statcast.csv",
             "data/historic_mlb/mlb_fielding_data_2000_2025_with_statcast.csv",
         ],
-    ),
-    TaskSpec(
-        id="build_crosswalk",
-        label="Rebuild & Enrich ID Crosswalk",
-        stage="merge",
-        stage_order=2,
-        description="Rebuild canonical mlbam_id <-> fg_id crosswalk and enrich MiLB FanGraphs IDs (needed when adding new draft classes).",
-        dependencies=["scrape_rosters"],
-        est_seconds=20,
-        category="full",
-        outputs=["data/generated/player_id_crosswalk.csv"],
     ),
 
     # ── Stage 3: Projection Models ─────────────────────────────────────────

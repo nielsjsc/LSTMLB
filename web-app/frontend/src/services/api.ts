@@ -734,6 +734,11 @@ export const getProspectDetail = async (prospectId: number): Promise<ProspectDet
 
 export interface MiLBHittingSeason {
   season: number;
+  g?: number | null;
+  hr?: number | null;
+  r?: number | null;
+  rbi?: number | null;
+  sb?: number | null;
   team: string;
   level: string;
   age: number;
@@ -753,6 +758,11 @@ export interface MiLBHittingSeason {
 
 export interface MiLBPitchingSeason {
   season: number;
+  w?: number | null;
+  l?: number | null;
+  g?: number | null;
+  gs?: number | null;
+  sv?: number | null;
   team: string;
   level: string;
   age: number;

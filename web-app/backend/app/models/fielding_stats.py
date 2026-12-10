@@ -24,7 +24,6 @@ class FieldingStats(Base):
     id = Column(Integer, primary_key=True, index=True)
 
     # Identity
-    idfg = Column(Integer, index=True)         # FanGraphs player ID
     mlb_id = Column(Integer, index=True)       # MLB.com (mlbam) ID
     name = Column(String)
     season = Column(Integer, index=True)
@@ -60,7 +59,6 @@ class FieldingStats(Base):
     is_projection = Column(Integer, default=0) # 0 = historical, 1 = projected
 
     __table_args__ = (
-        Index("idx_fielding_idfg_season", "idfg", "season"),
         Index("idx_fielding_mlb_season", "mlb_id", "season"),
         Index("idx_fielding_projection", "is_projection"),
     )

@@ -41,7 +41,7 @@ from typing import Dict, List, Optional, Set, Tuple
 import numpy as np
 import pandas as pd
 
-from core.id_crosswalk import load_recent_prospect_info
+from core.player_utils import load_recent_prospect_info
 from core.marcel_projections import (
     BATTER_BOUNDS,
     PITCHER_BOUNDS,
@@ -233,13 +233,13 @@ def _estimate_kalman_hyperparams(
         (centered_df["Season"] >= min_season)
         & (centered_df["Season"] <= max_season)
         & (pd.to_numeric(centered_df[vol_col], errors="coerce").fillna(0.0) >= min_vol)
-    ].sort_values(["IDfg", "Season"]).copy()
+    ].sort_values(["mlbam_id", "Season"]).copy()
 
     params: Dict[str, dict] = {}
     for col in cols:
         if col not in sub.columns:
             continue
-        s = sub[["IDfg", "Season", vol_col, col]].dropna().copy()
+        s = sub[["mlbam_id", "Season", vol_col, col]].dropna().copy()
         if len(s) < 80:
             params[col] = {"mu": 0.0, "std": 0.03, "tau2": 9e-4, "q2": 1.8e-4, "n0": 200.0}
             continue
@@ -251,11 +251,11 @@ def _estimate_kalman_hyperparams(
 
         s_next = s.rename(columns={"Season": "Season_prev", vol_col: "vol_next", col: "val_next"})
         s_next["Season_prev"] -= 1
-        p1 = s.merge(s_next, left_on=["IDfg", "Season"], right_on=["IDfg", "Season_prev"])
+        p1 = s.merge(s_next, left_on=["mlbam_id", "Season"], right_on=["mlbam_id", "Season_prev"])
 
         s_next2 = s.rename(columns={"Season": "Season_prev", vol_col: "vol_next", col: "val_next"})
         s_next2["Season_prev"] -= 2
-        p2 = s.merge(s_next2, left_on=["IDfg", "Season"], right_on=["IDfg", "Season_prev"])
+        p2 = s.merge(s_next2, left_on=["mlbam_id", "Season"], right_on=["mlbam_id", "Season_prev"])
 
         if len(p1) < 40:
             tau2 = tot_var * 0.50
@@ -334,7 +334,7 @@ def _fit_fay_herriot_priors(
         is_sp = sub_all["GS"] >= sub_all["G"] * 0.5
         sub_all = sub_all[is_sp if role_filter == "SP" else (~is_sp)].copy()
 
-    cum_vol = sub_all.groupby(["IDfg", "Season"])[vol_col].sum().groupby(level=0).cumsum().to_dict()
+    cum_vol = sub_all.groupby(["mlbam_id", "Season"])[vol_col].sum().groupby(level=0).cumsum().to_dict()
     rows_X: List[np.ndarray] = []
     rows_Y: Dict[str, List[float]] = {c: [] for c in active_cols}
     rows_W: Dict[str, List[float]] = {c: [] for c in active_cols}
@@ -344,10 +344,10 @@ def _fit_fay_herriot_priors(
         pros = load_recent_prospect_info(y, recency_years=3)
         sub_y = sub_all[(sub_all["Season"] == y) & (pd.to_numeric(sub_all[vol_col], errors="coerce").fillna(0.0) >= min_entry_vol)]
         fut = sub_all[(sub_all["Season"] >= y + 1) & (sub_all["Season"] <= min(y + 3, train_end_year))]
-        fut_grp = {int(pid): g for pid, g in fut.groupby("IDfg")}
+        fut_grp = {int(pid): g for pid, g in fut.groupby("mlbam_id")}
 
         for _, r in sub_y.iterrows():
-            pid = int(r["IDfg"])
+            pid = int(r["mlbam_id"])
             c_vol = float(cum_vol.get((pid, y), r[vol_col]))
             if c_vol > max_career_vol:
                 continue
@@ -454,11 +454,11 @@ def _run_kalman_panel(
     if all_hist.empty:
         return pd.DataFrame()
 
-    career_vol_map = all_hist.groupby("IDfg")[vol_col].sum().to_dict()
+    career_vol_map = all_hist.groupby("mlbam_id")[vol_col].sum().to_dict()
     min_yr = cutoff_year - max_lookback_years + 1
-    sub = all_hist[all_hist["Season"] >= min_yr].sort_values(["IDfg", "Season"]).copy()
+    sub = all_hist[all_hist["Season"] >= min_yr].sort_values(["mlbam_id", "Season"]).copy()
     if sub.empty:
-        sub = all_hist.sort_values(["IDfg", "Season"]).groupby("IDfg").tail(2).copy()
+        sub = all_hist.sort_values(["mlbam_id", "Season"]).groupby("mlbam_id").tail(2).copy()
 
     active_cols = [c for c in cols if c in hyper and c in sub.columns]
     std_vec = np.array([hyper[c]["std"] for c in active_cols], dtype=float)
@@ -472,7 +472,7 @@ def _run_kalman_panel(
     age_table = _build_aging_step_table(active_cols, aging_curves_group, good_signs)
     zero_age = np.zeros(len(active_cols), dtype=float)
 
-    ids = sub["IDfg"].to_numpy(dtype=int)
+    ids = sub["mlbam_id"].to_numpy(dtype=int)
     seasons = sub["Season"].to_numpy(dtype=int)
     ages = pd.to_numeric(sub["Age"], errors="coerce").fillna(27.0).to_numpy(dtype=float)
     vols = pd.to_numeric(sub[vol_col], errors="coerce").fillna(1.0).to_numpy(dtype=float)
@@ -567,7 +567,7 @@ def _run_kalman_panel(
         m_out = m + age_table.get(int(round(last_age + gap + 1)), zero_age) if include_next_year_aging else m
 
         rec = {
-            "IDfg": pid,
+            "mlbam_id": pid,
             "career_vol": c_vol,
             "last_season": last_yr,
             "last_age": last_age,
@@ -614,8 +614,8 @@ def _fit_joint_causal_models(
             nxt = nxt[is_sp if role_filter == "SP" else (~is_sp)].copy()
         if nxt.empty or filt.empty:
             continue
-        keep = ["IDfg", vol_col] + [t for t in dag if t in nxt.columns]
-        m = filt.merge(nxt[keep], on="IDfg", suffixes=("_hat", "_next"))
+        keep = ["mlbam_id", vol_col] + [t for t in dag if t in nxt.columns]
+        m = filt.merge(nxt[keep], on="mlbam_id", suffixes=("_hat", "_next"))
         m["co_yr"] = co_yr
         panels.append(m)
 
@@ -721,13 +721,13 @@ def causal_kalman_batter_projections(
 
     prep_df = _prepare_batter_df(raw_df)
     current_ids = set(
-        prep_df[(prep_df["Season"] == cutoff_year) & (prep_df["PA"] >= min_pa_current)]["IDfg"].unique()
+        prep_df[(prep_df["Season"] == cutoff_year) & (prep_df["PA"] >= min_pa_current)]["mlbam_id"].unique()
     )
     if roster_ids is not None:
         missing = roster_ids - current_ids
         if missing:
             rec_ids = set(
-                prep_df[(prep_df["IDfg"].isin(missing)) & (prep_df["Season"] <= cutoff_year) & (prep_df["PA"] >= 1)]["IDfg"].unique()
+                prep_df[(prep_df["mlbam_id"].isin(missing)) & (prep_df["Season"] <= cutoff_year) & (prep_df["PA"] >= 1)]["mlbam_id"].unique()
             )
             current_ids |= rec_ids
 
@@ -764,11 +764,11 @@ def causal_kalman_batter_projections(
     }
     from core.milb_translations import load_milb_batter_priors
 
-    pros = load_recent_prospect_info(cutoff_year, recency_years=3, name_to_fg_fallback=name_to_fg)
+    pros = load_recent_prospect_info(cutoff_year, recency_years=3, )
     milb_bat_priors = load_milb_batter_priors(cutoff_year, lookback_years=2)
 
     filt = _run_kalman_panel(
-        centered_bat[centered_bat["IDfg"].isin(current_ids)],
+        centered_bat[centered_bat["mlbam_id"].isin(current_ids)],
         list(bat_hyper.keys()), bat_hyper, "PA", cutoff_year=cutoff_year,
         good_signs=BATTER_GOOD_SIGN, aging_curves_group=batting_curves,
         prospect_lookup=pros, stab_vol=600.0, include_next_year_aging=True,
@@ -796,15 +796,15 @@ def causal_kalman_batter_projections(
 
     all_predictions = []
     for _, r in filt.iterrows():
-        pid = int(r["IDfg"])
+        pid = int(r["mlbam_id"])
         pname = _safe_resolve_player_name(pid, player_names, raw_df)
         last_age = float(r["last_age"])
         last_season = int(r["last_season"])
         c_pa = float(r["career_vol"])
 
-        p_hist_raw = raw_df[(raw_df["IDfg"] == pid) & (raw_df["Season"] <= cutoff_year) & (raw_df["PA"] >= 20)]
+        p_hist_raw = raw_df[(raw_df["mlbam_id"] == pid) & (raw_df["Season"] <= cutoff_year) & (raw_df["PA"] >= 20)]
         if p_hist_raw.empty:
-            p_hist_raw = raw_df[(raw_df["IDfg"] == pid) & (raw_df["Season"] <= cutoff_year)]
+            p_hist_raw = raw_df[(raw_df["mlbam_id"] == pid) & (raw_df["Season"] <= cutoff_year)]
         career_prof = _build_batter_career_profile(p_hist_raw)
         triple_share = career_prof["triple_share"] if career_prof else DEFAULT_TRIPLE_SHARE
         rbi_rate = career_prof["rbi_rate"] if career_prof else 75.0
@@ -884,7 +884,7 @@ def causal_kalman_batter_projections(
 
             all_predictions.append({
                 "Name": pname,
-                "IDfg": pid,
+                "mlbam_id": pid,
                 "Year": proj_year,
                 "Age": proj_age,
                 "PA": 650,
@@ -916,7 +916,7 @@ def causal_kalman_batter_projections(
         return None
 
     output_cols = [
-        "Name", "IDfg", "Year", "Age", "PA",
+        "Name", "mlbam_id", "Year", "Age", "PA",
         "BB%", "K%", "AVG", "OBP", "SLG", "wOBA",
         "HR", "2B", "3B", "RBI", "R", "HBP",
         "ISO", "BABIP", "HR/FB", "GB%", "LD%", "FB%",
@@ -926,7 +926,7 @@ def causal_kalman_batter_projections(
     res = res[[c for c in output_cols if c in res.columns]].sort_values(["Name", "Year"])
     logger.info(
         "Causal Kalman batting: %d rows for %d batters (cutoff=%d, avg wOBA=%.3f)",
-        len(res), res["IDfg"].nunique(), cutoff_year, res["wOBA"].mean(),
+        len(res), res["mlbam_id"].nunique(), cutoff_year, res["wOBA"].mean(),
     )
     return res
 
@@ -964,10 +964,10 @@ def causal_kalman_pitcher_projections(
     for frame in (pitchers_cur, pitchers_prev):
         if frame.empty or "GS" not in frame.columns or "G" not in frame.columns:
             continue
-        for pid in frame["IDfg"].unique():
+        for pid in frame["mlbam_id"].unique():
             if int(pid) in player_roles:
                 continue
-            pdata = frame[frame["IDfg"] == pid]
+            pdata = frame[frame["mlbam_id"] == pid]
             tot_g = float(pdata["G"].sum())
             tot_gs = float(pdata["GS"].sum())
             tot_ip = float(pdata["IP"].sum())
@@ -987,7 +987,7 @@ def causal_kalman_pitcher_projections(
         for pid in (roster_ids - qualifying_ids):
             if int(pid) in player_roles:
                 continue
-            phist = prep_df[(prep_df["IDfg"] == pid) & (prep_df["Season"] <= cutoff_year) & (prep_df["IP"] >= 1.0)]
+            phist = prep_df[(prep_df["mlbam_id"] == pid) & (prep_df["Season"] <= cutoff_year) & (prep_df["IP"] >= 1.0)]
             if phist.empty:
                 continue
             if int(pid) in primary_batter_ids:
@@ -1001,7 +1001,7 @@ def causal_kalman_pitcher_projections(
 
     for pid in list(player_roles.keys()):
         if int(pid) in primary_batter_ids:
-            ph = prep_df[(prep_df["IDfg"] == pid) & (prep_df["Season"] <= cutoff_year)]
+            ph = prep_df[(prep_df["mlbam_id"] == pid) & (prep_df["Season"] <= cutoff_year)]
             if float(ph["IP"].max() or 0.0) < 15.0 and float(ph["GS"].max() or 0.0) < 1.0:
                 player_roles.pop(pid, None)
                 qualifying_ids.discard(pid)
@@ -1062,7 +1062,7 @@ def causal_kalman_pitcher_projections(
     pros = load_recent_prospect_info(cutoff_year + 1, recency_years=3)
     milb_priors = load_milb_pitcher_priors(cutoff_year, lookback_years=2)
     target_ids = set(player_roles.keys())
-    sub_pit = centered_pit[centered_pit["IDfg"].isin(target_ids)]
+    sub_pit = centered_pit[centered_pit["mlbam_id"].isin(target_ids)]
 
     anchor_cols = PITCHER_COMPONENTS + ["botERA", "SIERA", "xERA"]
     sp_anchor = _get_target_env_anchor(sp_env, anchor_cols, cutoff_year=cutoff_year)
@@ -1073,13 +1073,13 @@ def causal_kalman_pitcher_projections(
         good_signs=PITCHER_GOOD_SIGN, aging_curves_group=pitching_curves,
         prospect_lookup=pros, stab_vol=150.0, include_next_year_aging=True,
         fh_betas=sp_fh, milb_priors=milb_priors, env_anchor=sp_anchor,
-    ).set_index("IDfg")
+    ).set_index("mlbam_id")
     filt_rp = _run_kalman_panel(
         sub_pit, list(rp_hyper.keys()), rp_hyper, "IP", cutoff_year=cutoff_year,
         good_signs=PITCHER_GOOD_SIGN, aging_curves_group=pitching_curves,
         prospect_lookup=pros, stab_vol=70.0, include_next_year_aging=True,
         fh_betas=rp_fh, milb_priors=milb_priors, env_anchor=rp_anchor,
-    ).set_index("IDfg")
+    ).set_index("mlbam_id")
     age_step_pit = _build_aging_step_table(PITCHER_COMPONENTS, pitching_curves, PITCHER_GOOD_SIGN)
     zero_step = np.zeros(len(PITCHER_COMPONENTS), dtype=float)
 
@@ -1096,9 +1096,9 @@ def causal_kalman_pitcher_projections(
         last_season = int(r["last_season"])
         c_ip = float(r["career_vol"])
 
-        p_hist_raw = prep_df[(prep_df["IDfg"] == pid) & (prep_df["Season"] <= cutoff_year) & (prep_df["IP"] >= 5.0)]
+        p_hist_raw = prep_df[(prep_df["mlbam_id"] == pid) & (prep_df["Season"] <= cutoff_year) & (prep_df["IP"] >= 5.0)]
         if p_hist_raw.empty:
-            p_hist_raw = prep_df[(prep_df["IDfg"] == pid) & (prep_df["Season"] <= cutoff_year)]
+            p_hist_raw = prep_df[(prep_df["mlbam_id"] == pid) & (prep_df["Season"] <= cutoff_year)]
 
         era_fip_gap = _compute_career_era_fip_gap_marcel(p_hist_raw)
 
@@ -1246,7 +1246,7 @@ def causal_kalman_pitcher_projections(
                 "Year": proj_year,
                 "Age": proj_age,
                 "Role": role,
-                "IDfg": pid,
+                "mlbam_id": pid,
                 "K%": projected["K%"],
                 "BB%": projected["BB%"],
                 "HBP%": projected["HBP%"],
@@ -1270,6 +1270,6 @@ def causal_kalman_pitcher_projections(
     res = pd.DataFrame(all_predictions).sort_values(["Name", "Year"])
     logger.info(
         "Causal Kalman pitching: %d rows for %d pitchers (cutoff=%d, avg FIP=%.2f)",
-        len(res), res["IDfg"].nunique(), cutoff_year, res["FIP"].mean(),
+        len(res), res["mlbam_id"].nunique(), cutoff_year, res["FIP"].mean(),
     )
     return res

@@ -37,7 +37,7 @@ import numpy as np
 import pandas as pd
 from scipy.special import ndtr
 
-from core.id_crosswalk import load_recent_prospect_info
+from core.player_utils import load_recent_prospect_info
 from .config import CURRENT_YEAR, Config, logger
 from .dollar_valuation import get_min_salary_for_year
 from .prospect_valuation import compute_single_prospect_valuation
@@ -222,22 +222,22 @@ def analyze_contract_options(df: pd.DataFrame, current_year: Optional[int] = Non
 
     fa_years = (
         result.loc[result[status_col] == "Free Agent"]
-        .groupby("IDfg")["Year"]
+        .groupby("mlbam_id")["Year"]
         .min()
         .rename("fa_year")
     )
-    result = result.merge(fa_years, on="IDfg", how="left")
+    result = result.merge(fa_years, on="mlbam_id", how="left")
 
-    missing = result.loc[result["fa_year"].isna(), "IDfg"].unique()
+    missing = result.loc[result["fa_year"].isna(), "mlbam_id"].unique()
     for pid in missing:
-        rows = result[result["IDfg"] == pid]
+        rows = result[result["mlbam_id"] == pid]
         controlled = rows.loc[
             rows[status_col].isin([
                 "Signed", "Pre-Arb", "Arb-1", "Arb-1 (Super 2)", "Arb-2", "Arb-3", "Arb-4",
                 "Team Option", "Player Option", "Mutual Option", "Vesting Option", "Opt-Out", "Unknown",
             ])
         ]["Year"]
-        result.loc[result["IDfg"] == pid, "fa_year"] = (
+        result.loc[result["mlbam_id"] == pid, "fa_year"] = (
             float(controlled.max() + 1) if len(controlled) else float(current_year)
         )
 
@@ -246,16 +246,16 @@ def analyze_contract_options(df: pd.DataFrame, current_year: Optional[int] = Non
     option_types = {"Player Option", "Team Option", "Mutual Option", "Vesting Option", "Opt-Out"}
     option_min = (
         result.loc[result[status_col].isin(option_types) & (result["Year"] >= current_year)]
-        .groupby("IDfg")["Year"]
+        .groupby("mlbam_id")["Year"]
         .min()
         .rename("earliest_fa_year")
     )
-    result = result.merge(option_min, on="IDfg", how="left")
+    result = result.merge(option_min, on="mlbam_id", how="left")
     result["earliest_fa_year"] = result["earliest_fa_year"].fillna(result["fa_year"])
 
     r_disc = Config.Market.DISCOUNT_RATE
-    for pid in result.loc[result[status_col].isin(option_types), "IDfg"].unique():
-        pdata = result[(result["IDfg"] == pid) & (result["Year"] >= current_year)].sort_values("Year")
+    for pid in result.loc[result[status_col].isin(option_types), "mlbam_id"].unique():
+        pdata = result[(result["mlbam_id"] == pid) & (result["Year"] >= current_year)].sort_values("Year")
         if pdata.empty:
             continue
         probable_fa = pdata["fa_year"].iloc[0]
@@ -281,7 +281,7 @@ def analyze_contract_options(df: pd.DataFrame, current_year: Optional[int] = Non
                 probable_fa = float(yr)
                 break
 
-        result.loc[result["IDfg"] == pid, "probable_fa_year"] = probable_fa
+        result.loc[result["mlbam_id"] == pid, "probable_fa_year"] = probable_fa
 
     # Keep uppercase aliases on internal DataFrame until exporter normalizes
     result["FA_Year"] = result["fa_year"]
@@ -303,7 +303,7 @@ def _load_career_volume_lookup(as_of_year: int) -> dict[int, dict[str, float]]:
     for path in bat_files:
         if not path.exists():
             continue
-        cols_b = ["IDfg", "Season", "PA"]
+        cols_b = ["mlbam_id", "Season", "PA"]
         try:
             hdr = pd.read_csv(path, nrows=0).columns
             for opt_c in ("WAR", "wRC+", "xwOBA"):
@@ -312,7 +312,7 @@ def _load_career_volume_lookup(as_of_year: int) -> dict[int, dict[str, float]]:
         except Exception:
             pass
         df = pd.read_csv(path, usecols=cols_b, low_memory=False)
-        df["IDfg"] = pd.to_numeric(df["IDfg"], errors="coerce")
+        df["mlbam_id"] = pd.to_numeric(df["mlbam_id"], errors="coerce")
         df["Season"] = pd.to_numeric(df["Season"], errors="coerce")
         df["PA"] = pd.to_numeric(df["PA"], errors="coerce").fillna(0.0)
         if "WAR" in df.columns:
@@ -321,21 +321,21 @@ def _load_career_volume_lookup(as_of_year: int) -> dict[int, dict[str, float]]:
             df["wRC+"] = pd.to_numeric(df["wRC+"], errors="coerce")
         if "xwOBA" in df.columns:
             df["xwOBA"] = pd.to_numeric(df["xwOBA"], errors="coerce")
-        df = df[(df["IDfg"].notna()) & (df["Season"] <= as_of_year)]
+        df = df[(df["mlbam_id"].notna()) & (df["Season"] <= as_of_year)]
         # Avoid double counting as_of_year if present in both historic and current_season
         if path != Config.Paths.HISTORIC_BATTING_FILE_CLASSIC:
             df = df[df["Season"] == as_of_year]
         else:
             if cur_bat.exists():
                 df = df[df["Season"] < as_of_year]
-        for fg, s in df.groupby("IDfg")["PA"].sum().items():
+        for fg, s in df.groupby("mlbam_id")["PA"].sum().items():
             entry = vol.setdefault(int(fg), {"pa": 0.0, "ip": 0.0, "peak3_war": 0.0, "wrc_num": 0.0, "wrc_den": 0.0, "xw_num": 0.0, "xw_den": 0.0, "fip_num": 0.0, "fip_den": 0.0})
             entry["pa"] += float(s)
         if "wRC+" in df.columns:
             sub_w = df[df["wRC+"].notna() & (df["PA"] > 0)]
             if not sub_w.empty:
-                w_num = (sub_w["wRC+"] * sub_w["PA"]).groupby(sub_w["IDfg"]).sum()
-                w_den = sub_w.groupby("IDfg")["PA"].sum()
+                w_num = (sub_w["wRC+"] * sub_w["PA"]).groupby(sub_w["mlbam_id"]).sum()
+                w_den = sub_w.groupby("mlbam_id")["PA"].sum()
                 for fg in w_den.index:
                     entry = vol.setdefault(int(fg), {"pa": 0.0, "ip": 0.0, "peak3_war": 0.0, "wrc_num": 0.0, "wrc_den": 0.0, "xw_num": 0.0, "xw_den": 0.0, "fip_num": 0.0, "fip_den": 0.0})
                     entry["wrc_num"] += float(w_num.loc[fg])
@@ -343,15 +343,15 @@ def _load_career_volume_lookup(as_of_year: int) -> dict[int, dict[str, float]]:
         if "xwOBA" in df.columns:
             sub_x = df[df["xwOBA"].notna() & (df["PA"] > 0)]
             if not sub_x.empty:
-                x_num = (sub_x["xwOBA"] * sub_x["PA"]).groupby(sub_x["IDfg"]).sum()
-                x_den = sub_x.groupby("IDfg")["PA"].sum()
+                x_num = (sub_x["xwOBA"] * sub_x["PA"]).groupby(sub_x["mlbam_id"]).sum()
+                x_den = sub_x.groupby("mlbam_id")["PA"].sum()
                 for fg in x_den.index:
                     entry = vol.setdefault(int(fg), {"pa": 0.0, "ip": 0.0, "peak3_war": 0.0, "wrc_num": 0.0, "wrc_den": 0.0, "xw_num": 0.0, "xw_den": 0.0, "fip_num": 0.0, "fip_den": 0.0})
                     entry["xw_num"] += float(x_num.loc[fg])
                     entry["xw_den"] += float(x_den.loc[fg])
         if "WAR" in df.columns:
             rec = df[df["Season"] >= as_of_year - 3]
-            for fg, pw in rec.groupby("IDfg")["WAR"].max().items():
+            for fg, pw in rec.groupby("mlbam_id")["WAR"].max().items():
                 entry = vol.setdefault(int(fg), {"pa": 0.0, "ip": 0.0, "peak3_war": 0.0, "wrc_num": 0.0, "wrc_den": 0.0, "xw_num": 0.0, "xw_den": 0.0, "fip_num": 0.0, "fip_den": 0.0})
                 entry["peak3_war"] = max(entry["peak3_war"], float(pw))
 
@@ -363,7 +363,7 @@ def _load_career_volume_lookup(as_of_year: int) -> dict[int, dict[str, float]]:
     for path in pit_files:
         if not path.exists():
             continue
-        cols_p = ["IDfg", "Season", "IP"]
+        cols_p = ["mlbam_id", "Season", "IP"]
         try:
             hdr = pd.read_csv(path, nrows=0).columns
             if "FIP" in hdr:
@@ -371,25 +371,25 @@ def _load_career_volume_lookup(as_of_year: int) -> dict[int, dict[str, float]]:
         except Exception:
             pass
         df = pd.read_csv(path, usecols=cols_p, low_memory=False)
-        df["IDfg"] = pd.to_numeric(df["IDfg"], errors="coerce")
+        df["mlbam_id"] = pd.to_numeric(df["mlbam_id"], errors="coerce")
         df["Season"] = pd.to_numeric(df["Season"], errors="coerce")
         df["IP"] = pd.to_numeric(df["IP"], errors="coerce").fillna(0.0)
         if "FIP" in df.columns:
             df["FIP"] = pd.to_numeric(df["FIP"], errors="coerce")
-        df = df[(df["IDfg"].notna()) & (df["Season"] <= as_of_year)]
+        df = df[(df["mlbam_id"].notna()) & (df["Season"] <= as_of_year)]
         if path != Config.Paths.HISTORIC_PITCHING_FILE_CLASSIC:
             df = df[df["Season"] == as_of_year]
         else:
             if cur_pit.exists():
                 df = df[df["Season"] < as_of_year]
-        for fg, s in df.groupby("IDfg")["IP"].sum().items():
+        for fg, s in df.groupby("mlbam_id")["IP"].sum().items():
             entry = vol.setdefault(int(fg), {"pa": 0.0, "ip": 0.0, "peak3_war": 0.0, "wrc_num": 0.0, "wrc_den": 0.0, "xw_num": 0.0, "xw_den": 0.0, "fip_num": 0.0, "fip_den": 0.0})
             entry["ip"] += float(s)
         if "FIP" in df.columns:
             sub_f = df[df["FIP"].notna() & (df["IP"] > 0)]
             if not sub_f.empty:
-                f_num = (sub_f["FIP"] * sub_f["IP"]).groupby(sub_f["IDfg"]).sum()
-                f_den = sub_f.groupby("IDfg")["IP"].sum()
+                f_num = (sub_f["FIP"] * sub_f["IP"]).groupby(sub_f["mlbam_id"]).sum()
+                f_den = sub_f.groupby("mlbam_id")["IP"].sum()
                 for fg in f_den.index:
                     entry = vol.setdefault(int(fg), {"pa": 0.0, "ip": 0.0, "peak3_war": 0.0, "wrc_num": 0.0, "wrc_den": 0.0, "xw_num": 0.0, "xw_den": 0.0, "fip_num": 0.0, "fip_den": 0.0})
                     entry["fip_num"] += float(f_num.loc[fg])
@@ -487,7 +487,7 @@ def calculate_trade_values(
 
     rpw = float(Config.WAR.RPW)
 
-    for pid, grp in future_df.groupby("IDfg", sort=False):
+    for pid, grp in future_df.groupby("mlbam_id", sort=False):
         grp_sorted = grp.sort_values("Year")
         cur_rows = grp_sorted[grp_sorted["Year"] == current_year]
         team_val = str(cur_rows["Team"].iloc[0] if not cur_rows.empty else grp_sorted["Team"].iloc[0] or "FA").strip()
@@ -1172,14 +1172,14 @@ def calculate_trade_values(
             tv_p90[i] = w_mlb * tv_p90[i] + (1.0 - w_mlb) * pval["trade_value_p90"]
 
     summary_df = pd.DataFrame({
-        "IDfg": player_ids,
+        "mlbam_id": player_ids,
         "_tv": np.round(tv_mean),
         "_p10": np.round(tv_p10),
         "_p50": np.round(tv_p50),
         "_p90": np.round(tv_p90),
     })
 
-    result = result.merge(summary_df, on="IDfg", how="left")
+    result = result.merge(summary_df, on="mlbam_id", how="left")
     fut_mask = result["Year"] >= current_year
     result.loc[fut_mask, "trade_value"] = result.loc[fut_mask, "_tv"]
     result.loc[fut_mask, "trade_value_p10"] = result.loc[fut_mask, "_p10"]
@@ -1230,7 +1230,7 @@ def add_control_horizon_metrics(
     surp_col = "annual_surplus" if "annual_surplus" in df.columns else "surplus_value"
 
     rows = []
-    for pid, p in df.groupby("IDfg", sort=False):
+    for pid, p in df.groupby("mlbam_id", sort=False):
         p = p.sort_values("Year")
         cur_rows = p[p["Year"] == current_year]
         team_val = str(cur_rows["Team"].iloc[0] if not cur_rows.empty else p["Team"].iloc[0] or "FA").strip()
@@ -1307,7 +1307,7 @@ def add_control_horizon_metrics(
         past_prod = float(past[prod_col].fillna(0.0).sum())
 
         rows.append({
-            "IDfg": pid,
+            "mlbam_id": pid,
             "control_war": round(ctrl_war, 1),
             "avg_war": round(ctrl_war / n_fractional, 2) if n_fractional > 0 else 0.0,
             "control_production_value": round(ctrl_prod, 1),
@@ -1325,7 +1325,7 @@ def add_control_horizon_metrics(
         })
 
     metrics_df = pd.DataFrame(rows)
-    return df.merge(metrics_df, on="IDfg", how="left")
+    return df.merge(metrics_df, on="mlbam_id", how="left")
 
 
 # Alias for transitional callers

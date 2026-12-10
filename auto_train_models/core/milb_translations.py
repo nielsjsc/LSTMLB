@@ -89,7 +89,7 @@ def _load_feature_table() -> pd.DataFrame:
         return _feat_table_cache
 
     milb = pd.read_csv(_MILB_PITCHERS_PATH, low_memory=False)
-    milb["fg_id"] = pd.to_numeric(milb.get("PlayerID"), errors="coerce")
+    milb["mlbam_id"] = pd.to_numeric(milb.get("mlbam_id"), errors="coerce")
     milb["Season"] = pd.to_numeric(milb.get("Season"), errors="coerce")
     milb["IP"] = pd.to_numeric(milb.get("IP"), errors="coerce").fillna(0.0)
     milb["Age"] = pd.to_numeric(milb.get("Age"), errors="coerce")
@@ -102,7 +102,7 @@ def _load_feature_table() -> pd.DataFrame:
             milb[c] = pd.to_numeric(milb[c], errors="coerce")
 
     milb = milb[
-        milb["fg_id"].notna()
+        milb["mlbam_id"].notna()
         & milb["Season"].notna()
         & milb["Level"].isin(list(_LEVEL_MAP.keys()))
         & (milb["IP"] >= 5.0)
@@ -111,7 +111,7 @@ def _load_feature_table() -> pd.DataFrame:
         _feat_table_cache = pd.DataFrame()
         return _feat_table_cache
 
-    milb["fg_id"] = milb["fg_id"].astype(int)
+    milb["mlbam_id"] = milb["mlbam_id"].astype(int)
     milb["Season"] = milb["Season"].astype(int)
     milb["level_num"] = milb["Level"].map(_LEVEL_MAP)
 
@@ -142,21 +142,21 @@ def _load_feature_table() -> pd.DataFrame:
     # Prospect FV / Top-100 lookup
     pros_lookup: Dict[Tuple[int, int], Dict[str, Any]] = {}
     if _PROSPECTS_PATH.exists():
-        pros = pd.read_csv(_PROSPECTS_PATH, usecols=["fg_id", "year", "fv", "top_100"], low_memory=False)
-        pros["fg_id"] = pd.to_numeric(pros["fg_id"], errors="coerce")
+        pros = pd.read_csv(_PROSPECTS_PATH, usecols=["mlbam_id", "year", "fv", "top_100"], low_memory=False)
+        pros["mlbam_id"] = pd.to_numeric(pros["mlbam_id"], errors="coerce")
         pros["year"] = pd.to_numeric(pros["year"], errors="coerce")
-        pros = pros[pros["fg_id"].notna() & pros["year"].notna()].copy()
-        pros["fg_id"] = pros["fg_id"].astype(int)
+        pros = pros[pros["mlbam_id"].notna() & pros["year"].notna()].copy()
+        pros["mlbam_id"] = pros["mlbam_id"].astype(int)
         pros["year"] = pros["year"].astype(int)
         pros_lookup = (
             pros.sort_values("fv", ascending=False)
-            .drop_duplicates(["fg_id", "year"])
-            .set_index(["fg_id", "year"])[["fv", "top_100"]]
+            .drop_duplicates(["mlbam_id", "year"])
+            .set_index(["mlbam_id", "year"])[["fv", "top_100"]]
             .to_dict("index")
         )
 
     recs = []
-    for (pid, yr), g in milb.groupby(["fg_id", "Season"], sort=False):
+    for (pid, yr), g in milb.groupby(["mlbam_id", "Season"], sort=False):
         ip_arr = g["IP"].values
         lvl_w = g["Level"].map(_LEVEL_WEIGHT).values
         w = ip_arr * lvl_w
@@ -199,7 +199,7 @@ def _load_feature_table() -> pd.DataFrame:
         d_fip = wavg("d_FIP", 0.0)
 
         recs.append({
-            "fg_id": pid,
+            "mlbam_id": pid,
             "Season": yr,
             "tot_ip": tot_ip,
             "upper_ip": upper_ip,
@@ -236,13 +236,13 @@ def _load_mlb_outcomes() -> pd.DataFrame:
         return _mlb_outcomes_cache
     mlb = pd.read_csv(
         _MLB_PITCHING_PATH,
-        usecols=["IDfg", "Season", "IP", "K%", "BB%"],
+        usecols=["mlbam_id", "Season", "IP", "K%", "BB%"],
         low_memory=False,
     )
     mlb = mlb[(mlb["Season"] >= 2016) & (mlb["IP"] > 0)].copy()
-    mlb["IDfg"] = pd.to_numeric(mlb["IDfg"], errors="coerce")
-    mlb = mlb[mlb["IDfg"].notna()].copy()
-    mlb["IDfg"] = mlb["IDfg"].astype(int)
+    mlb["mlbam_id"] = pd.to_numeric(mlb["mlbam_id"], errors="coerce")
+    mlb = mlb[mlb["mlbam_id"].notna()].copy()
+    mlb["mlbam_id"] = mlb["mlbam_id"].astype(int)
     _mlb_outcomes_cache = mlb
     return _mlb_outcomes_cache
 
@@ -259,11 +259,11 @@ def _get_trained_models(max_outcome_year: int) -> Dict[str, Tuple[Any, Any]]:
         return {}
 
     sub = feat[(feat["Season"] >= 2015) & (feat["Season"] <= cap_yr - 1) & (feat["tot_ip"] >= 25.0)].copy()
-    mlb_by_id = {int(pid): g for pid, g in mlb[mlb["Season"] <= cap_yr].groupby("IDfg")}
+    mlb_by_id = {int(pid): g for pid, g in mlb[mlb["Season"] <= cap_yr].groupby("mlbam_id")}
 
     targets = []
     for _, r in sub.iterrows():
-        pid = int(r["fg_id"])
+        pid = int(r["mlbam_id"])
         yr = int(r["Season"])
         g_mlb = mlb_by_id.get(pid)
         if g_mlb is None:
@@ -275,7 +275,7 @@ def _get_trained_models(max_outcome_year: int) -> Dict[str, Tuple[Any, Any]]:
             continue
         w = fut["IP"].values
         targets.append({
-            "fg_id": pid,
+            "mlbam_id": pid,
             "Season": yr,
             "mlb_ip": ip_sum,
             "y_K%": float(np.average(fut["K%"], weights=w)),
@@ -285,7 +285,7 @@ def _get_trained_models(max_outcome_year: int) -> Dict[str, Tuple[Any, Any]]:
     if len(targets) < 100:
         return {}
 
-    train_df = sub.merge(pd.DataFrame(targets), on=["fg_id", "Season"])
+    train_df = sub.merge(pd.DataFrame(targets), on=["mlbam_id", "Season"])
     w_tr = np.sqrt(train_df["mlb_ip"].values)
 
     models: Dict[str, Tuple[Any, Any]] = {}
@@ -322,7 +322,7 @@ def load_milb_pitcher_priors(
     lookback_years: int = 2,
 ) -> Dict[int, Dict[str, Any]]:
     """
-    Return `{fg_id: {"K%": float, "BB%": float, "HR/9": float, "equiv_ip": float,
+    Return `{mlbam_id: {"K%": float, "BB%": float, "HR/9": float, "equiv_ip": float,
     "recent_milb_ip": float}}` predicted by the Ridge + Monotonic GBDT ensemble
     for pitchers with MiLB innings in `[cutoff_year - lookback_years + 1, cutoff_year]`.
     """
@@ -352,7 +352,7 @@ def load_milb_pitcher_priors(
     sub["pred_BB%"] = np.clip(0.5 * mr_bb.predict(sub[_RIDGE_COLS]) + 0.5 * mg_bb.predict(sub[_GBDT_COLS]), 0.04, 0.15)
 
     priors: Dict[int, Dict[str, Any]] = {}
-    for fg_id, grp in sub.groupby("fg_id", sort=False):
+    for mlbam_id, grp in sub.groupby("mlbam_id", sort=False):
         rec_w = np.where(grp["Season"].values == int(cutoff_year), 1.0, 0.45)
         w = grp["equiv_ip_szn"].values * rec_w
         tot_w = float(w.sum())
@@ -362,7 +362,7 @@ def load_milb_pitcher_priors(
         cutoff_rows = grp[grp["Season"] == int(cutoff_year)]
         recent_upper_ip = float(cutoff_rows["upper_ip"].sum()) if not cutoff_rows.empty else 0.0
 
-        priors[int(fg_id)] = {
+        priors[int(mlbam_id)] = {
             "K%": float(np.average(grp["pred_K%"].values, weights=w)),
             "BB%": float(np.average(grp["pred_BB%"].values, weights=w)),
             "HR/9": float(np.average(grp["mle_hr9"].values, weights=w)),
@@ -418,7 +418,7 @@ def _load_batter_feature_table() -> pd.DataFrame:
         return _bat_feat_cache
 
     milb = pd.read_csv(_MILB_HITTERS_PATH, low_memory=False)
-    milb["fg_id"] = pd.to_numeric(milb.get("PlayerID"), errors="coerce")
+    milb["mlbam_id"] = pd.to_numeric(milb.get("mlbam_id"), errors="coerce")
     milb["Season"] = pd.to_numeric(milb.get("Season"), errors="coerce")
     milb["PA"] = pd.to_numeric(milb.get("PA"), errors="coerce").fillna(0.0)
     milb["Age"] = pd.to_numeric(milb.get("Age"), errors="coerce")
@@ -431,7 +431,7 @@ def _load_batter_feature_table() -> pd.DataFrame:
             milb[c] = pd.to_numeric(milb[c], errors="coerce")
 
     milb = milb[
-        milb["fg_id"].notna()
+        milb["mlbam_id"].notna()
         & milb["Season"].notna()
         & milb["Level"].isin(list(_LEVEL_MAP.keys()))
         & (milb["PA"] >= 20.0)
@@ -440,7 +440,7 @@ def _load_batter_feature_table() -> pd.DataFrame:
         _bat_feat_cache = pd.DataFrame()
         return _bat_feat_cache
 
-    milb["fg_id"] = milb["fg_id"].astype(int)
+    milb["mlbam_id"] = milb["mlbam_id"].astype(int)
     milb["Season"] = milb["Season"].astype(int)
     milb["level_num"] = milb["Level"].map(_LEVEL_MAP)
 
@@ -469,21 +469,21 @@ def _load_batter_feature_table() -> pd.DataFrame:
 
     pros_lookup: Dict[Tuple[int, int], Dict[str, Any]] = {}
     if _PROSPECTS_PATH.exists():
-        pros = pd.read_csv(_PROSPECTS_PATH, usecols=["fg_id", "year", "fv", "top_100"], low_memory=False)
-        pros["fg_id"] = pd.to_numeric(pros["fg_id"], errors="coerce")
+        pros = pd.read_csv(_PROSPECTS_PATH, usecols=["mlbam_id", "year", "fv", "top_100"], low_memory=False)
+        pros["mlbam_id"] = pd.to_numeric(pros["mlbam_id"], errors="coerce")
         pros["year"] = pd.to_numeric(pros["year"], errors="coerce")
-        pros = pros[pros["fg_id"].notna() & pros["year"].notna()].copy()
-        pros["fg_id"] = pros["fg_id"].astype(int)
+        pros = pros[pros["mlbam_id"].notna() & pros["year"].notna()].copy()
+        pros["mlbam_id"] = pros["mlbam_id"].astype(int)
         pros["year"] = pros["year"].astype(int)
         pros_lookup = (
             pros.sort_values("fv", ascending=False)
-            .drop_duplicates(["fg_id", "year"])
-            .set_index(["fg_id", "year"])[["fv", "top_100"]]
+            .drop_duplicates(["mlbam_id", "year"])
+            .set_index(["mlbam_id", "year"])[["fv", "top_100"]]
             .to_dict("index")
         )
 
     recs = []
-    for (pid, yr), g in milb.groupby(["fg_id", "Season"], sort=False):
+    for (pid, yr), g in milb.groupby(["mlbam_id", "Season"], sort=False):
         pa_arr = g["PA"].values
         lvl_w = g["Level"].map(_LEVEL_WEIGHT).values
         w = pa_arr * lvl_w
@@ -515,7 +515,7 @@ def _load_batter_feature_table() -> pd.DataFrame:
         d_babip = wavg("d_BABIP", 0.0)
 
         recs.append({
-            "fg_id": pid,
+            "mlbam_id": pid,
             "Season": yr,
             "tot_pa": tot_pa,
             "upper_pa": upper_pa,
@@ -551,13 +551,13 @@ def _load_mlb_bat_outcomes() -> pd.DataFrame:
         return _mlb_bat_outcomes_cache
     mlb = pd.read_csv(
         _MLB_BATTING_PATH,
-        usecols=["IDfg", "Season", "PA", "BB%", "K%", "ISO"],
+        usecols=["mlbam_id", "Season", "PA", "BB%", "K%", "ISO"],
         low_memory=False,
     )
     mlb = mlb[(mlb["Season"] >= 2016) & (mlb["PA"] > 0)].copy()
-    mlb["IDfg"] = pd.to_numeric(mlb["IDfg"], errors="coerce")
-    mlb = mlb[mlb["IDfg"].notna()].copy()
-    mlb["IDfg"] = mlb["IDfg"].astype(int)
+    mlb["mlbam_id"] = pd.to_numeric(mlb["mlbam_id"], errors="coerce")
+    mlb = mlb[mlb["mlbam_id"].notna()].copy()
+    mlb["mlbam_id"] = mlb["mlbam_id"].astype(int)
     _mlb_bat_outcomes_cache = mlb
     return _mlb_bat_outcomes_cache
 
@@ -573,11 +573,11 @@ def _get_trained_batter_models(max_outcome_year: int) -> Dict[str, Tuple[Any, An
         return {}
 
     sub = feat[(feat["Season"] >= 2015) & (feat["Season"] <= cap_yr - 1) & (feat["tot_pa"] >= 80.0)].copy()
-    mlb_by_id = {int(pid): g for pid, g in mlb[mlb["Season"] <= cap_yr].groupby("IDfg")}
+    mlb_by_id = {int(pid): g for pid, g in mlb[mlb["Season"] <= cap_yr].groupby("mlbam_id")}
 
     targets = []
     for _, r in sub.iterrows():
-        pid = int(r["fg_id"])
+        pid = int(r["mlbam_id"])
         yr = int(r["Season"])
         g_m = mlb_by_id.get(pid)
         if g_m is None:
@@ -589,7 +589,7 @@ def _get_trained_batter_models(max_outcome_year: int) -> Dict[str, Tuple[Any, An
             continue
         w = fut["PA"].values
         targets.append({
-            "fg_id": pid,
+            "mlbam_id": pid,
             "Season": yr,
             "mlb_pa": pa_sum,
             "y_BB%": float(np.average(fut["BB%"], weights=w)),
@@ -600,7 +600,7 @@ def _get_trained_batter_models(max_outcome_year: int) -> Dict[str, Tuple[Any, An
     if len(targets) < 100:
         return {}
 
-    train_df = sub.merge(pd.DataFrame(targets), on=["fg_id", "Season"])
+    train_df = sub.merge(pd.DataFrame(targets), on=["mlbam_id", "Season"])
     w_tr = np.sqrt(train_df["mlb_pa"].values)
 
     models: Dict[str, Tuple[Any, Any]] = {}
@@ -637,7 +637,7 @@ def load_milb_batter_priors(
     lookback_years: int = 2,
 ) -> Dict[int, Dict[str, Any]]:
     """
-    Return `{fg_id: {"BB%": float, "K%": float, "ISO": float, "equiv_pa": float,
+    Return `{mlbam_id: {"BB%": float, "K%": float, "ISO": float, "equiv_pa": float,
     "recent_milb_pa": float}}` predicted by the Ridge + Monotonic GBDT ensemble
     for batters with MiLB PA in `[cutoff_year - lookback_years + 1, cutoff_year]`.
     """
@@ -669,7 +669,7 @@ def load_milb_batter_priors(
     sub["pred_ISO"] = np.clip(0.5 * mr_iso.predict(sub[_BAT_RIDGE_COLS]) + 0.5 * mg_iso.predict(sub[_BAT_GBDT_COLS]), 0.06, 0.29)
 
     priors: Dict[int, Dict[str, Any]] = {}
-    for fg_id, grp in sub.groupby("fg_id", sort=False):
+    for mlbam_id, grp in sub.groupby("mlbam_id", sort=False):
         rec_w = np.where(grp["Season"].values == int(cutoff_year), 1.0, 0.45)
         w = grp["equiv_pa_szn"].values * rec_w
         tot_w = float(w.sum())
@@ -679,7 +679,7 @@ def load_milb_batter_priors(
         cutoff_rows = grp[grp["Season"] == int(cutoff_year)]
         recent_upper_pa = float(cutoff_rows["upper_pa"].sum()) if not cutoff_rows.empty else 0.0
 
-        priors[int(fg_id)] = {
+        priors[int(mlbam_id)] = {
             "BB%": float(np.average(grp["pred_BB%"].values, weights=w)),
             "K%": float(np.average(grp["pred_K%"].values, weights=w)),
             "ISO": float(np.average(grp["pred_ISO"].values, weights=w)),
@@ -694,8 +694,8 @@ def load_milb_batter_priors(
 _upper_pa_lookup_cache: Dict[Tuple[int, int], float] | None = None
 
 
-def get_milb_upper_pa(fg_id: int, season: int) -> float:
-    """Fast O(1) lookup of AAA/AA/A+ MiLB PA for `(fg_id, season)` without training models."""
+def get_milb_upper_pa(mlbam_id: int, season: int) -> float:
+    """Fast O(1) lookup of AAA/AA/A+ MiLB PA for `(mlbam_id, season)` without training models."""
     global _upper_pa_lookup_cache
     if _upper_pa_lookup_cache is None:
         feat = _load_batter_feature_table()
@@ -703,17 +703,17 @@ def get_milb_upper_pa(fg_id: int, season: int) -> float:
             _upper_pa_lookup_cache = {}
         else:
             _upper_pa_lookup_cache = {
-                (int(r["fg_id"]), int(r["Season"])): float(r["upper_pa"])
-                for _, r in feat[["fg_id", "Season", "upper_pa"]].iterrows()
+                (int(r["mlbam_id"]), int(r["Season"])): float(r["upper_pa"])
+                for _, r in feat[["mlbam_id", "Season", "upper_pa"]].iterrows()
             }
-    return _upper_pa_lookup_cache.get((int(fg_id), int(season)), 0.0)
+    return _upper_pa_lookup_cache.get((int(mlbam_id), int(season)), 0.0)
 
 
 _upper_ip_lookup_cache: Dict[Tuple[int, int], float] | None = None
 
 
-def get_milb_upper_ip(fg_id: int, season: int) -> float:
-    """Fast O(1) lookup of AAA/AA/A+ MiLB IP for `(fg_id, season)` without training models."""
+def get_milb_upper_ip(mlbam_id: int, season: int) -> float:
+    """Fast O(1) lookup of AAA/AA/A+ MiLB IP for `(mlbam_id, season)` without training models."""
     global _upper_ip_lookup_cache
     if _upper_ip_lookup_cache is None:
         feat = _load_feature_table()
@@ -721,7 +721,7 @@ def get_milb_upper_ip(fg_id: int, season: int) -> float:
             _upper_ip_lookup_cache = {}
         else:
             _upper_ip_lookup_cache = {
-                (int(r["fg_id"]), int(r["Season"])): float(r["upper_ip"])
-                for _, r in feat[["fg_id", "Season", "upper_ip"]].iterrows()
+                (int(r["mlbam_id"]), int(r["Season"])): float(r["upper_ip"])
+                for _, r in feat[["mlbam_id", "Season", "upper_ip"]].iterrows()
             }
-    return _upper_ip_lookup_cache.get((int(fg_id), int(season)), 0.0)
+    return _upper_ip_lookup_cache.get((int(mlbam_id), int(season)), 0.0)

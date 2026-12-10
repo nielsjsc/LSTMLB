@@ -26,7 +26,7 @@ from .config import CURRENT_YEAR, logger
 
 def normalize_contract_status(df: pd.DataFrame) -> pd.DataFrame:
     """Normalize raw contract statuses into canonical valuation status labels."""
-    result_df = df.copy().sort_values(["IDfg", "Year"])
+    result_df = df.copy().sort_values(["mlbam_id", "Year"])
 
     contract_indicators = (
         "ACTIVE", "INJURED", "RESERVE", "RETAINED", "DEFERRED",
@@ -244,10 +244,10 @@ def normalize_contract_status(df: pd.DataFrame) -> pd.DataFrame:
         return "Unknown"
 
     groups = []
-    for player_id, group in result_df.groupby("IDfg"):
+    for player_id, group in result_df.groupby("mlbam_id"):
         processed = _prep_group(group)
-        if "IDfg" not in processed.columns:
-            processed["IDfg"] = player_id
+        if "mlbam_id" not in processed.columns:
+            processed["mlbam_id"] = player_id
         groups.append(processed)
     result_df = pd.concat(groups, ignore_index=True)
     result_df["Normalized_Status"] = result_df.apply(_normalize_single_status, axis=1)
@@ -260,11 +260,11 @@ def normalize_contract_status(df: pd.DataFrame) -> pd.DataFrame:
 def check_none_statuses(contract_data: pd.DataFrame) -> list[dict]:
     """Identify any players still missing `Normalized_Status` on their latest row."""
     problems = []
-    for player_id, player_data in contract_data.groupby("IDfg"):
+    for player_id, player_data in contract_data.groupby("mlbam_id"):
         player_data = player_data.sort_values("Year")
         if pd.isna(player_data.iloc[-1]["Normalized_Status"]):
             problems.append({
-                "IDfg": player_id,
+                "mlbam_id": player_id,
                 "Name": player_data.iloc[0].get("Name", "?"),
                 "Latest Year": int(player_data["Year"].max()),
             })
@@ -521,22 +521,22 @@ def generate_contract_timeline(df: pd.DataFrame, current_year: int = CURRENT_YEA
         return player_rows
 
     groups = []
-    for player_id, group in result_df.groupby("IDfg"):
+    for player_id, group in result_df.groupby("mlbam_id"):
         processed = _process_player(group)
-        if "IDfg" not in processed.columns:
-            processed["IDfg"] = player_id
+        if "mlbam_id" not in processed.columns:
+            processed["mlbam_id"] = player_id
         groups.append(processed)
     result_df = pd.concat(groups, ignore_index=True)
-    return result_df.sort_values(["IDfg", "Year"]).reset_index(drop=True)
+    return result_df.sort_values(["mlbam_id", "Year"]).reset_index(drop=True)
 
 
 def validate_fa_years(contract_timeline: pd.DataFrame) -> list[dict]:
     """Verify every player has an explicit Free Agent transition year."""
     missing_fa = []
-    for idfg, group in contract_timeline.groupby("IDfg"):
+    for idfg, group in contract_timeline.groupby("mlbam_id"):
         if not (group["Normalized_Status"] == "Free Agent").any():
             missing_fa.append({
-                "IDfg": idfg,
+                "mlbam_id": idfg,
                 "Player": group["Name"].iloc[0] if "Name" in group.columns else "?",
                 "Last Status": group.sort_values("Year")["Normalized_Status"].iloc[-1],
                 "Last Year": int(group["Year"].max()),
@@ -551,7 +551,7 @@ def extend_fa_timeline(timeline_df: pd.DataFrame) -> pd.DataFrame:
     timeline_df = timeline_df.copy()
     fa_years = (
         timeline_df[timeline_df["Normalized_Status"] == "Free Agent"]
-        .groupby("IDfg")["Year"]
+        .groupby("mlbam_id")["Year"]
         .min()
         .reset_index()
     )
@@ -561,8 +561,8 @@ def extend_fa_timeline(timeline_df: pd.DataFrame) -> pd.DataFrame:
     role_col = "player_role" if "player_role" in timeline_df.columns else "position_group"
     future_rows = []
     for _, row in fa_years.iterrows():
-        idfg = row["IDfg"]
-        p_rows = timeline_df[timeline_df["IDfg"] == idfg]
+        idfg = row["mlbam_id"]
+        p_rows = timeline_df[timeline_df["mlbam_id"] == idfg]
         player_info = p_rows.iloc[0]
         max_year = int(p_rows["Year"].max())
         role_val = player_info.get(role_col, "Batter")
@@ -570,7 +570,7 @@ def extend_fa_timeline(timeline_df: pd.DataFrame) -> pd.DataFrame:
         for year in range(max_year + 1, 2041):
             rec = {
                 "Name": player_info.get("Name", ""),
-                "IDfg": idfg,
+                "mlbam_id": idfg,
                 "player_role": role_val,
                 "position_group": role_val,
                 "Year": year,
@@ -589,7 +589,7 @@ def extend_fa_timeline(timeline_df: pd.DataFrame) -> pd.DataFrame:
         extended = timeline_df
 
     return (
-        extended.sort_values(["IDfg", "Year"])
-        .drop_duplicates(subset=["IDfg", "Year"], keep="first")
+        extended.sort_values(["mlbam_id", "Year"])
+        .drop_duplicates(subset=["mlbam_id", "Year"], keep="first")
         .reset_index(drop=True)
     )

@@ -31,7 +31,7 @@ import numpy as np
 import pandas as pd
 from scipy.stats import norm
 
-from core.id_crosswalk import get_crosswalk, normalize_team_code
+from core.player_utils import extract_mlbam_from_url, normalize_team_code
 from .config import CURRENT_YEAR, Config, logger
 
 _PITCHER_POSITIONS = {"P", "RHP", "LHP", "SP", "RP", "SRHP", "SLHP"}
@@ -223,8 +223,8 @@ def compute_single_prospect_valuation(
     }
 
 
-def _load_first_mlb_season_by_fg() -> dict[int, int]:
-    """Return `{fg_id_int: first_mlb_season}` across historical + current-season MLB files."""
+def _load_first_mlb_season_by_mlbam() -> dict[int, int]:
+    """Return `{mlbam_id: first_mlb_season}` across historical + current-season MLB files."""
     first_season: dict[int, int] = {}
     candidates = [
         Config.Paths.HISTORIC_BATTING_FILE_CLASSIC,
@@ -236,68 +236,41 @@ def _load_first_mlb_season_by_fg() -> dict[int, int]:
         if not path.exists():
             continue
         try:
-            df = pd.read_csv(path, usecols=["IDfg", "Season", "G"], low_memory=False)
-            df["IDfg"] = pd.to_numeric(df["IDfg"], errors="coerce")
+            df = pd.read_csv(path, usecols=["mlbam_id", "Season", "G"], low_memory=False)
+            df["mlbam_id"] = pd.to_numeric(df["mlbam_id"], errors="coerce")
             df["Season"] = pd.to_numeric(df["Season"], errors="coerce")
             df["G"] = pd.to_numeric(df["G"], errors="coerce").fillna(0)
-            df = df[(df["IDfg"].notna()) & (df["Season"].notna()) & (df["G"] >= 1)]
-            for fg_id, min_yr in df.groupby("IDfg")["Season"].min().items():
-                fg = int(fg_id)
+            df = df[(df["mlbam_id"].notna()) & (df["Season"].notna()) & (df["G"] >= 1)]
+            for mid_val, min_yr in df.groupby("mlbam_id")["Season"].min().items():
+                mid = int(mid_val)
                 yr = int(min_yr)
-                if fg not in first_season or yr < first_season[fg]:
-                    first_season[fg] = yr
+                if mid not in first_season or yr < first_season[mid]:
+                    first_season[mid] = yr
         except Exception as exc:
             logger.warning("Could not scan MLB debut years from %s: %s", path.name, exc)
     return first_season
 
 
-def _load_raw_crosswalk_strings() -> dict[int, str]:
-    """
-    Load `mlbam_id -> fg_id_str` preserving `'sa######'` MiLB FanGraphs IDs
-    for pre-debut minor leaguers alongside integer FanGraphs IDs.
-    """
-    mapping: dict[int, str] = {}
-    # Seed with integer crosswalk first
-    mlbam_to_int, _ = get_crosswalk()
-    for m_id, fg_int in mlbam_to_int.items():
-        mapping[int(m_id)] = str(int(fg_int))
-
-    cw_path = Config.Paths.CROSSWALK_FILE
-    if cw_path.exists():
-        cw = pd.read_csv(cw_path, encoding="utf-8-sig", low_memory=False)
-        cw.columns = cw.columns.str.strip()
-        for _, r in cw.iterrows():
-            m_val = pd.to_numeric(r.get("mlbam_id"), errors="coerce")
-            fg_raw = str(r.get("fg_id", "")).strip()
-            if pd.isna(m_val) or not fg_raw or fg_raw.lower() in ("nan", "none"):
-                continue
-            m_int = int(m_val)
-            if fg_raw.endswith(".0"):
-                fg_raw = fg_raw[:-2]
-            if m_int not in mapping:
-                mapping[m_int] = fg_raw
-    return mapping
-
-
-def _load_milb_performance_lookup() -> tuple[dict[tuple[str, int], tuple[float, str]], dict[tuple[str, int], str]]:
+def _load_milb_performance_lookup() -> tuple[dict[tuple[int, int], tuple[float, str]], dict[tuple[int, int], str]]:
     """
     Build MiLB age-adjusted performance modifiers `[0.85, 1.15]` and highest
-    MiLB level per `(fg_id_str, season)` from `MiLB_Hitters.csv` and `MiLB_Pitchers.csv`.
+    MiLB level per `(mlbam_id, season)` from `MiLB_Hitters.csv` and `MiLB_Pitchers.csv`.
     """
-    perf_map: dict[tuple[str, int], tuple[float, str]] = {}
+    perf_map: dict[tuple[int, int], tuple[float, str]] = {}
     level_rank = {"DSL": 1, "ROK": 2, "CPX": 2, "A-": 3, "A (SHORT)": 3, "A": 4, "A+": 5, "AA": 6, "AAA": 7}
 
     hit_path = Config.Paths.DATA_DIR / "MiLB" / "MiLB_Hitters.csv"
     if hit_path.exists():
         try:
-            hdf = pd.read_csv(hit_path, usecols=["PlayerID", "Season", "Level", "Age", "PA", "wRC+"], low_memory=False)
+            hdf = pd.read_csv(hit_path, usecols=["mlbam_id", "Season", "Level", "Age", "PA", "wRC+"], low_memory=False)
             hdf["PA"] = pd.to_numeric(hdf["PA"], errors="coerce").fillna(0.0)
             hdf["wRC+"] = pd.to_numeric(hdf["wRC+"], errors="coerce")
             hdf["Age"] = pd.to_numeric(hdf["Age"], errors="coerce")
             hdf["Season"] = pd.to_numeric(hdf["Season"], errors="coerce")
-            hdf = hdf.dropna(subset=["PlayerID", "Season", "wRC+"])
+            hdf["mlbam_id"] = pd.to_numeric(hdf["mlbam_id"], errors="coerce")
+            hdf = hdf.dropna(subset=["mlbam_id", "Season", "wRC+"])
             hdf = hdf[hdf["PA"] >= 50].copy()
-            hdf["pid"] = hdf["PlayerID"].astype(str).str.strip().str.replace(r"\.0$", "", regex=True)
+            hdf["pid"] = hdf["mlbam_id"].astype(int)
 
             for (pid, season), grp in hdf.groupby(["pid", "Season"]):
                 tot_pa = grp["PA"].sum()
@@ -313,24 +286,25 @@ def _load_milb_performance_lookup() -> tuple[dict[tuple[str, int], tuple[float, 
                 perf_raw = 1.0 + ((wrc - 105.0) / 400.0) + age_bonus
                 sample_wt = min(1.0, tot_pa / 300.0)
                 mod = float(np.clip(1.0 + sample_wt * (perf_raw - 1.0), 0.85, 1.15))
-                perf_map[(str(pid), int(season))] = (mod, lvl)
+                perf_map[(int(pid), int(season))] = (mod, lvl)
         except Exception as exc:
             logger.warning("Could not build MiLB hitter performance modifiers: %s", exc)
 
     pit_path = Config.Paths.DATA_DIR / "MiLB" / "MiLB_Pitchers.csv"
     if pit_path.exists():
         try:
-            pdf = pd.read_csv(pit_path, usecols=["PlayerID", "Season", "Level", "Age", "IP", "xFIP"], low_memory=False)
+            pdf = pd.read_csv(pit_path, usecols=["mlbam_id", "Season", "Level", "Age", "IP", "xFIP"], low_memory=False)
             pdf["IP"] = pd.to_numeric(pdf["IP"], errors="coerce").fillna(0.0)
             pdf["xFIP"] = pd.to_numeric(pdf["xFIP"], errors="coerce")
             pdf["Age"] = pd.to_numeric(pdf["Age"], errors="coerce")
             pdf["Season"] = pd.to_numeric(pdf["Season"], errors="coerce")
-            pdf = pdf.dropna(subset=["PlayerID", "Season", "xFIP"])
+            pdf["mlbam_id"] = pd.to_numeric(pdf["mlbam_id"], errors="coerce")
+            pdf = pdf.dropna(subset=["mlbam_id", "Season", "xFIP"])
             pdf = pdf[pdf["IP"] >= 20].copy()
-            pdf["pid"] = pdf["PlayerID"].astype(str).str.strip().str.replace(r"\.0$", "", regex=True)
+            pdf["pid"] = pdf["mlbam_id"].astype(int)
 
             for (pid, season), grp in pdf.groupby(["pid", "Season"]):
-                if (str(pid), int(season)) in perf_map:
+                if (int(pid), int(season)) in perf_map:
                     continue
                 tot_ip = grp["IP"].sum()
                 if tot_ip < 25:
@@ -344,11 +318,11 @@ def _load_milb_performance_lookup() -> tuple[dict[tuple[str, int], tuple[float, 
                 perf_raw = 1.0 + ((4.20 - xfip) * 0.06) + age_bonus
                 sample_wt = min(1.0, tot_ip / 90.0)
                 mod = float(np.clip(1.0 + sample_wt * (perf_raw - 1.0), 0.85, 1.15))
-                perf_map[(str(pid), int(season))] = (mod, lvl)
+                perf_map[(int(pid), int(season))] = (mod, lvl)
         except Exception as exc:
             logger.warning("Could not build MiLB pitcher performance modifiers: %s", exc)
 
-    highest_level: dict[tuple[str, int], str] = {k: v[1] for k, v in perf_map.items()}
+    highest_level: dict[tuple[int, int], str] = {k: v[1] for k, v in perf_map.items()}
     return perf_map, highest_level
 
 
@@ -381,8 +355,17 @@ def generate_prospect_values(
     df["age"] = dob_age.where(dob_age.notna() & (dob_age.between(15.0, 35.0)), raw_age)
 
     df["mlbam_id"] = df["prospect_url"].map(extract_mlbam_from_url)
-    mlbam_to_fg_str = _load_raw_crosswalk_strings()
-    first_mlb_by_fg = _load_first_mlb_season_by_fg()
+    first_mlb_by_mlbam = _load_first_mlb_season_by_mlbam()
+    # Also mark any prospect already valued in current player_values_complete.csv as has_mlb
+    active_mlb_ids: set[int] = set()
+    pv_path = Config.Paths.OUTPUT_DIR / "player_values_complete.csv"
+    if pv_path.exists():
+        try:
+            pv_cur = pd.read_csv(pv_path, usecols=["mlbam_id", "year", "trade_value"], low_memory=False)
+            pv_cur = pv_cur[(pv_cur["year"] == CURRENT_YEAR) & pv_cur["trade_value"].notna()]
+            active_mlb_ids = set(pd.to_numeric(pv_cur["mlbam_id"], errors="coerce").dropna().astype(int))
+        except Exception:
+            pass
     perf_map, milb_level_map = _load_milb_performance_lookup()
 
     df["org"] = df["team_slug"].map(normalize_team_code)
@@ -395,22 +378,23 @@ def generate_prospect_values(
         yr = int(row["year"])
         mlbam = row["mlbam_id"]
         mlbam_int = int(mlbam) if pd.notna(mlbam) else None
-        fg_str = mlbam_to_fg_str.get(mlbam_int) if mlbam_int is not None else None
 
-        # Check MLB debut status as of `yr` (and overall through CURRENT_YEAR for 2026)
+        # Check MLB debut / active MLB valuation status as of `yr`
         has_mlb = False
-        if fg_str is not None and fg_str.isdigit():
-            first_yr = first_mlb_by_fg.get(int(fg_str))
+        if mlbam_int is not None:
+            first_yr = first_mlb_by_mlbam.get(mlbam_int)
             if first_yr is not None and first_yr <= yr:
+                has_mlb = True
+            elif yr >= CURRENT_YEAR and mlbam_int in active_mlb_ids:
                 has_mlb = True
 
         # Determine MiLB performance modifier & historical level from prior season (yr - 1)
         perf_mod = 1.0
         hist_lvl = None
-        if fg_str is not None:
+        if mlbam_int is not None:
             for check_yr in (yr - 1, yr):
-                if (fg_str, check_yr) in perf_map:
-                    perf_mod, hist_lvl = perf_map[(fg_str, check_yr)]
+                if (mlbam_int, check_yr) in perf_map:
+                    perf_mod, hist_lvl = perf_map[(mlbam_int, check_yr)]
                     break
 
         raw_lvl = str(row.get("level") or "").upper().strip()
@@ -455,7 +439,6 @@ def generate_prospect_values(
 
         rows.append({
             "mlbam_id": mlbam_int,
-            "fg_id": fg_str,
             "player_name": row.get("name", ""),
             "org": row["org"],
             "year": yr,

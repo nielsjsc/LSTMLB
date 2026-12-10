@@ -348,7 +348,7 @@ def filter_data(df: pd.DataFrame, config: DataConfig) -> pd.DataFrame:
 def generate_batter_names(raw_df: pd.DataFrame) -> pd.DataFrame:
     batter_names_path = Path(__file__).parent.parent.parent / 'data' / 'batter_names.csv'
     if not batter_names_path.exists():
-        player_names = pd.DataFrame(raw_df[['Name', 'IDfg']].drop_duplicates()).sort_values('Name')
+        player_names = pd.DataFrame(raw_df[['Name', 'mlbam_id']].drop_duplicates()).sort_values('Name')
         batter_names_path.parent.mkdir(parents=True, exist_ok=True)
         player_names.to_csv(batter_names_path, index=False)
     else:
@@ -358,7 +358,7 @@ def generate_batter_names(raw_df: pd.DataFrame) -> pd.DataFrame:
 def generate_pitcher_names(raw_df: pd.DataFrame) -> pd.DataFrame:
     pitcher_names_path = Path(__file__).parent.parent.parent / 'data' / 'pitcher_names.csv'
     if not pitcher_names_path.exists():
-        player_names = pd.DataFrame(raw_df[['Name', 'IDfg']].drop_duplicates()).sort_values('Name')
+        player_names = pd.DataFrame(raw_df[['Name', 'mlbam_id']].drop_duplicates()).sort_values('Name')
         pitcher_names_path.parent.mkdir(parents=True, exist_ok=True)
         player_names.to_csv(pitcher_names_path, index=False)
     else:

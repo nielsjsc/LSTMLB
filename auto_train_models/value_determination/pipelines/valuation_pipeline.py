@@ -112,25 +112,25 @@ def _export_fielding_projections(
 
     team_map = {}
     if org_data is not None and not org_data.empty:
-        for _, r in org_data.drop_duplicates("IDfg").iterrows():
-            team_map[r["IDfg"]] = r.get("Team", "")
+        for _, r in org_data.drop_duplicates("mlbam_id").iterrows():
+            team_map[r["mlbam_id"]] = r.get("Team", "")
 
     name_map = {}
     if batter_data is not None and not batter_data.empty:
-        for idfg, grp in batter_data.groupby("IDfg"):
+        for idfg, grp in batter_data.groupby("mlbam_id"):
             name_map[idfg] = grp.iloc[0].get("Name", "")
 
     total_games = 150
     innings_per_game = 8.5
     rows = []
     for _, pred in fielding_data.iterrows():
-        idfg = pred["IDfg"]
+        idfg = pred["mlbam_id"]
         pos = pred.get("Pos", "")
         profile = position_profiles.get(idfg, {})
         pos_frac = profile.get(pos, 0.0) if profile else 0.0
         est_games = round(total_games * pos_frac)
         rows.append({
-            "IDfg": idfg,
+            "mlbam_id": idfg,
             "Name": pred.get("Name") or name_map.get(idfg, ""),
             "Year": pred["Year"],
             "Team": team_map.get(idfg, ""),
@@ -163,7 +163,7 @@ def _backfill_proration_for_derived_rows(
     if new_rows.empty:
         return
     use_team = bool(team_games_map and player_team_map)
-    for idfg in new_rows["IDfg"].dropna().astype(int):
+    for idfg in new_rows["mlbam_id"].dropna().astype(int):
         if idfg in proration_dict:
             continue
         rem_frac = remaining_fn(player_team_map.get(idfg), team_games_map) if use_team else 1.0
@@ -222,7 +222,7 @@ def run_valuation_pipeline(
             actual_fielding = pd.read_csv(fld_path, low_memory=False)
 
         team_games_map = fetch_team_games_played(season=CURRENT_YEAR)
-        player_team_map = dict(zip(org_data["IDfg"].astype(int), org_data["Team"]))
+        player_team_map = dict(zip(org_data["mlbam_id"].astype(int), org_data["Team"]))
 
         batter_data, batter_proration = blend_batter_projections(
             batter_data, actual_batting, current_year=CURRENT_YEAR,
@@ -244,7 +244,7 @@ def run_valuation_pipeline(
                 new_bat, batter_proration, team_games_map, player_team_map, _team_remaining_fraction
             )
 
-        cur_bat_ids = batter_data.loc[batter_data["Year"] == CURRENT_YEAR, "IDfg"].dropna().astype(int)
+        cur_bat_ids = batter_data.loc[batter_data["Year"] == CURRENT_YEAR, "mlbam_id"].dropna().astype(int)
         new_fld = derive_missing_fielding_baseline(
             fielding_data, cur_bat_ids, actual_batting, current_year=CURRENT_YEAR, actual_fielding=actual_fielding
         )
@@ -269,8 +269,8 @@ def run_valuation_pipeline(
         war_proration = {**batter_proration, **pitcher_proration}
 
     # ── Step 2: Pitcher playing time & FIP-WAR ───────────────────────────────
-    sp_data = sp_data.merge(org_data[["IDfg", "Team"]], on="IDfg", how="left")
-    rp_data = rp_data.merge(org_data[["IDfg", "Team"]], on="IDfg", how="left")
+    sp_data = sp_data.merge(org_data[["mlbam_id", "Team"]], on="mlbam_id", how="left")
+    rp_data = rp_data.merge(org_data[["mlbam_id", "Team"]], on="mlbam_id", how="left")
 
     hist_fielding = load_fielding_history()
     if is_ros and not actual_fielding.empty:
@@ -310,57 +310,57 @@ def run_valuation_pipeline(
     rp_data = calculate_pitcher_war_dataframe(rp_data, org_data=org_data, role="RP", compute_counting=True)
 
     # Filter pitchers with legacy NL batting history who no longer bat
-    pitcher_idfgs = set(sp_data["IDfg"].unique()) | set(rp_data["IDfg"].unique())
-    pitchers_in_batters = pitcher_idfgs & set(batter_data["IDfg"].unique())
+    pitcher_idfgs = set(sp_data["mlbam_id"].unique()) | set(rp_data["mlbam_id"].unique())
+    pitchers_in_batters = pitcher_idfgs & set(batter_data["mlbam_id"].unique())
     if pitchers_in_batters and Config.Paths.HISTORIC_BATTING_FILE_CLASSIC.exists():
         hist_bat = pd.read_csv(
             Config.Paths.HISTORIC_BATTING_FILE_CLASSIC,
-            usecols=["IDfg", "Season", "PA"],
+            usecols=["mlbam_id", "Season", "PA"],
             low_memory=False,
         )
         hist_bat["PA"] = pd.to_numeric(hist_bat["PA"], errors="coerce").fillna(0)
         recent_batters = set(
             hist_bat.loc[
                 (hist_bat["Season"] >= CURRENT_YEAR - 1) & (hist_bat["PA"] >= 10),
-                "IDfg",
+                "mlbam_id",
             ].unique()
         )
         # Also check current-season actual batting for genuine two-way players (e.g. Ohtani)
         if not actual_batting.empty and "PA" in actual_batting.columns:
             cur_tw = actual_batting.loc[
-                pd.to_numeric(actual_batting["PA"], errors="coerce").fillna(0) >= 10, "IDfg"
+                pd.to_numeric(actual_batting["PA"], errors="coerce").fillna(0) >= 10, "mlbam_id"
             ].dropna().astype(int)
             recent_batters |= set(cur_tw)
         pitchers_to_remove = pitchers_in_batters - recent_batters
         if pitchers_to_remove:
-            batter_data = batter_data[~batter_data["IDfg"].isin(pitchers_to_remove)].copy()
+            batter_data = batter_data[~batter_data["mlbam_id"].isin(pitchers_to_remove)].copy()
 
         # Symmetrically remove primary batters who only pitched mop-up blowout innings (<15 IP, 0 GS)
-        remaining_two_way = (set(sp_data["IDfg"].unique()) | set(rp_data["IDfg"].unique())) & set(batter_data["IDfg"].unique())
+        remaining_two_way = (set(sp_data["mlbam_id"].unique()) | set(rp_data["mlbam_id"].unique())) & set(batter_data["mlbam_id"].unique())
         if remaining_two_way and Config.Paths.HISTORIC_PITCHING_FILE.exists():
             hist_pit_tw = pd.read_csv(
                 Config.Paths.HISTORIC_PITCHING_FILE,
-                usecols=["IDfg", "Season", "IP", "GS"],
+                usecols=["mlbam_id", "Season", "IP", "GS"],
                 low_memory=False,
             )
             hist_pit_tw = hist_pit_tw[hist_pit_tw["Season"] <= CURRENT_YEAR]
             mopup_batters = set()
             for tw_id in remaining_two_way:
-                sub_p = hist_pit_tw[hist_pit_tw["IDfg"] == tw_id]
+                sub_p = hist_pit_tw[hist_pit_tw["mlbam_id"] == tw_id]
                 max_ip = float(pd.to_numeric(sub_p["IP"], errors="coerce").max() or 0.0) if not sub_p.empty else 0.0
                 max_gs = float(pd.to_numeric(sub_p["GS"], errors="coerce").max() or 0.0) if not sub_p.empty else 0.0
                 if max_ip < 15.0 and max_gs < 1.0:
                     mopup_batters.add(int(tw_id))
             if mopup_batters:
-                sp_data = sp_data[~sp_data["IDfg"].isin(mopup_batters)].copy()
-                rp_data = rp_data[~rp_data["IDfg"].isin(mopup_batters)].copy()
+                sp_data = sp_data[~sp_data["mlbam_id"].isin(mopup_batters)].copy()
+                rp_data = rp_data[~rp_data["mlbam_id"].isin(mopup_batters)].copy()
                 logger.info("Removed %d mop-up position players from pitcher projections", len(mopup_batters))
 
     # ── Step 3: Batter playing time, spectrum drift, & WAR ───────────────────
-    batter_data = batter_data.merge(org_data, on="IDfg", how="left", suffixes=("", "_org"))
+    batter_data = batter_data.merge(org_data, on="mlbam_id", how="left", suffixes=("", "_org"))
     batter_data = _apply_park_factors_to_batter_predictions(batter_data)
 
-    batter_ids = batter_data["IDfg"].unique().tolist()
+    batter_ids = batter_data["mlbam_id"].unique().tolist()
     position_profiles = build_position_profiles(
         hist_fielding, hist_batting, batter_ids, cutoff_year=CURRENT_YEAR
     )
@@ -416,13 +416,13 @@ def run_valuation_pipeline(
         salary_clean, sp_data, rp_data, batter_data, org_data=org_data
     )
     if not is_ros:
-        predicted_ids = set(player_predictions["IDfg"].dropna().astype(int))
-        salary_with_id = salary_with_id[salary_with_id["IDfg"].isin(predicted_ids)].copy()
+        predicted_ids = set(player_predictions["mlbam_id"].dropna().astype(int))
+        salary_with_id = salary_with_id[salary_with_id["mlbam_id"].isin(predicted_ids)].copy()
 
     salary_with_id = salary_with_id.drop(columns=["Team"], errors="ignore")
     salary_with_id = salary_with_id.merge(
-        org_data[["IDfg", "Team"]].drop_duplicates("IDfg"),
-        on="IDfg",
+        org_data[["mlbam_id", "Team"]].drop_duplicates("mlbam_id"),
+        on="mlbam_id",
         how="left",
     )
 

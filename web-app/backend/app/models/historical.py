@@ -13,8 +13,7 @@ class HistoricalPlayer(Base):
     __tablename__ = "historical_players"
 
     id = Column(Integer, primary_key=True, autoincrement=True)
-    idfg = Column(Integer, unique=True, index=True, nullable=False)
-    mlbam = Column(Integer, index=True, nullable=True)
+    mlbam = Column(Integer, unique=True, index=True, nullable=False)
     bbref = Column(String, nullable=True)
     name = Column(String, nullable=False)
     name_lower = Column(String, index=True, nullable=False)
@@ -36,12 +35,11 @@ class HistoricalPlayer(Base):
     pitching = Column(JSON, default=list)
 
     def __repr__(self) -> str:
-        return f"<HistoricalPlayer {self.name} (idfg={self.idfg})>"
+        return f"<HistoricalPlayer {self.name} (mlbam={self.mlbam})>"
 
     def to_search_dict(self) -> dict:
         """Lightweight dict for the search endpoint (no season arrays)."""
         return {
-            "idfg": self.idfg,
             "mlbam": self.mlbam,
             "name": self.name,
             "name_lower": self.name_lower,
@@ -55,7 +53,6 @@ class HistoricalPlayer(Base):
     def to_full_dict(self) -> dict:
         """Complete dict matching the original JSON structure for the detail endpoint."""
         return {
-            "idfg": self.idfg,
             "mlbam": self.mlbam,
             "bbref": self.bbref,
             "name": self.name,

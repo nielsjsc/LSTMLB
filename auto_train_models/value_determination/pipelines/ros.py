@@ -101,10 +101,10 @@ POS_TO_GROUP = {
     'C':'catcher','DH':'infield','OF':'outfield','UT':'infield'
 }
 def _resolve_name_from_actuals(idfg, actual_df=None, fallback="Unknown"):
-    if actual_df is None or actual_df.empty or 'IDfg' not in actual_df.columns:
+    if actual_df is None or actual_df.empty or 'mlbam_id' not in actual_df.columns:
         return None
     try:
-        m = actual_df[actual_df['IDfg'].astype(int)==int(idfg)]
+        m = actual_df[actual_df['mlbam_id'].astype(int)==int(idfg)]
         if not m.empty:
             # try Name, player_name, etc
             for col in ('Name','PlayerName','player_name'):
@@ -341,7 +341,7 @@ def _overlay_current_year_rows(
                 result[col] = np.nan
 
     key_col = 'Season' if 'Season' in result.columns else 'Year'
-    if 'IDfg' not in result.columns or key_col not in result.columns:
+    if 'mlbam_id' not in result.columns or key_col not in result.columns:
         return result
 
     # Upcast int columns to float to avoid LossySetitemError
@@ -351,7 +351,7 @@ def _overlay_current_year_rows(
         except Exception:
             pass
 
-    idx_cols = ['IDfg', key_col]
+    idx_cols = ['mlbam_id', key_col]
     if 'Pos' in result.columns and 'Pos' in overlay.columns:
         idx_cols.append('Pos')
     elif 'Role' in result.columns and 'Role' in overlay.columns:
@@ -409,10 +409,10 @@ def build_ros_blended_history_snapshots(
 
     team_games_map = fetch_team_games_played(season=current_year)
     org_data = load_player_orgs()
-    org_data['IDfg'] = pd.to_numeric(org_data['IDfg'], errors='coerce')
-    org_valid = org_data.dropna(subset=['IDfg'])
+    org_data['mlbam_id'] = pd.to_numeric(org_data['mlbam_id'], errors='coerce')
+    org_valid = org_data.dropna(subset=['mlbam_id'])
     player_team_map = dict(zip(
-        org_valid['IDfg'].astype(int),
+        org_valid['mlbam_id'].astype(int),
         org_valid['Team'],
     ))
 
@@ -448,7 +448,7 @@ def build_ros_blended_history_snapshots(
             preseason_fielding_df, actual_batting, current_year=current_year
         )
         # Derive baselines for missing players (e.g. rookies)
-        current_year_ids = actual_batting['IDfg'].dropna().astype(int).unique()
+        current_year_ids = actual_batting['mlbam_id'].dropna().astype(int).unique()
         missing_fielding_df = derive_missing_fielding_baseline(
             preseason_fielding_df, current_year_ids, actual_batting, current_year
         )
@@ -518,39 +518,39 @@ def build_ros_blended_history_snapshots(
     # Marcel run weights them by real sample size when the snapshot is used as
     # Y-1 history.  Stamp actual_pa onto each overlay batter row.
     actual_pa_map = {
-        int(r['IDfg']): _safe_float(r.get('PA', 0)) or 0.0
+        int(r['mlbam_id']): _safe_float(r.get('PA', 0)) or 0.0
         for _, r in actual_batting.iterrows()
-        if pd.notna(r.get('IDfg'))
+        if pd.notna(r.get('mlbam_id'))
     }
     if 'PA' in batter_overlay.columns:
-        batter_overlay['PA'] = batter_overlay['IDfg'].map(
+        batter_overlay['PA'] = batter_overlay['mlbam_id'].map(
             lambda idfg: actual_pa_map.get(int(idfg), 0.0)
             if pd.notna(idfg) else 0.0
         )
 
     actual_g_map = {
-        int(r['IDfg']): _safe_float(r.get('G', 0)) or 0.0
+        int(r['mlbam_id']): _safe_float(r.get('G', 0)) or 0.0
         for _, r in actual_batting.iterrows()
-        if pd.notna(r.get('IDfg'))
+        if pd.notna(r.get('mlbam_id'))
     }
     if not fielding_overlay.empty:
         # Stamp actual Games so Marcel sees real sample size
-        fielding_overlay['G'] = fielding_overlay['IDfg'].map(
+        fielding_overlay['G'] = fielding_overlay['mlbam_id'].map(
             lambda idfg: actual_g_map.get(int(idfg), 0.0)
             if pd.notna(idfg) else 0.0
         )
 
     actual_ip_map = {
-        int(r['IDfg']): _safe_float(r.get('IP', 0)) or 0.0
+        int(r['mlbam_id']): _safe_float(r.get('IP', 0)) or 0.0
         for _, r in actual_pitching.iterrows()
-        if pd.notna(r.get('IDfg'))
+        if pd.notna(r.get('mlbam_id'))
     }
     pitcher_overlay = pd.concat([
         blended_sp_df[blended_sp_df['Year'] == current_year].copy(),
         blended_rp_df[blended_rp_df['Year'] == current_year].copy(),
     ], ignore_index=True)
     if 'IP' in pitcher_overlay.columns:
-        pitcher_overlay['IP'] = pitcher_overlay['IDfg'].map(
+        pitcher_overlay['IP'] = pitcher_overlay['mlbam_id'].map(
             lambda idfg: actual_ip_map.get(int(idfg), 0.0)
             if pd.notna(idfg) else 0.0
         )
@@ -584,42 +584,17 @@ def _load_current_year_batter_xstats(current_year: int) -> pd.DataFrame:
     if 'Year' not in statcast_expected.columns:
         statcast_expected['Year'] = current_year
 
-    # Map MLBAM IDs → FanGraphs IDs if IDfg is absent
-    if 'IDfg' not in statcast_expected.columns:
+    # Map MLBAM IDs → FanGraphs IDs if mlbam_id is absent
+    if 'mlbam_id' not in statcast_expected.columns:
         mlb_id_col = next(
             (c for c in ('player_id', 'mlbam_id', 'playerid')
              if c in statcast_expected.columns),
             None,
         )
-        if mlb_id_col is not None:
-            statcast_expected[mlb_id_col] = pd.to_numeric(
+        if mlb_id_col is not None and mlb_id_col != 'mlbam_id':
+            statcast_expected['mlbam_id'] = pd.to_numeric(
                 statcast_expected[mlb_id_col], errors='coerce'
             )
-            try:
-                crosswalk_path = Config.Paths.CROSSWALK_FILE
-                if crosswalk_path.exists():
-                    cross = pd.read_csv(crosswalk_path, low_memory=False)
-                    mlbam_col = next(
-                        (c for c in cross.columns
-                         if c.lower() in ('mlbam_id', 'player_id', 'mlbamid')),
-                        None,
-                    )
-                    fg_col = next(
-                        (c for c in cross.columns
-                         if c.lower() in ('fg_id', 'fgid')),
-                        None,
-                    )
-                    if mlbam_col and fg_col:
-                        cross[mlbam_col] = pd.to_numeric(cross[mlbam_col], errors='coerce')
-                        cross[fg_col]    = pd.to_numeric(cross[fg_col],    errors='coerce')
-                        cross = cross.dropna(subset=[mlbam_col, fg_col])
-                        mapping = dict(zip(
-                            cross[mlbam_col].astype(int),
-                            cross[fg_col].astype(int),
-                        ))
-                        statcast_expected['IDfg'] = statcast_expected[mlb_id_col].map(mapping)
-            except Exception:
-                pass
 
     def _find_col(df, token):
         token = token.lower()
@@ -640,7 +615,7 @@ def _load_current_year_batter_xstats(current_year: int) -> pd.DataFrame:
         if sc_col in statcast_expected.columns and x_col not in statcast_expected.columns:
             statcast_expected[x_col] = statcast_expected[sc_col]
 
-    keep = ['IDfg', 'Year']
+    keep = ['mlbam_id', 'Year']
     for col in statcast_expected.columns:
         cl = col.lower()
         if (cl.startswith('x') or 'expected' in cl or cl.startswith('sc_est')
@@ -648,9 +623,9 @@ def _load_current_year_batter_xstats(current_year: int) -> pd.DataFrame:
             keep.append(col)
 
     statcast_expected = statcast_expected[[c for c in keep if c in statcast_expected.columns]]
-    statcast_expected['IDfg'] = pd.to_numeric(statcast_expected['IDfg'], errors='coerce')
-    statcast_expected = statcast_expected.dropna(subset=['IDfg'])
-    statcast_expected['IDfg'] = statcast_expected['IDfg'].astype(int)
+    statcast_expected['mlbam_id'] = pd.to_numeric(statcast_expected['mlbam_id'], errors='coerce')
+    statcast_expected = statcast_expected.dropna(subset=['mlbam_id'])
+    statcast_expected['mlbam_id'] = statcast_expected['mlbam_id'].astype(int)
     return statcast_expected
 
 
@@ -700,13 +675,13 @@ def load_current_season_actuals(current_year=None):
 
     bat_current = bat_current.copy()
     pit_current = pit_current.copy()
-    bat_current['IDfg'] = pd.to_numeric(bat_current['IDfg'], errors='coerce')
-    pit_current['IDfg'] = pd.to_numeric(pit_current['IDfg'], errors='coerce')
+    bat_current['mlbam_id'] = pd.to_numeric(bat_current['mlbam_id'], errors='coerce')
+    pit_current['mlbam_id'] = pd.to_numeric(pit_current['mlbam_id'], errors='coerce')
     bat_current['Year'] = bat_current['Season']
 
     xstats = _load_current_year_batter_xstats(actual_year)
     if not xstats.empty:
-        bat_current = bat_current.merge(xstats, on=['IDfg', 'Year'], how='left')
+        bat_current = bat_current.merge(xstats, on=['mlbam_id', 'Year'], how='left')
 
     # Derive HBP% from counting stats
     for df_actual, pa_col in [(bat_current, 'PA'), (pit_current, 'TBF')]:
@@ -830,7 +805,7 @@ def blend_batter_projections(
         actual_batting:  Current-season FanGraphs batting DataFrame.
         current_year:    Season to prorate (default CURRENT_YEAR).
         team_games_map:  Dict mapping team abbreviation → games played this season.
-        player_team_map: Dict mapping IDfg → team abbreviation.
+        player_team_map: Dict mapping mlbam_id → team abbreviation.
 
     Returns:
         Tuple (preseason_df unchanged, war_proration_info)
@@ -844,16 +819,16 @@ def blend_batter_projections(
     war_proration = {}
 
     actual_lookup = {
-        int(row['IDfg']): row
+        int(row['mlbam_id']): row
         for _, row in actual_batting.iterrows()
-        if pd.notna(row['IDfg'])
+        if pd.notna(row['mlbam_id'])
     }
 
     current_mask = df['Year'] == current_year
     prorated     = 0
 
     for idx in df.index[current_mask]:
-        idfg   = int(df.at[idx, 'IDfg'])
+        idfg   = int(df.at[idx, 'mlbam_id'])
         actual = actual_lookup.get(idfg)
 
         if use_team_remaining:
@@ -925,7 +900,7 @@ def blend_pitcher_projections(
         actual_pitching: Current-season FanGraphs pitching DataFrame.
         current_year:    Season to blend (default CURRENT_YEAR).
         team_games_map:  Dict mapping team abbreviation → games played.
-        player_team_map: Dict mapping IDfg → team abbreviation.
+        player_team_map: Dict mapping mlbam_id → team abbreviation.
 
     Returns:
         Tuple (blended_sp_df, blended_rp_df, war_proration_info)
@@ -955,9 +930,9 @@ def blend_pitcher_projections(
     rp_df = _map_next_year(rp_df)
 
     actual_lookup = {
-        int(row['IDfg']): row
+        int(row['mlbam_id']): row
         for _, row in actual_pitching.iterrows()
-        if pd.notna(row['IDfg'])
+        if pd.notna(row['mlbam_id'])
     }
 
     blended_count = 0
@@ -971,7 +946,7 @@ def blend_pitcher_projections(
 
         for idx in df.index[current_mask]:
             pred_row = df.loc[idx]
-            idfg     = int(pred_row['IDfg'])
+            idfg     = int(pred_row['mlbam_id'])
             actual   = actual_lookup.get(idfg)
 
             if use_team_remaining:
@@ -1080,19 +1055,19 @@ def derive_missing_batter_baselines(
     next_year = current_year + 1
     empty = batter_data.iloc[0:0].copy()
  
-    if 'Year' not in batter_data.columns or 'IDfg' not in batter_data.columns:
+    if 'Year' not in batter_data.columns or 'mlbam_id' not in batter_data.columns:
         return empty
  
     cur_ids = set(
-        batter_data.loc[batter_data['Year'] == current_year, 'IDfg']
+        batter_data.loc[batter_data['Year'] == current_year, 'mlbam_id']
         .dropna().astype(int)
     )
     next_df = batter_data[batter_data['Year'] == next_year].copy()
     if next_df.empty:
         return empty
  
-    next_df['IDfg'] = next_df['IDfg'].astype(int)
-    missing = next_df[~next_df['IDfg'].isin(cur_ids)].copy()
+    next_df['mlbam_id'] = next_df['mlbam_id'].astype(int)
+    missing = next_df[~next_df['mlbam_id'].isin(cur_ids)].copy()
     if missing.empty:
         return empty
  
@@ -1164,19 +1139,19 @@ def derive_missing_pitcher_baselines(
     next_year = current_year + 1
     empty = pitcher_df.iloc[0:0].copy()
  
-    if 'Year' not in pitcher_df.columns or 'IDfg' not in pitcher_df.columns:
+    if 'Year' not in pitcher_df.columns or 'mlbam_id' not in pitcher_df.columns:
         return empty
  
     cur_ids = set(
-        pitcher_df.loc[pitcher_df['Year'] == current_year, 'IDfg']
+        pitcher_df.loc[pitcher_df['Year'] == current_year, 'mlbam_id']
         .dropna().astype(int)
     )
     next_df = pitcher_df[pitcher_df['Year'] == next_year].copy()
     if next_df.empty:
         return empty
  
-    next_df['IDfg'] = next_df['IDfg'].astype(int)
-    missing = next_df[~next_df['IDfg'].isin(cur_ids)].copy()
+    next_df['mlbam_id'] = next_df['mlbam_id'].astype(int)
+    missing = next_df[~next_df['mlbam_id'].isin(cur_ids)].copy()
     if missing.empty:
         return empty
  
@@ -1271,8 +1246,8 @@ def reduce_to_remaining_season(
     rather than re-multiplying by remaining_fraction.
 
     Args:
-        df:            Prediction DataFrame (must have IDfg, Year columns).
-        war_proration: Dict mapping IDfg → {actual_war, remaining_fraction}.
+        df:            Prediction DataFrame (must have mlbam_id, Year columns).
+        war_proration: Dict mapping mlbam_id → {actual_war, remaining_fraction}.
         current_year:  Season to reduce.
         player_type:   'batter' or 'pitcher'.
 
@@ -1296,7 +1271,7 @@ def reduce_to_remaining_season(
     current_mask = df['Year'] == current_year
     for idx in df.index[current_mask]:
         try:
-            idfg = int(df.at[idx, 'IDfg'])
+            idfg = int(df.at[idx, 'mlbam_id'])
         except (ValueError, TypeError):
             continue
 
@@ -1343,8 +1318,8 @@ def prorate_current_year_war(df, war_proration, current_year=None):
     Future years (Year > current_year) are untouched.
 
     Args:
-        df:            DataFrame with IDfg, Year, WAR columns.
-        war_proration: Dict mapping IDfg → {actual_war, remaining_fraction,
+        df:            DataFrame with mlbam_id, Year, WAR columns.
+        war_proration: Dict mapping mlbam_id → {actual_war, remaining_fraction,
                        playing_time_reduced (optional)}.
         current_year:  Season to prorate (default CURRENT_YEAR).
 
@@ -1360,7 +1335,7 @@ def prorate_current_year_war(df, war_proration, current_year=None):
     current_mask = df['Year'] == current_year
     for idx in df.index[current_mask]:
         try:
-            idfg = int(df.at[idx, 'IDfg'])
+            idfg = int(df.at[idx, 'mlbam_id'])
         except (ValueError, TypeError):
             continue
 
@@ -1394,8 +1369,8 @@ def prorate_current_year_salary(df, war_proration, current_year=None):
     Future years are untouched.
 
     Args:
-        df:            DataFrame with IDfg, Year, contract_value columns.
-        war_proration: Dict mapping IDfg → {remaining_fraction, ...}.
+        df:            DataFrame with mlbam_id, Year, contract_value columns.
+        war_proration: Dict mapping mlbam_id → {remaining_fraction, ...}.
         current_year:  Season to prorate (default CURRENT_YEAR).
 
     Returns:
@@ -1415,7 +1390,7 @@ def prorate_current_year_salary(df, war_proration, current_year=None):
     current_mask = df['Year'] == current_year
     for idx in df.index[current_mask]:
         try:
-            idfg = int(df.at[idx, 'IDfg'])
+            idfg = int(df.at[idx, 'mlbam_id'])
         except (ValueError, TypeError):
             continue
 
@@ -1461,9 +1436,9 @@ def blend_fielding_projections(fielding_df, actual_batting, current_year=None):
 
     Args:
         fielding_df:    Preseason fielding prediction DataFrame with columns
-                        IDfg, Year, sc_total_runs/150.
+                        mlbam_id, Year, sc_total_runs/150.
         actual_batting: Current-season FanGraphs batting DataFrame
-                        (must include IDfg, G, Fld).
+                        (must include mlbam_id, G, Fld).
         current_year:   Season to blend (default CURRENT_YEAR).
 
     Returns:
@@ -1487,7 +1462,7 @@ def blend_fielding_projections(fielding_df, actual_batting, current_year=None):
 
     actual_lookup = {}
     for _, row in actual_batting.iterrows():
-        idfg  = row.get('IDfg')
+        idfg  = row.get('mlbam_id')
         if pd.isna(idfg):
             continue
         fld   = _safe_float(row.get('Fld'))
@@ -1497,7 +1472,7 @@ def blend_fielding_projections(fielding_df, actual_batting, current_year=None):
 
     blended_count = 0
     for idx in df.index[current_mask]:
-        idfg        = int(df.at[idx, 'IDfg'])
+        idfg        = int(df.at[idx, 'mlbam_id'])
         actual_data = actual_lookup.get(idfg)
         if actual_data is None:
             continue
@@ -1537,7 +1512,7 @@ def blend_fielding_projections(fielding_df, actual_batting, current_year=None):
 # but fielding_data never got the same treatment. A mid-season call-up
 # (Round 1 predates their debut) ends up with ZERO fielding_data rows for
 # ANY year, so calculate_defensive_value()'s
-#     player_fielding = fielding_data[(IDfg == id) & (Year == year)]
+#     player_fielding = fielding_data[(mlbam_id == id) & (Year == year)]
 # is empty for every year, weighted_fld is permanently 0.0, and Def
 # collapses onto the (also-frozen) positional adjustment alone — the same
 # dead number on every projection row, with no aging curve to move it.
@@ -1572,34 +1547,34 @@ def derive_missing_fielding_baseline(
         current_year = CURRENT_YEAR
 
     empty = fielding_df.iloc[0:0].copy()
-    if 'Year' not in fielding_df.columns or 'IDfg' not in fielding_df.columns:
+    if 'Year' not in fielding_df.columns or 'mlbam_id' not in fielding_df.columns:
         return empty
 
     next_year = current_year + 1
     id_set    = {int(i) for i in current_year_ids if pd.notna(i)}
 
     cur_ids = set(
-        fielding_df.loc[fielding_df['Year'] == current_year, 'IDfg']
+        fielding_df.loc[fielding_df['Year'] == current_year, 'mlbam_id']
         .dropna().astype(int)
     )
     # All IDs that ever appear in fielding file (any year)
-    all_fielding_ids = set(fielding_df['IDfg'].dropna().astype(int).unique())
+    all_fielding_ids = set(fielding_df['mlbam_id'].dropna().astype(int).unique())
 
     next_df = fielding_df[fielding_df['Year'] == next_year].copy()
     if not next_df.empty:
-        next_df['IDfg'] = next_df['IDfg'].astype(int)
+        next_df['mlbam_id'] = next_df['mlbam_id'].astype(int)
         missing = next_df[
-            next_df['IDfg'].isin(id_set) & ~next_df['IDfg'].isin(cur_ids)
+            next_df['mlbam_id'].isin(id_set) & ~next_df['mlbam_id'].isin(cur_ids)
         ].copy()
     else:
         missing = empty.copy()
 
-    # Real current-season defensive rate, keyed by IDfg
+    # Real current-season defensive rate, keyed by mlbam_id
     actual_lookup = {}
     name_lookup = {}
     age_lookup = {}
     for _, row in actual_batting.iterrows():
-        idfg = row.get('IDfg')
+        idfg = row.get('mlbam_id')
         if pd.isna(idfg):
             continue
         idfg = int(idfg)
@@ -1616,17 +1591,17 @@ def derive_missing_fielding_baseline(
     # Pos lookup from actual_fielding if provided (most innings position)
     pos_lookup = {}
     group_lookup = {}
-    if actual_fielding is not None and not actual_fielding.empty and 'IDfg' in actual_fielding.columns:
+    if actual_fielding is not None and not actual_fielding.empty and 'mlbam_id' in actual_fielding.columns:
         try:
             af = actual_fielding.copy()
-            af['IDfg'] = pd.to_numeric(af['IDfg'], errors='coerce')
-            af = af.dropna(subset=['IDfg'])
-            af['IDfg'] = af['IDfg'].astype(int)
+            af['mlbam_id'] = pd.to_numeric(af['mlbam_id'], errors='coerce')
+            af = af.dropna(subset=['mlbam_id'])
+            af['mlbam_id'] = af['mlbam_id'].astype(int)
             # Expect columns Pos, Inn or INN
             inn_col = next((c for c in ('Inn','INN','InnOuts') if c in af.columns), None)
             pos_col = 'Pos' if 'Pos' in af.columns else None
             if pos_col and inn_col:
-                for pid, sub in af.groupby('IDfg'):
+                for pid, sub in af.groupby('mlbam_id'):
                     if pid not in id_set:
                         continue
                     # pick pos with max innings
@@ -1635,7 +1610,7 @@ def derive_missing_fielding_baseline(
                     pos_lookup[pid] = str(primary)
                     group_lookup[pid] = POS_TO_GROUP.get(str(primary), 'infield')
             elif pos_col:
-                for pid, sub in af.groupby('IDfg'):
+                for pid, sub in af.groupby('mlbam_id'):
                     pos_lookup[pid] = str(sub.iloc[0][pos_col])
                     group_lookup[pid] = POS_TO_GROUP.get(str(sub.iloc[0][pos_col]), 'infield')
         except Exception:
@@ -1647,7 +1622,7 @@ def derive_missing_fielding_baseline(
 
     for _, row in missing.iterrows():
         row  = row.copy()
-        idfg = int(row['IDfg'])
+        idfg = int(row['mlbam_id'])
         handled_ids.add(idfg)
 
         if idfg in actual_lookup:
@@ -1684,7 +1659,7 @@ def derive_missing_fielding_baseline(
         for col in fielding_df.columns:
             base_row[col] = pd.NA
 
-        base_row['IDfg'] = idfg
+        base_row['mlbam_id'] = idfg
         base_row['Year'] = current_year
         base_row['sc_total_runs/150'] = actual_lookup.get(idfg, 0.0)
         base_row['Name'] = name_lookup.get(idfg, f"Unknown ({idfg})")
@@ -1707,9 +1682,9 @@ def derive_missing_fielding_baseline(
         return empty
 
     new_df = pd.DataFrame(new_rows).reset_index(drop=True)
-    # Ensure IDfg int
-    if 'IDfg' in new_df.columns:
-        new_df['IDfg'] = pd.to_numeric(new_df['IDfg'], errors='coerce').astype('Int64')
+    # Ensure mlbam_id int
+    if 'mlbam_id' in new_df.columns:
+        new_df['mlbam_id'] = pd.to_numeric(new_df['mlbam_id'], errors='coerce').astype('Int64')
 
     logger.info(
         f"derive_missing_fielding_baseline: derived {len(new_df)} current-year "
@@ -1738,9 +1713,9 @@ def blend_baserunning_projections(baserunning_df, actual_batting, current_year=N
 
     Args:
         baserunning_df: Preseason baserunning prediction DataFrame with columns
-                        IDfg, Year, sc_baserunning_runner_runs_tot_rate.
+                        mlbam_id, Year, sc_baserunning_runner_runs_tot_rate.
         actual_batting: Current-season FanGraphs batting DataFrame
-                        (must include IDfg, PA, BsR).
+                        (must include mlbam_id, PA, BsR).
         current_year:   Season to blend (default CURRENT_YEAR).
 
     Returns:
@@ -1762,7 +1737,7 @@ def blend_baserunning_projections(baserunning_df, actual_batting, current_year=N
 
     actual_lookup = {}
     for _, row in actual_batting.iterrows():
-        idfg = row.get('IDfg')
+        idfg = row.get('mlbam_id')
         if pd.isna(idfg):
             continue
         bsr = _safe_float(row.get('BsR'))
@@ -1772,7 +1747,7 @@ def blend_baserunning_projections(baserunning_df, actual_batting, current_year=N
 
     blended_count = 0
     for idx in df.index[current_mask]:
-        idfg        = int(df.at[idx, 'IDfg'])
+        idfg        = int(df.at[idx, 'mlbam_id'])
         actual_data = actual_lookup.get(idfg)
         if actual_data is None:
             continue

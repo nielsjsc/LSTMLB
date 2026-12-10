@@ -96,18 +96,18 @@ class Columns:
     """Column name definitions for upstream prediction validation and stat extraction."""
 
     REQUIRED = {
-        "batter_predictions": ["Name", "IDfg", "Age", "wOBA"],
-        "pitcher_predictions": ["Name", "IDfg", "Age", "FIP"],
+        "batter_predictions": ["Name", "mlbam_id", "Age", "wOBA"],
+        "pitcher_predictions": ["Name", "mlbam_id", "Age", "FIP"],
         "salary": ["player_name", "player_id", "payroll_annual", "status"],
     }
 
     HITTER_COLUMNS = [
-        "Name", "Age", "G", "PA", "BB_bat", "K_bat", "IDfg", "BB%", "K%", "AVG", "OBP", "SLG", "wOBA",
+        "Name", "Age", "G", "PA", "BB_bat", "K_bat", "mlbam_id", "BB%", "K%", "AVG", "OBP", "SLG", "wOBA",
         "wRC+", "Bat", "BsR", "Def", "WAR", "HR", "2B", "3B", "SB", "CS", "R", "RBI",
     ]
 
     PITCHER_COLUMNS = [
-        "Name", "Age", "GS", "G", "IP", "BB_pit", "K_pit", "ER_pit", "IDfg", "ERA", "FIP", "K%", "BB%", "WAR",
+        "Name", "Age", "GS", "G", "IP", "BB_pit", "K_pit", "ER_pit", "mlbam_id", "ERA", "FIP", "K%", "BB%", "WAR",
         "HR/FB", "K/9", "BB/9", "HR/9", "FB%", "GB%", "SIERA",
     ]
 
