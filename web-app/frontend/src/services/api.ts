@@ -631,7 +631,7 @@ export interface Prospect {
   }
   
   export const getProspects = async (
-  playerType: 'hitter' | 'pitcher',
+  playerType: 'all' | 'hitter' | 'pitcher' = 'all',
   team?: string,
   position?: string,
   year: number = PROSPECT_DEFAULT_YEAR,

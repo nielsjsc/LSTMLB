@@ -8,7 +8,7 @@ type ViewMode = 'grades' | 'stats' | 'all_stats';
 
 interface ProspectsTableProps {
   data: ProspectResponse;
-  playerType: 'hitter' | 'pitcher';
+  playerType: 'all' | 'hitter' | 'pitcher';
   year: number;
   currentPage: number;
   pageSize?: number;
@@ -105,10 +105,12 @@ const ProspectsTable: React.FC<ProspectsTableProps> = ({
   sortDirection,
   viewMode,
 }) => {
-  const gradeHeaders = playerType === 'hitter' ? HITTER_GRADES : PITCHER_GRADES;
-  const statHeaders = playerType === 'hitter' ? HITTER_STATS : PITCHER_STATS;
+  const gradeHeaders = playerType === 'hitter' ? HITTER_GRADES : playerType === 'pitcher' ? PITCHER_GRADES : [];
+  const statHeaders = playerType === 'hitter' ? HITTER_STATS : playerType === 'pitcher' ? PITCHER_STATS : [];
   const headers =
-    viewMode === 'grades'
+    playerType === 'all'
+      ? CORE_HEADERS
+      : viewMode === 'grades'
       ? [...CORE_HEADERS, ...gradeHeaders]
       : viewMode === 'stats'
       ? [...CORE_HEADERS, ...gradeHeaders, ...statHeaders]

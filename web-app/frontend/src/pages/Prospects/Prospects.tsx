@@ -28,11 +28,16 @@ const ProspectsPage = () => {
 
   const rawYear = Number(searchParams.get('year'));
   const year = PROSPECT_YEARS.includes(rawYear) ? rawYear : PROSPECT_DEFAULT_YEAR;
-  const playerType: 'hitter' | 'pitcher' =
-    searchParams.get('type') === 'pitcher' ? 'pitcher' : 'hitter';
+  const rawType = searchParams.get('type');
+  const playerType: 'all' | 'hitter' | 'pitcher' =
+    rawType === 'hitter' || rawType === 'pitcher' ? rawType : 'all';
   const rawView = searchParams.get('view') as ViewMode | null;
   const viewMode: ViewMode =
-    rawView === 'stats' || rawView === 'all_stats' ? rawView : 'grades';
+    playerType === 'all'
+      ? 'grades'
+      : rawView === 'stats' || rawView === 'all_stats'
+      ? rawView
+      : 'grades';
   const team = searchParams.get('team') || undefined;
   const position = playerType === 'hitter' ? searchParams.get('pos') || undefined : undefined;
   const q = searchParams.get('q') || '';
@@ -106,7 +111,7 @@ const ProspectsPage = () => {
   const handleReset = () => {
     setSearchInput('');
     const next = new URLSearchParams();
-    if (playerType === 'pitcher') next.set('type', 'pitcher');
+    if (playerType !== 'all') next.set('type', playerType);
     setSearchParams(next, { replace: true });
   };
 
@@ -144,11 +149,23 @@ const ProspectsPage = () => {
           {/* Integrated Filter Strip */}
           <div className="space-y-2.5">
             <div className="flex flex-wrap items-center gap-2.5">
-              {/* Hitter / Pitcher segmented toggle */}
+              {/* All / Hitters / Pitchers segmented toggle */}
               <div className="inline-flex rounded-sm border border-slate-300 bg-white p-0.5">
                 <button
                   onClick={() =>
-                    updateParams({ type: undefined, pos: undefined, minIp: undefined, page: undefined })
+                    updateParams({ type: undefined, pos: undefined, view: undefined, minPa: undefined, minIp: undefined, page: undefined })
+                  }
+                  className={`px-3 py-1 rounded-sm text-xs font-semibold transition-colors ${
+                    playerType === 'all'
+                      ? 'bg-navy-700 text-white'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  All
+                </button>
+                <button
+                  onClick={() =>
+                    updateParams({ type: 'hitter', pos: undefined, minIp: undefined, page: undefined })
                   }
                   className={`px-3 py-1 rounded-sm text-xs font-semibold transition-colors ${
                     playerType === 'hitter'
@@ -247,7 +264,8 @@ const ProspectsPage = () => {
               )}
             </div>
 
-            {/* Row 2: View mode & stat sample minimums */}
+            {/* Row 2: View mode & stat sample minimums (shown for Hitters / Pitchers) */}
+            {playerType !== 'all' && (
             <div className="flex flex-wrap items-center gap-3 pt-2 border-t border-slate-200/80">
               <div className="inline-flex rounded-sm border border-slate-300 bg-white p-0.5">
                 {(Object.keys(VIEW_LABELS) as ViewMode[]).map((mode) => (
@@ -302,6 +320,7 @@ const ProspectsPage = () => {
                 </div>
               )}
             </div>
+            )}
           </div>
         </div>
       </div>

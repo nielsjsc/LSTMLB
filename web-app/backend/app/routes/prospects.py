@@ -30,7 +30,7 @@ def is_pitcher(position: str) -> bool:
 
 @router.get("/")
 async def get_prospects(
-    player_type: str = Query(..., description="Either 'hitter' or 'pitcher'"),
+    player_type: str = Query("all", description="'all', 'hitter', or 'pitcher'"),
     year: int = Query(PROSPECT_DEFAULT_YEAR, ge=PROSPECT_YEAR_START, le=PROSPECT_YEAR_END),
     team: Optional[str] = None,
     position: Optional[str] = None,
@@ -102,7 +102,7 @@ async def get_prospects(
 
         if player_type == "pitcher":
             query = query.filter(Prospect.position.ilike("%p%"))
-        else:
+        elif player_type == "hitter":
             query = query.filter(~Prospect.position.ilike("%p%"))
 
         query = query.filter(Prospect.year == year)

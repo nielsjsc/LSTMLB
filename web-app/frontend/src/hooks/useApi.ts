@@ -50,7 +50,7 @@ export function useProjections(params: {
 // ── Prospects ────────────────────────────────────────────────────────────────
 
 export function useProspects(params: {
-  playerType: 'hitter' | 'pitcher';
+  playerType: 'all' | 'hitter' | 'pitcher';
   team?: string;
   position?: string;
   search?: string;
