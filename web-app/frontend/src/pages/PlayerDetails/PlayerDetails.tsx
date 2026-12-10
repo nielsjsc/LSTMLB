@@ -843,7 +843,7 @@ const PlayerDetails: React.FC = () => {
     [fieldingStats]
   );
   const projectedFielding = useMemo(
-    () => fieldingStats.filter((d) => d.is_projection),
+    () => fieldingStats.filter((d) => d.is_projection && d.season > CURRENT_YEAR),
     [fieldingStats]
   );
   const hasFielding = fieldingStats.length > 0;

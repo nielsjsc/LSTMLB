@@ -235,13 +235,17 @@ const CombinedPitchingTable: React.FC<CombinedPitchingTableProps> = ({
   return (
     <div className="bg-white">
       {milbRows.length > 0 && (
-        <div className="flex items-center justify-end px-1 pb-1.5">
+        <div className="flex items-center justify-start pb-2">
           <button
             type="button"
             onClick={() => setShowMinors((v) => !v)}
-            className="text-[11px] font-semibold text-slate-500 hover:text-slate-900 inline-flex items-center gap-1 transition-colors"
+            className={`px-2.5 py-1 rounded-sm border text-xs font-semibold inline-flex items-center gap-1.5 transition-colors ${
+              showMinors
+                ? 'bg-slate-900 border-slate-900 text-white'
+                : 'bg-slate-50 border-slate-300 text-slate-700 hover:bg-slate-100 hover:text-slate-900'
+            }`}
           >
-            <span className="font-mono">{showMinors ? '−' : '+'}</span>
+            <span className="font-mono text-xs leading-none">{showMinors ? '−' : '+'}</span>
             <span>{showMinors ? 'Hide Minors' : `Show Minors (${milbRows.length})`}</span>
           </button>
         </div>

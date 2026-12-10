@@ -1491,69 +1491,98 @@ async def get_player_milb_stats(player_id: str, db: Session = Depends(get_db)):
         # Also try raw player_id as IDfg
         candidate_fgids.append(player_id)
 
+    if player and player.name:
+        # Also resolve pre-debut FanGraphs minor-league IDs (`sa...`) for graduated rookies
+        # whose 2026+ MiLB rows use their numeric MLB IDfg while pre-2026 rows used `sa...`.
+        # Match strictly by exact name (case-insensitive) + birth year (±1 yr) to avoid homonyms.
+        approx_by = None
+        if player.year is not None and player.age is not None:
+            approx_by = int(player.year) - int(round(float(player.age)))
+        for model_cls in (MiLBHittingStats, MiLBPitchingStats):
+            sa_rows = (
+                db.query(model_cls.IDfg, model_cls.season, model_cls.age)
+                .filter(
+                    func.lower(model_cls.name) == player.name.lower(),
+                    model_cls.IDfg.like("sa%"),
+                )
+                .all()
+            )
+            for sa_id, s_yr, s_age in sa_rows:
+                if not sa_id or sa_id in candidate_fgids:
+                    continue
+                if approx_by is not None and s_yr is not None and s_age is not None:
+                    if abs((int(s_yr) - int(round(float(s_age)))) - approx_by) > 1:
+                        continue
+                candidate_fgids.append(str(sa_id))
+
     if not candidate_fgids:
         return {"hitting": [], "pitching": []}
 
-    # Try each candidate until we find stats
     hitting: list[dict] = []
     pitching: list[dict] = []
 
-    for fgid in candidate_fgids:
-        if hitting or pitching:
-            break
+    seen_h: set[tuple] = set()
+    hitting_rows = (
+        db.query(MiLBHittingStats)
+        .filter(MiLBHittingStats.IDfg.in_(candidate_fgids))
+        .order_by(MiLBHittingStats.season.desc(), MiLBHittingStats.level)
+        .all()
+    )
+    for h in hitting_rows:
+        key = (h.season, h.team, h.level)
+        if key in seen_h:
+            continue
+        seen_h.add(key)
+        hitting.append({
+            "season": h.season,
+            "team": h.team,
+            "level": h.level,
+            "age": h.age,
+            "pa": h.pa,
+            "bb_pct": round(h.bb_pct * 100, 1) if h.bb_pct is not None else None,
+            "k_pct": round(h.k_pct * 100, 1) if h.k_pct is not None else None,
+            "avg": round(h.avg, 3) if h.avg is not None else None,
+            "obp": round(h.obp, 3) if h.obp is not None else None,
+            "slg": round(h.slg, 3) if h.slg is not None else None,
+            "ops": round(h.ops, 3) if h.ops is not None else None,
+            "iso": round(h.iso, 3) if h.iso is not None else None,
+            "babip": round(h.babip, 3) if h.babip is not None else None,
+            "woba": round(h.woba, 3) if h.woba is not None else None,
+            "wrc_plus": round(h.wrc_plus, 1) if h.wrc_plus is not None else None,
+            "spd": round(h.spd, 1) if h.spd is not None else None,
+        })
 
-        hitting_rows = (
-            db.query(MiLBHittingStats)
-            .filter(MiLBHittingStats.IDfg == fgid)
-            .order_by(MiLBHittingStats.season.desc(), MiLBHittingStats.level)
-            .all()
-        )
-        for h in hitting_rows:
-            hitting.append({
-                "season": h.season,
-                "team": h.team,
-                "level": h.level,
-                "age": h.age,
-                "pa": h.pa,
-                "bb_pct": round(h.bb_pct * 100, 1) if h.bb_pct is not None else None,
-                "k_pct": round(h.k_pct * 100, 1) if h.k_pct is not None else None,
-                "avg": round(h.avg, 3) if h.avg is not None else None,
-                "obp": round(h.obp, 3) if h.obp is not None else None,
-                "slg": round(h.slg, 3) if h.slg is not None else None,
-                "ops": round(h.ops, 3) if h.ops is not None else None,
-                "iso": round(h.iso, 3) if h.iso is not None else None,
-                "babip": round(h.babip, 3) if h.babip is not None else None,
-                "woba": round(h.woba, 3) if h.woba is not None else None,
-                "wrc_plus": round(h.wrc_plus, 1) if h.wrc_plus is not None else None,
-                "spd": round(h.spd, 1) if h.spd is not None else None,
-            })
-
-        pitching_rows = (
-            db.query(MiLBPitchingStats)
-            .filter(MiLBPitchingStats.IDfg == fgid)
-            .order_by(MiLBPitchingStats.season.desc(), MiLBPitchingStats.level)
-            .all()
-        )
-        for p in pitching_rows:
-            pitching.append({
-                "season": p.season,
-                "team": p.team,
-                "level": p.level,
-                "age": p.age,
-                "ip": round(p.ip, 1) if p.ip is not None else None,
-                "k_9": round(p.k_9, 2) if p.k_9 is not None else None,
-                "bb_9": round(p.bb_9, 2) if p.bb_9 is not None else None,
-                "k_bb": round(p.k_bb, 2) if p.k_bb is not None else None,
-                "hr_9": round(p.hr_9, 2) if p.hr_9 is not None else None,
-                "k_pct": round(p.k_pct * 100, 1) if p.k_pct is not None else None,
-                "bb_pct": round(p.bb_pct * 100, 1) if p.bb_pct is not None else None,
-                "avg": round(p.avg, 3) if p.avg is not None else None,
-                "whip": round(p.whip, 2) if p.whip is not None else None,
-                "babip": round(p.babip, 3) if p.babip is not None else None,
-                "era": round(p.era, 2) if p.era is not None else None,
-                "fip": round(p.fip, 2) if p.fip is not None else None,
-                "xfip": round(p.xfip, 2) if p.xfip is not None else None,
-            })
+    seen_p: set[tuple] = set()
+    pitching_rows = (
+        db.query(MiLBPitchingStats)
+        .filter(MiLBPitchingStats.IDfg.in_(candidate_fgids))
+        .order_by(MiLBPitchingStats.season.desc(), MiLBPitchingStats.level)
+        .all()
+    )
+    for p in pitching_rows:
+        key = (p.season, p.team, p.level)
+        if key in seen_p:
+            continue
+        seen_p.add(key)
+        pitching.append({
+            "season": p.season,
+            "team": p.team,
+            "level": p.level,
+            "age": p.age,
+            "ip": round(p.ip, 1) if p.ip is not None else None,
+            "k_9": round(p.k_9, 2) if p.k_9 is not None else None,
+            "bb_9": round(p.bb_9, 2) if p.bb_9 is not None else None,
+            "k_bb": round(p.k_bb, 2) if p.k_bb is not None else None,
+            "hr_9": round(p.hr_9, 2) if p.hr_9 is not None else None,
+            "k_pct": round(p.k_pct * 100, 1) if p.k_pct is not None else None,
+            "bb_pct": round(p.bb_pct * 100, 1) if p.bb_pct is not None else None,
+            "avg": round(p.avg, 3) if p.avg is not None else None,
+            "whip": round(p.whip, 2) if p.whip is not None else None,
+            "babip": round(p.babip, 3) if p.babip is not None else None,
+            "era": round(p.era, 2) if p.era is not None else None,
+            "fip": round(p.fip, 2) if p.fip is not None else None,
+            "xfip": round(p.xfip, 2) if p.xfip is not None else None,
+        })
 
     return {"hitting": hitting, "pitching": pitching}
 
