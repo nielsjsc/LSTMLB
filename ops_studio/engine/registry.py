@@ -220,10 +220,10 @@ TASKS: List[TaskSpec] = [
         label="Rebuild & Enrich ID Crosswalk",
         stage="merge",
         stage_order=2,
-        description="Rebuild canonical mlbam_id <-> fg_id crosswalk and enrich MiLB FanGraphs IDs.",
+        description="Rebuild canonical mlbam_id <-> fg_id crosswalk and enrich MiLB FanGraphs IDs (needed when adding new draft classes).",
         dependencies=["scrape_rosters"],
         est_seconds=20,
-        category="utility",
+        category="full",
         outputs=["data/generated/player_id_crosswalk.csv"],
     ),
 

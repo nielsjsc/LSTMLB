@@ -49,7 +49,7 @@ const PUBLISH_CHAIN: Record<string, string[]> = {
   scrape_rosters: ['merge_current_season', 'value_daily_ros', 'reload_local_db', 'quality_gate', 'push_remote_db'],
   scrape_stats: ['merge_current_season', 'predict_batters', 'predict_pitchers', 'predict_fielding', 'predict_baserunning', 'value_daily_ros', 'reload_local_db', 'quality_gate', 'push_remote_db'],
   scrape_milb_stats: ['predict_batters', 'predict_pitchers', 'value_daily_ros', 'reload_local_db', 'quality_gate', 'push_remote_db'],
-  scrape_prospects: ['build_crosswalk', 'value_daily_ros', 'reload_local_db', 'quality_gate', 'push_remote_db'],
+  scrape_prospects: ['value_daily_ros', 'reload_local_db', 'quality_gate', 'push_remote_db'],
   scrape_spotrac_incremental: ['build_universal_salary', 'value_daily_ros', 'reload_local_db', 'quality_gate', 'push_remote_db'],
   scrape_spotrac_full: ['build_universal_salary', 'value_daily_ros', 'reload_local_db', 'quality_gate', 'push_remote_db'],
   scrape_cots: ['build_universal_salary', 'value_daily_ros', 'reload_local_db', 'quality_gate', 'push_remote_db'],
