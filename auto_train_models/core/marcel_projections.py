@@ -449,7 +449,7 @@ def marcel_fielding_projections(
     Returns:
         DataFrame matching the fielding_predictions.csv format
     """
-    MIN_POSITION_INNINGS = 50
+    MIN_POSITION_INNINGS = 1
 
     curves = _load_aging_curves()
     fielding_curves = curves.get('fielding', {})
@@ -510,8 +510,9 @@ def marcel_fielding_projections(
         ][['IDfg', 'Pos', 'Inn']].copy()
 
         if not players_current.empty:
+            existing_group_ids = {pid for pid, _ in player_position_pairs}
             for player_id in players_current['IDfg'].unique():
-                if player_id not in (position_profiles or {}):
+                if player_id not in existing_group_ids:
                     player_rows = players_current[players_current['IDfg'] == player_id]
                     primary_pos = player_rows.loc[player_rows['Inn'].idxmax(), 'Pos']
                     if (player_id, primary_pos) not in seen_pairs:

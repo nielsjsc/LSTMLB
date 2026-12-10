@@ -374,22 +374,20 @@ const CollapsibleSection: React.FC<{
   );
 };
 
-// ─── Prospect Scouting Grades ────────────────────────────────
+// ─── Prospect Scouting Grades (Monochrome Editorial) ─────────
 const fvColor = (fv: string) => {
   const n = parseInt(fv);
-  if (n >= 60) return 'text-emerald-700';
-  if (n >= 50) return 'text-blue-700';
-  if (n >= 45) return 'text-amber-700';
-  return 'text-slate-700';
+  if (n >= 60) return 'text-slate-900 font-bold';
+  if (n >= 50) return 'text-slate-800 font-semibold';
+  return 'text-slate-600 font-medium';
 };
 
 const gradeColor = (grade: string | null | undefined) => {
   if (!grade) return 'text-slate-400';
   const n = parseInt(grade);
   if (isNaN(n)) return 'text-slate-500';
-  if (n >= 60) return 'text-emerald-700 font-bold';
-  if (n >= 50) return 'text-slate-900 font-semibold';
-  if (n >= 45) return 'text-amber-700';
+  if (n >= 60) return 'text-slate-900 font-bold';
+  if (n >= 50) return 'text-slate-700 font-semibold';
   return 'text-slate-500';
 };
 
@@ -402,12 +400,12 @@ const GradeBar: React.FC<{ label: string; grade: string | null | undefined }> = 
   return (
     <div className="flex items-center gap-3">
       <span className="w-24 text-xs text-slate-600 text-right">{label}</span>
-      <div className="flex-1 h-2 bg-slate-100 rounded-full overflow-hidden">
+      <div className="flex-1 h-1.5 bg-slate-100 rounded-xs overflow-hidden">
         <div
-          className="h-full rounded-full transition-all"
+          className="h-full rounded-xs transition-all"
           style={{
             width: `${pct}%`,
-            backgroundColor: value >= 60 ? '#047857' : value >= 50 ? '#1E5CA6' : '#D97706',
+            backgroundColor: value >= 60 ? '#0F172A' : value >= 50 ? '#64748B' : '#CBD5E1',
           }}
         />
       </div>
@@ -530,7 +528,7 @@ const ProspectProfile: React.FC<{
                     <td className="px-2.5 py-1.5 text-right font-mono text-slate-600 tabular-nums">
                       {h.org_rank ? `#${h.org_rank}` : '—'}
                     </td>
-                    <td className="px-2.5 py-1.5 text-right font-mono font-semibold text-emerald-700 tabular-nums">
+                    <td className="px-2.5 py-1.5 text-right font-mono font-semibold text-slate-900 tabular-nums">
                       {h.trade_value != null ? `$${(h.trade_value / 1_000_000).toFixed(1)}M` : '—'}
                     </td>
                     {is_pitcher ? (
@@ -602,6 +600,7 @@ const PlayerDetails: React.FC = () => {
   const [playerInfo, setPlayerInfo] = useState<PlayerInfo | null>(null);
   const [pastTrades, setPastTrades] = useState<PastTradeDetail[]>([]);
   const [milbStats, setMilbStats] = useState<MiLBStatsResponse | null>(null);
+  const [showMinors, setShowMinors] = useState<boolean>(false);
   const [fieldingStats, setFieldingStats] = useState<FieldingStat[]>([]);
   const [compareOpen, setCompareOpen] = useState(false);
 
@@ -633,6 +632,7 @@ const PlayerDetails: React.FC = () => {
     getPlayerInfo(id).then(setPlayerInfo).catch(() => setPlayerInfo(null));
     getPlayerPastTrades(id).then((r) => setPastTrades(r.trades)).catch(() => setPastTrades([]));
     getPlayerMiLBStats(id).then(setMilbStats).catch(() => setMilbStats(null));
+    setShowMinors(false);
     getPlayerFieldingStats(id).then(setFieldingStats).catch(() => setFieldingStats([]));
   }, [player?.mlbam_id, playerId]);
 
@@ -925,10 +925,9 @@ const PlayerDetails: React.FC = () => {
       id: 'sec-fielding',
       label: 'Fielding',
     },
-    ((milbStats && (milbStats.hitting.length > 0 || milbStats.pitching.length > 0)) ||
-      player.prospectData) && {
+    player.prospectData && {
       id: 'sec-milb',
-      label: 'MiLB & Scouting',
+      label: 'Scouting',
     },
     (pastTrades.length > 0 || transactions.length > 0) && {
       id: 'sec-transactions',
@@ -1255,6 +1254,35 @@ const PlayerDetails: React.FC = () => {
             : [battingSection, pitchingSection];
         })()}
 
+        {/* Integrated Baseball-Reference-style Minor League Statistics toggle */}
+        {milbStats && (milbStats.hitting.length > 0 || milbStats.pitching.length > 0) && (
+          player.isProspectOnly ? (
+            <div className="space-y-2">
+              <CollapsibleSection title="Minor League Statistics" defaultOpen>
+                <div className="pt-2">
+                  <MiLBStatsTable stats={milbStats} expandLatest />
+                </div>
+              </CollapsibleSection>
+            </div>
+          ) : (
+            <div className="-mt-4">
+              <button
+                type="button"
+                onClick={() => setShowMinors((v) => !v)}
+                className="text-xs font-semibold text-slate-500 hover:text-slate-900 inline-flex items-center gap-1.5 py-1 transition-colors"
+              >
+                <span className="font-mono text-[11px]">{showMinors ? '−' : '+'}</span>
+                <span>{showMinors ? 'Hide Minor League Statistics' : 'Show Minor League Statistics'}</span>
+              </button>
+              {showMinors && (
+                <div className="mt-2 pt-2 border-t border-slate-200">
+                  <MiLBStatsTable stats={milbStats} expandLatest />
+                </div>
+              )}
+            </div>
+          )
+        )}
+
         {/* Historical Trade Value Trajectory (below stats) */}
         {tradeHistory.length > 0 && (
           <div id="sec-trajectory" className="scroll-mt-28">
@@ -1300,28 +1328,17 @@ const PlayerDetails: React.FC = () => {
           )}
         </div>
 
-        {/* MiLB & Scouting */}
-        <div id="sec-milb" className="scroll-mt-28 space-y-8">
-          {milbStats && (milbStats.hitting.length > 0 || milbStats.pitching.length > 0) && (
-            <CollapsibleSection
-              title="Minor League Statistics"
-              defaultOpen={!!player.isProspectOnly}
-            >
-              <div className="pt-2">
-                <MiLBStatsTable stats={milbStats} expandLatest />
-              </div>
-            </CollapsibleSection>
-          )}
-
-          {player.prospectData && (
+        {/* Scouting Profile */}
+        {player.prospectData && (
+          <div id="sec-milb" className="scroll-mt-28 space-y-8">
             <CollapsibleSection
               title="Prospect Scouting Profile"
               defaultOpen={!!player.isProspectOnly}
             >
               <ProspectProfile prospectData={player.prospectData} />
             </CollapsibleSection>
-          )}
-        </div>
+          </div>
+        )}
 
         {/* Trades & Transactions */}
         <div id="sec-transactions" className="scroll-mt-28 space-y-8 pb-6">

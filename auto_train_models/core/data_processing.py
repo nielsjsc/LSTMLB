@@ -104,7 +104,7 @@ def calculate_rate_stats(df: pd.DataFrame) -> pd.DataFrame:
             'stats': ['DRS', 'OAA', 'FRM', 'RngR', 'ErrR', 'DPR', 'UZR', 'ARM', 'rSB', 'rCERA', 'sc_total_runs', 'sc_range_runs', 'sc_arm_runs', 'sc_dp_runs', 'sc_framing_runs', 'sc_throwing_runs', 'sc_blocking_runs'],
             'denominator': 'Inn',
             'multiplier': 1350,
-            'min_denominator': 100,
+            'min_denominator': 9,
             'suffix': '/150'
         },
         

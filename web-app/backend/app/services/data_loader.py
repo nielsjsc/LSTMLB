@@ -1232,7 +1232,7 @@ class DataLoader:
         Both use IDfg as primary key; mlb_id is resolved via the crosswalk.
         """
         with _Timer("Fielding stats"):
-            # ── Build IDfg → mlbam_id map from crosswalk ──────────────
+            # ── Build IDfg → mlbam_id map from crosswalk + loaded DB tables ──
             id_map: dict[int, int] = {}
             if crosswalk_path.exists():
                 cw = pd.read_csv(crosswalk_path, encoding="utf-8-sig")
@@ -1240,7 +1240,22 @@ class DataLoader:
                 cw["fg_id_num"] = pd.to_numeric(cw["fg_id"], errors="coerce")
                 cw = cw.dropna(subset=["fg_id_num", "mlbam_id"])
                 id_map = dict(zip(cw["fg_id_num"].astype(int), cw["mlbam_id"].astype(int)))
-                logger.info(f"    Crosswalk loaded: {len(id_map):,} IDfg→mlbam mappings")
+            # Supplement with players & historical_players already in DB so no active player has mlb_id=NULL
+            for fg_v, mlb_v in self.db.query(Player.fg_id, Player.mlbam_id).filter(
+                Player.fg_id.isnot(None), Player.mlbam_id.isnot(None)
+            ).distinct().all():
+                try:
+                    id_map.setdefault(int(fg_v), int(mlb_v))
+                except (TypeError, ValueError):
+                    pass
+            for fg_v, mlb_v in self.db.query(HistoricalPlayer.idfg, HistoricalPlayer.mlbam_id).filter(
+                HistoricalPlayer.idfg.isnot(None), HistoricalPlayer.mlbam_id.isnot(None)
+            ).distinct().all():
+                try:
+                    id_map.setdefault(int(fg_v), int(mlb_v))
+                except (TypeError, ValueError):
+                    pass
+            logger.info(f"    IDfg→mlbam map ready: {len(id_map):,} mappings")
 
             all_records: list[dict] = []
 
