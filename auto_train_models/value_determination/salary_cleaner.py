@@ -142,6 +142,13 @@ def clean_salary_data(df: pd.DataFrame) -> pd.DataFrame:
     cleaned["Status"] = cleaned[status_col] if status_col in cleaned.columns else None
     cleaned.loc[is_fa_in_payroll, "Status"] = "UFA"
 
+    # Drop amateur draft / international 'Signing Bonus' rows — these are never MLB
+    # contract years and would otherwise start a 6-year MLB service clock for pre-debut prospects.
+    is_signing_bonus = cleaned["Status"].astype(str).str.strip().str.lower() == "signing bonus"
+    if is_signing_bonus.any():
+        logger.info("Dropped %d amateur 'Signing Bonus' rows from Spotrac data", int(is_signing_bonus.sum()))
+        cleaned = cleaned[~is_signing_bonus].copy()
+
     yos_col = "years_of_service" if "years_of_service" in cleaned.columns else "Years of Service"
     if yos_col in cleaned.columns:
         cleaned["Years_of_Service"] = pd.to_numeric(
@@ -192,11 +199,73 @@ def clean_salary_data(df: pd.DataFrame) -> pd.DataFrame:
             len(deferred_spotrac_ids),
         )
 
-    # ── Compute CBA-accurate annual Payroll obligation ───────────────────────
-    is_deferred_contract = cleaned["spotrac_id"].isin(deferred_spotrac_ids)
-    is_option_row = cleaned["Status"].astype(str).str.contains(
+    # ── Normalize Spotrac 'Buyout' rows (declined option buyouts != Signed) ──
+    # A Buyout row means the club declined the option and paid a buyout:
+    #   - If 0 < Years_of_Service < 6.0 (e.g. Joe Ryan 5.033), the player reverts
+    #     to Arbitration / Pre-Arb eligibility with Payroll=NaN (estimated by Arb model).
+    #   - If Years_of_Service >= 6.0 or unknown/0 (expired FA deal), the player is UFA.
+    is_buyout_row = cleaned["Status"].astype(str).str.contains("buyout", case=False, na=False)
+    if is_buyout_row.any():
+        yos_vals = cleaned.loc[is_buyout_row, "Years_of_Service"]
+        n_arb_conv = 0
+        n_ufa_conv = 0
+        for idx, yos in yos_vals.items():
+            if pd.notna(yos) and 0.0 < float(yos) < 6.0:
+                if float(yos) >= 5.0:
+                    cleaned.at[idx, "Status"] = "ARB 3"
+                elif float(yos) >= 4.0:
+                    cleaned.at[idx, "Status"] = "ARB 2"
+                elif float(yos) >= 3.0:
+                    cleaned.at[idx, "Status"] = "ARB 1"
+                else:
+                    cleaned.at[idx, "Status"] = "Pre-Arb"
+                n_arb_conv += 1
+            else:
+                cleaned.at[idx, "Status"] = "UFA"
+                n_ufa_conv += 1
+        cleaned.loc[is_buyout_row, ["_cash_annual", "_payroll_annual", "_luxury_tax"]] = np.nan
+        logger.info(
+            "Converted %d Spotrac Buyout rows (%d -> Arb/Pre-Arb, %d -> UFA)",
+            int(is_buyout_row.sum()), n_arb_conv, n_ufa_conv,
+        )
+
+    # ── Detect missing Spotrac base salaries (luxury_tax >> payroll/cash) ────
+    # On newly signed multi-year deals (e.g. Adrian Morejon 5yr/$115M), Spotrac
+    # often populates `luxury_tax` ($23M AAV) before entering annual base salaries,
+    # leaving `payroll_annual` as just signing-bonus proration ($3M) or NaN.
+    from .config import CURRENT_YEAR as _CUR_YR
+    _is_opt_check = cleaned["Status"].astype(str).str.contains(
         "CLUB|PLAYER|MUTUAL|VESTING", case=False, na=False
     )
+    _fut_ltax = cleaned[
+        (cleaned["Year"] >= _CUR_YR)
+        & ~cleaned["Status"].map(_has_fa_status)
+        & ~_is_opt_check
+        & cleaned["_luxury_tax"].notna()
+        & (cleaned["_luxury_tax"] > 0)
+    ].copy()
+    incomplete_base_ids: set = set()
+    if not _fut_ltax.empty:
+        _fut_ltax["_eff"] = _fut_ltax[["_payroll_annual", "_cash_annual"]].max(axis=1).fillna(0.0)
+        _grp_lt = _fut_ltax.groupby("spotrac_id").agg(
+            lux_sum=("_luxury_tax", "sum"),
+            eff_sum=("_eff", "sum"),
+        )
+        incomplete_base_ids = set(
+            _grp_lt[
+                (_grp_lt["eff_sum"] < _grp_lt["lux_sum"] * 0.70)
+                & ((_grp_lt["lux_sum"] - _grp_lt["eff_sum"]) >= 3_000_000.0)
+            ].index
+        )
+        if incomplete_base_ids:
+            logger.info(
+                "Using CBA luxury_tax AAV for %d contracts with incomplete Spotrac base salaries",
+                len(incomplete_base_ids),
+            )
+
+    # ── Compute CBA-accurate annual Payroll obligation ───────────────────────
+    use_ltax_contract = cleaned["spotrac_id"].isin(deferred_spotrac_ids | incomplete_base_ids)
+    is_option_row = _is_opt_check
 
     # Standard contracts + explicit option exercise rows: actual remaining cash -> payroll -> ltax
     standard_obligation = (
@@ -204,7 +273,7 @@ def clean_salary_data(df: pd.DataFrame) -> pd.DataFrame:
         .fillna(cleaned["_payroll_annual"])
         .fillna(cleaned["_luxury_tax"])
     )
-    # Post-FA deferred contracts (active guaranteed years): CBA escrow + salary = luxury_tax
+    # Post-FA deferred contracts & incomplete-base-salary deals: CBA AAV = luxury_tax
     deferred_obligation = (
         cleaned["_luxury_tax"]
         .fillna(cleaned["_payroll_annual"])
@@ -212,7 +281,7 @@ def clean_salary_data(df: pd.DataFrame) -> pd.DataFrame:
     )
 
     cleaned["Payroll"] = np.where(
-        is_deferred_contract & ~is_option_row,
+        use_ltax_contract & ~is_option_row,
         deferred_obligation,
         standard_obligation,
     )
