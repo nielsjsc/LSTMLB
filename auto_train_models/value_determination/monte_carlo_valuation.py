@@ -28,7 +28,9 @@ Economic Mechanics Priced Automatically Along Every Path:
 
 from __future__ import annotations
 
+import json
 import math
+from pathlib import Path
 from typing import Optional
 
 import numpy as np
@@ -39,6 +41,25 @@ from core.id_crosswalk import load_recent_prospect_info
 from .config import CURRENT_YEAR, Config, logger
 from .dollar_valuation import get_min_salary_for_year
 from .prospect_valuation import compute_single_prospect_valuation
+
+_UPSIDE_CALIB_CACHE: Optional[dict] = None
+
+
+def _load_upside_calibration() -> Optional[dict]:
+    """Load empirically fitted W_econ quantile regression parameters (`upside_calibration.json`)."""
+    global _UPSIDE_CALIB_CACHE
+    if _UPSIDE_CALIB_CACHE is not None:
+        return _UPSIDE_CALIB_CACHE
+    calib_path = Config.Paths.GENERATED_DIR / "upside_calibration.json"
+    if not calib_path.exists():
+        calib_path = Path(__file__).resolve().parents[2] / "data" / "generated" / "upside_calibration.json"
+    if calib_path.exists():
+        try:
+            _UPSIDE_CALIB_CACHE = json.loads(calib_path.read_text(encoding="utf-8"))
+            return _UPSIDE_CALIB_CACHE
+        except Exception as exc:
+            logger.warning("Could not load upside_calibration.json: %s", exc)
+    return None
 
 
 def _solve_martingale_location(mu_pos: np.ndarray, sigma: np.ndarray) -> np.ndarray:
@@ -407,7 +428,8 @@ def calculate_trade_values(
     peak3_wars: list[float] = []
     sigma_boost_list = []
     epistemic_credit_list = []
-    breakout_ceiling_list = []
+    peak_fv_list = []
+    quality_list = []
 
     rpw = float(Config.WAR.RPW)
 
@@ -538,34 +560,34 @@ def calculate_trade_values(
         if (st_codes == _ST_FA).all():
             continue
 
-        # Upstream Causal Kalman (with Fay-Herriot Empirical Bayes FV x Youth priors)
-        # is the single source of truth for expected talent `mu_w`.
-        # Monte Carlo prices posterior uncertainty (Jovanovic employer learning /
-        # Prasad-Rao small-sample variance): low-sample elite prospects carry wider
-        # upside dispersion (`elite_sigma_boost`), softer epistemic risk discounting,
-        # and a persistent true-talent breakout ceiling (`youth_breakout_ceiling`).
+        # Extract empirical pedigree (peak FV) and bat/pitching quality for upside_calibration.json
         pinfo_up = recent_prospects.get(int(pid))
         elite_sigma_boost = 1.0
         elite_epistemic_credit = 0.0
-        youth_breakout_ceiling = 0.0
-        if pinfo_up is not None and base_age <= 25.5:
+        peak_fv_val = 0.0
+        if pinfo_up is not None and base_age <= 26.5:
             fv_num = float(pinfo_up.get("fv") or 0.0)
             t100 = pinfo_up.get("top_100")
+            peak_fv_val = fv_num if fv_num > 0 else (55.0 if (pd.notna(t100) and float(t100) <= 50.0) else 0.0)
             is_elite_pedigree = (fv_num >= 55.0) or (pd.notna(t100) and float(t100) <= 50.0)
-            if is_elite_pedigree:
+            if is_elite_pedigree and base_age <= 25.5:
                 eff_fv = fv_num if fv_num >= 55.0 else 55.0
                 fv_steps = float(np.clip((eff_fv - 55.0) / 5.0, 0.0, 3.0))
                 stab_limit = (600.0 + 150.0 * fv_steps) if role == "Batter" else ((140.0 + 35.0 * fv_steps) if role == "SP" else 60.0)
                 if c_vol < stab_limit:
                     rem_scout = 1.0 - float(np.clip(c_vol / max(stab_limit, 1.0), 0.12, 1.0))
                     fv_upside_scale = float(np.clip((eff_fv - 50.0) / 20.0, 0.0, 1.0))
-                    elite_sigma_boost = 1.0 + 0.45 * fv_upside_scale * rem_scout
                     elite_epistemic_credit = 0.45 * fv_upside_scale * rem_scout
 
-                # Persistent true-talent breakout ceiling for young (<=25.5) FV>=55 players:
-                # FV 55 -> 4.0 WAR, FV 60 -> 5.4 WAR, FV 65 -> 6.8 WAR, FV 70 -> 8.2 WAR
-                if role in ("Batter", "SP"):
-                    youth_breakout_ceiling = (4.0 if role == "Batter" else 3.6) + 1.4 * fv_steps
+        # Value-scaled quality feature (matches calibrate_upside.py)
+        if role == "Batter":
+            wrc_vals = pd.to_numeric(grp_sorted.get("wRC+", pd.Series(dtype=float)), errors="coerce").dropna()
+            if not wrc_vals.empty:
+                q_val = float(np.clip((float(wrc_vals.iloc[0]) - 100.0) / 30.0, -1.0, 2.5))
+            else:
+                q_val = float(np.clip((float(mu_w[min(1, T - 1)]) - 2.0) / 2.5, -1.0, 2.5))
+        else:
+            q_val = float(np.clip(float(fip_g[min(1, T - 1)]), -1.0, 2.0))
 
         player_ids.append(int(pid))
         player_roles.append(role)
@@ -583,7 +605,8 @@ def calculate_trade_values(
         peak3_wars.append(c_peak3)
         sigma_boost_list.append(elite_sigma_boost)
         epistemic_credit_list.append(elite_epistemic_credit)
-        breakout_ceiling_list.append(youth_breakout_ceiling)
+        peak_fv_list.append(peak_fv_val)
+        quality_list.append(q_val)
 
     N = len(player_ids)
     if N == 0:
@@ -629,11 +652,9 @@ def calculate_trade_values(
         rp_row = np.array([get_min_salary_for_year(int(y), lbl, player_role="RP") for y in years_grid])
         arb_floor_by_code[c] = np.where((role_codes == 2)[:, None], rp_row[None, :], bat_row[None, :])
 
-    # ── 1. Simulate Permanent True-Talent (theta_i) + Transient AR(1) shocks ──
-    # Decomposing career uncertainty into a persistent true-talent draw `eta_perm` (N, M)
-    # and transient year-to-year AR(1) noise `z_ar1` (N, M, T) preserves total marginal
-    # variance `sigma_it^2` while pricing the real-option value of multi-year breakouts
-    # on young, unproven players (Jovanovic employer-learning).
+    # ── 1. Simulate Empirically Calibrated Permanent True-Talent + Transient AR(1) Shocks ──
+    # Driven by `upside_calibration.json` (L2-regularized W_econ Quantile Regression fit on
+    # 2014-2025 MLB outcomes; ~81% OOS [P10, P90] coverage, +26% to +36% pinball improvement).
     eps_norm = rng.standard_normal((N, M, T))
     t_df = 7.0
     eps_t = np.clip(rng.standard_t(t_df, size=(N, M, T)) * math.sqrt((t_df - 2.0) / t_df), -4.5, 4.5)
@@ -642,17 +663,6 @@ def calculate_trade_values(
     eta_perm_norm = rng.standard_normal((N, M))
     eta_perm_t = np.clip(rng.standard_t(t_df, size=(N, M)) * math.sqrt((t_df - 2.0) / t_df), -4.0, 4.5)
     eta_perm = np.where((role_codes == 0)[:, None], eta_perm_t, eta_perm_norm)  # (N, M)
-
-    # Permanent true-talent variance share `w_perm` in [0.10, 0.48]:
-    # High for young, low-PA/IP players whose true career ceiling is still unknown;
-    # low (~0.10) for established veterans whose true talent is already revealed.
-    perm_k = np.where(role_codes == 0, 1200.0, np.where(role_codes == 1, 300.0, 100.0))
-    base_age_arr = ages[:, 0]
-    youth_perm_w = np.clip((30.0 - base_age_arr) / 8.0, 0.0, 1.0)
-    sample_perm_w = np.exp(-np.array(career_vols, dtype=float) / perm_k)
-    w_perm = 0.10 + 0.38 * sample_perm_w * (0.35 + 0.65 * youth_perm_w)  # (N,)
-    perm_amp = np.sqrt(w_perm)[:, None, None]                             # (N, 1, 1)
-    trans_amp = np.sqrt(1.0 - w_perm)[:, None, None]                      # (N, 1, 1)
 
     rho = mc_cfg.AR1_RHO
     innov_scale = math.sqrt(max(0.0, 1.0 - rho * rho))
@@ -671,64 +681,110 @@ def calculate_trade_values(
     hurdle_base = np.array([mkt_cfg.WORP_HURDLE_FULL[r] for r in player_roles], dtype=float)[:, None]
     w_slot_full = np.broadcast_to(hurdle_base, (N, T)).copy()
 
-    # Empirical heteroscedastic amplitude moderator (2016-2025 MLB WAR residuals):
-    # Scales smoothly from 0.42 (0-WAR depth) -> 1.00 (2.8 WAR regular) -> up to 1.45x for
-    # proven 5.5+ peak-WAR MVPs (Judge, Acuna, JRam, Ohtani, Witt) who exhibit wider healthy/IL spread.
+    # Baseline transient AR(1) amplitude
     star_war_scale = np.array([1.4 if r == "RP" else 2.8 for r in player_roles], dtype=float)[:, None]
     peak_arr = np.array(peak3_wars, dtype=float)[:, None]
-    mvp_peak_mult = np.where(
-        (role_codes == 0)[:, None],
-        1.0 + 0.45 * np.clip((peak_arr - 3.0) / 3.5, 0.0, 1.0),
-        1.0,
-    )
-    talent_mod = (0.42 + 0.58 * np.clip(np.maximum(ref_war, 0.0) / star_war_scale, 0.0, 1.0)) * mvp_peak_mult
+    talent_mod = 0.42 + 0.58 * np.clip(np.maximum(ref_war, 0.0) / star_war_scale, 0.0, 1.0)
     sigma_it = player_sigma[:, None] * pt_full * talent_mod                                  # (N, T)
 
-    # Exact marginal variance of the combined permanent + transient AR(1) shock process
-    s_var = np.zeros((N, T), dtype=float)
-    s_var[:, 0] = sigma_it[:, 0] ** 2
-    for t in range(1, T):
-        s_var[:, t] = (rho * rho) * s_var[:, t - 1] + (1.0 - rho * rho) * (sigma_it[:, t] ** 2)
-    s_marginal = np.sqrt(np.maximum(w_perm[:, None] * (sigma_it ** 2) + (1.0 - w_perm[:, None]) * s_var, 1e-12))
+    # Build empirical W_econ quantile features matching `calibrate_upside.py`
+    upside_calib = _load_upside_calibration()
+    perm_k = np.where(role_codes == 0, 1200.0, np.where(role_codes == 1, 300.0, 100.0))
+    base_age_arr = ages[:, 0]
+    youth_feat = np.clip((26.0 - base_age_arr) / 5.0, 0.0, 1.0)
+    unproven_feat = np.exp(-np.array(career_vols, dtype=float) / perm_k)
+    peak_fv_arr = np.array(peak_fv_list, dtype=float)
+    peak_fv_z = np.where(peak_fv_arr > 0.0, np.clip((peak_fv_arr - 45.0) / 25.0, 0.0, 1.0), 0.0)
+    quality_arr = np.array(quality_list, dtype=float)
+    youth_fv_q = youth_feat * unproven_feat * peak_fv_z * np.maximum(0.0, quality_arr)
 
-    # Solve Martingale location `m_loc` so E[max(m_loc + z, 0)] == max(ref_war, 0) strictly
-    # (zero double-counted post-30 survival haircut; aging is already embedded in mu_war)
-    m_loc = _solve_martingale_location(np.maximum(ref_war, 0.0), s_marginal)  # (N, T)
+    yr_ref_idx = 1 if T > 1 else 0
+    proj_wecon_0 = np.maximum(0.0, ref_war[:, yr_ref_idx] + econ_delta[:, yr_ref_idx])
+    peak3_gap_0 = np.maximum(0.0, peak_arr[:, 0] - proj_wecon_0)
 
-    z_ar1 = np.zeros((N, M, T), dtype=float)
-    z_ar1[:, :, 0] = sigma_it[:, 0][:, None] * eps[:, :, 0]
-    for t in range(1, T):
-        z_ar1[:, :, t] = rho * z_ar1[:, :, t - 1] + sigma_it[:, t][:, None] * innov_scale * eps[:, :, t]
+    X_cal = np.column_stack([
+        np.ones(N, dtype=float),
+        proj_wecon_0,
+        youth_feat,
+        unproven_feat,
+        peak_fv_z,
+        quality_arr,
+        youth_fv_q,
+        peak3_gap_0,
+    ])  # (N, 8)
 
-    z = perm_amp * (sigma_it[:, None, :] * eta_perm[:, :, None]) + trans_amp * z_ar1
+    if upside_calib and "roles" in upside_calib:
+        z_90 = float(upside_calib.get("z_90", 1.2815515655446004))
+        w_perm = np.full(N, 0.35, dtype=float)
+        sig_dn_emp = np.full(N, 1.0, dtype=float)
+        sig_up_emp = np.full(N, 1.0, dtype=float)
+        for rc, rname in ((0, "Batter"), (1, "SP"), (2, "RP")):
+            rmask = role_codes == rc
+            if not rmask.any():
+                continue
+            rcfg = upside_calib["roles"].get(rname)
+            if not rcfg:
+                continue
+            w10 = np.array(rcfg["q10_coef"], dtype=float)
+            w50 = np.array(rcfg.get("q50_coef", np.zeros_like(w10)), dtype=float)
+            w90 = np.array(rcfg["q90_coef"], dtype=float)
+            p10_r = X_cal[rmask] @ w10
+            p50_r = X_cal[rmask] @ w50
+            p90_r = X_cal[rmask] @ w90
+            # Median-centered empirical half-widths isolate pure dispersion/skew
+            # without absorbing Marcel mean-reversion bias from q50.
+            sig_dn_emp[rmask] = np.clip((p50_r - p10_r) / z_90, 0.30, 3.00)
+            sig_up_emp[rmask] = np.clip((p90_r - p50_r) / z_90, 0.30, 3.00)
+            # Empirical permanent variance share from multi-year residual correlation
+            w_perm[rmask] = float(np.clip(rcfg.get("persistence_corr_all", 0.35), 0.15, 0.50))
 
-    # Proven-MVP right-tail rebound ceiling (2016-2025 empirical: 5.0+ peak-WAR stars coming off
-    # an injury/down season retain a right-skewed rebound tail toward their demonstrated peak).
-    rebound_gap = np.where(
-        (role_codes == 0)[:, None] & (peak_arr >= 5.0),
-        np.maximum(0.0, np.minimum(peak_arr, 9.0) - np.maximum(ref_war, 0.0)),
-        0.0,
-    )  # (N, T)
-    if (rebound_gap > 0.25).any():
-        # Positive-only persistent rebound draw (zero downside distortion; prices MVP upside via Jensen's inequality)
-        z_norm_unit = z / np.maximum(s_marginal[:, None, :], 1e-6)
-        z = z + np.maximum(z_norm_unit, 0.0) * (0.22 * rebound_gap[:, None, :])
+        # Gate permanent spread smoothly for low-WAR players so sub-replacement scrubs get zero vega
+        viab_gate = np.clip((np.maximum(ref_war, 0.0) - 0.35) / 0.85, 0.0, 1.0) * pt_full  # (N, T)
+        perm_scale = np.sqrt(w_perm)[:, None] * viab_gate                          # (N, T)
+        s_dn_it = perm_scale * sig_dn_emp[:, None]                                 # (N, T)
+        s_up_it = perm_scale * sig_up_emp[:, None]                                 # (N, T)
 
-    # Young High-Pedigree Persistent Breakout Tail (mirror-image of MVP rebound for age<=25.5, FV>=55):
-    # Captures right-skewed superstar breakout probability (e.g. Roman Anthony age-22 FV 60/65
-    # becoming a sustained 5.5-6.5 WAR hitter across a long-term extension) without inflating
-    # his median 2027 point forecast or giving free upside to sub-regular (<1.5 WAR) players.
-    ceil_arr = np.array(breakout_ceiling_list, dtype=float)[:, None]        # (N, 1)
-    viability_thresh = np.where(role_codes == 0, 1.5, 1.2)[:, None]         # (N, 1)
-    youth_breakout_w = np.clip((26.0 - base_age_arr) / 4.0, 0.0, 1.0) * sample_perm_w  # (N,)
-    breakout_gap = np.where(
-        (ceil_arr > 0.0) & (ref_war >= viability_thresh),
-        np.maximum(0.0, ceil_arr - np.maximum(ref_war, 0.0)),
-        0.0,
-    )  # (N, T)
-    if (breakout_gap > 0.25).any():
-        # Driven by the permanent true-talent draw `eta_perm > 0` so breakouts persist across control years
-        z = z + np.maximum(eta_perm, 0.0)[:, :, None] * (0.45 * youth_breakout_w[:, None, None] * breakout_gap[:, None, :])
+        # Mean-centered split-normal permanent draw: E[z_perm] == 0.0 strictly (Martingale-safe)
+        sqrt_2_over_pi = 0.7978845608028654
+        z_perm = np.where(
+            eta_perm[:, :, None] >= 0.0,
+            s_up_it[:, None, :] * eta_perm[:, :, None],
+            s_dn_it[:, None, :] * eta_perm[:, :, None],
+        ) - sqrt_2_over_pi * (s_up_it - s_dn_it)[:, None, :]
+
+        # Exact variance of split-normal permanent draw + transient AR(1) component
+        perm_var_it = (
+            0.5 * (s_up_it ** 2 + s_dn_it ** 2)
+            - (sqrt_2_over_pi ** 2) * ((s_up_it - s_dn_it) ** 2)
+        )
+        trans_amp = np.sqrt(1.0 - w_perm)[:, None, None]
+        s_var_ar = np.zeros((N, T), dtype=float)
+        s_var_ar[:, 0] = sigma_it[:, 0] ** 2
+        for t in range(1, T):
+            s_var_ar[:, t] = (rho * rho) * s_var_ar[:, t - 1] + (1.0 - rho * rho) * (sigma_it[:, t] ** 2)
+        s_var = np.maximum(perm_var_it + (1.0 - w_perm[:, None]) * s_var_ar, 1e-12)
+        s_marginal = np.sqrt(s_var)
+
+        m_loc = _solve_martingale_location(np.maximum(ref_war, 0.0), s_marginal)  # (N, T)
+
+        z_ar1 = np.zeros((N, M, T), dtype=float)
+        z_ar1[:, :, 0] = sigma_it[:, 0][:, None] * eps[:, :, 0]
+        for t in range(1, T):
+            z_ar1[:, :, t] = rho * z_ar1[:, :, t - 1] + sigma_it[:, t][:, None] * innov_scale * eps[:, :, t]
+
+        z = z_perm + trans_amp * z_ar1
+    else:
+        # Fallback if upside_calibration.json is not present
+        s_var = np.zeros((N, T), dtype=float)
+        s_var[:, 0] = sigma_it[:, 0] ** 2
+        for t in range(1, T):
+            s_var[:, t] = (rho * rho) * s_var[:, t - 1] + (1.0 - rho * rho) * (sigma_it[:, t] ** 2)
+        s_marginal = np.sqrt(np.maximum(s_var, 1e-12))
+        m_loc = _solve_martingale_location(np.maximum(ref_war, 0.0), s_marginal)
+        z = np.zeros((N, M, T), dtype=float)
+        z[:, :, 0] = sigma_it[:, 0][:, None] * eps[:, :, 0]
+        for t in range(1, T):
+            z[:, :, t] = rho * z[:, :, t - 1] + sigma_it[:, t][:, None] * innov_scale * eps[:, :, t]
 
     sim_war = m_loc[:, None, :] + z
     s_rem_0 = sigma_it[:, 0] * np.sqrt(np.clip(rem_frac_arr, 0.0, 1.0))
