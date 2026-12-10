@@ -71,10 +71,10 @@ export default function PipelineStudio({ calendar, onJumpToPlayer, onRunFinished
   const [prospectYear, setProspectYear] = useState<number>(new Date().getFullYear());
 
   useEffect(() => {
-    if (calendar?.target_season) {
-      setProspectYear(calendar.target_season);
+    if (calendar?.completed_season) {
+      setProspectYear(calendar.completed_season);
     }
-  }, [calendar?.target_season]);
+  }, [calendar?.completed_season]);
 
   const [currentRun, setCurrentRun] = useState<RunSummary | null>(null);
   const [logs, setLogs] = useState<LogEntry[]>([]);
