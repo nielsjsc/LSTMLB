@@ -306,8 +306,9 @@ def _load_career_volume_lookup(as_of_year: int) -> dict[int, dict[str, float]]:
         cols_b = ["IDfg", "Season", "PA"]
         try:
             hdr = pd.read_csv(path, nrows=0).columns
-            if "WAR" in hdr:
-                cols_b.append("WAR")
+            for opt_c in ("WAR", "wRC+", "xwOBA"):
+                if opt_c in hdr:
+                    cols_b.append(opt_c)
         except Exception:
             pass
         df = pd.read_csv(path, usecols=cols_b, low_memory=False)
@@ -316,6 +317,10 @@ def _load_career_volume_lookup(as_of_year: int) -> dict[int, dict[str, float]]:
         df["PA"] = pd.to_numeric(df["PA"], errors="coerce").fillna(0.0)
         if "WAR" in df.columns:
             df["WAR"] = pd.to_numeric(df["WAR"], errors="coerce").fillna(0.0)
+        if "wRC+" in df.columns:
+            df["wRC+"] = pd.to_numeric(df["wRC+"], errors="coerce")
+        if "xwOBA" in df.columns:
+            df["xwOBA"] = pd.to_numeric(df["xwOBA"], errors="coerce")
         df = df[(df["IDfg"].notna()) & (df["Season"] <= as_of_year)]
         # Avoid double counting as_of_year if present in both historic and current_season
         if path != Config.Paths.HISTORIC_BATTING_FILE_CLASSIC:
@@ -324,12 +329,30 @@ def _load_career_volume_lookup(as_of_year: int) -> dict[int, dict[str, float]]:
             if cur_bat.exists():
                 df = df[df["Season"] < as_of_year]
         for fg, s in df.groupby("IDfg")["PA"].sum().items():
-            entry = vol.setdefault(int(fg), {"pa": 0.0, "ip": 0.0, "peak3_war": 0.0})
+            entry = vol.setdefault(int(fg), {"pa": 0.0, "ip": 0.0, "peak3_war": 0.0, "wrc_num": 0.0, "wrc_den": 0.0, "xw_num": 0.0, "xw_den": 0.0, "fip_num": 0.0, "fip_den": 0.0})
             entry["pa"] += float(s)
+        if "wRC+" in df.columns:
+            sub_w = df[df["wRC+"].notna() & (df["PA"] > 0)]
+            if not sub_w.empty:
+                w_num = (sub_w["wRC+"] * sub_w["PA"]).groupby(sub_w["IDfg"]).sum()
+                w_den = sub_w.groupby("IDfg")["PA"].sum()
+                for fg in w_den.index:
+                    entry = vol.setdefault(int(fg), {"pa": 0.0, "ip": 0.0, "peak3_war": 0.0, "wrc_num": 0.0, "wrc_den": 0.0, "xw_num": 0.0, "xw_den": 0.0, "fip_num": 0.0, "fip_den": 0.0})
+                    entry["wrc_num"] += float(w_num.loc[fg])
+                    entry["wrc_den"] += float(w_den.loc[fg])
+        if "xwOBA" in df.columns:
+            sub_x = df[df["xwOBA"].notna() & (df["PA"] > 0)]
+            if not sub_x.empty:
+                x_num = (sub_x["xwOBA"] * sub_x["PA"]).groupby(sub_x["IDfg"]).sum()
+                x_den = sub_x.groupby("IDfg")["PA"].sum()
+                for fg in x_den.index:
+                    entry = vol.setdefault(int(fg), {"pa": 0.0, "ip": 0.0, "peak3_war": 0.0, "wrc_num": 0.0, "wrc_den": 0.0, "xw_num": 0.0, "xw_den": 0.0, "fip_num": 0.0, "fip_den": 0.0})
+                    entry["xw_num"] += float(x_num.loc[fg])
+                    entry["xw_den"] += float(x_den.loc[fg])
         if "WAR" in df.columns:
             rec = df[df["Season"] >= as_of_year - 3]
             for fg, pw in rec.groupby("IDfg")["WAR"].max().items():
-                entry = vol.setdefault(int(fg), {"pa": 0.0, "ip": 0.0, "peak3_war": 0.0})
+                entry = vol.setdefault(int(fg), {"pa": 0.0, "ip": 0.0, "peak3_war": 0.0, "wrc_num": 0.0, "wrc_den": 0.0, "xw_num": 0.0, "xw_den": 0.0, "fip_num": 0.0, "fip_den": 0.0})
                 entry["peak3_war"] = max(entry["peak3_war"], float(pw))
 
     pit_files = [Config.Paths.HISTORIC_PITCHING_FILE_CLASSIC]
@@ -340,10 +363,19 @@ def _load_career_volume_lookup(as_of_year: int) -> dict[int, dict[str, float]]:
     for path in pit_files:
         if not path.exists():
             continue
-        df = pd.read_csv(path, usecols=["IDfg", "Season", "IP"], low_memory=False)
+        cols_p = ["IDfg", "Season", "IP"]
+        try:
+            hdr = pd.read_csv(path, nrows=0).columns
+            if "FIP" in hdr:
+                cols_p.append("FIP")
+        except Exception:
+            pass
+        df = pd.read_csv(path, usecols=cols_p, low_memory=False)
         df["IDfg"] = pd.to_numeric(df["IDfg"], errors="coerce")
         df["Season"] = pd.to_numeric(df["Season"], errors="coerce")
         df["IP"] = pd.to_numeric(df["IP"], errors="coerce").fillna(0.0)
+        if "FIP" in df.columns:
+            df["FIP"] = pd.to_numeric(df["FIP"], errors="coerce")
         df = df[(df["IDfg"].notna()) & (df["Season"] <= as_of_year)]
         if path != Config.Paths.HISTORIC_PITCHING_FILE_CLASSIC:
             df = df[df["Season"] == as_of_year]
@@ -351,8 +383,30 @@ def _load_career_volume_lookup(as_of_year: int) -> dict[int, dict[str, float]]:
             if cur_pit.exists():
                 df = df[df["Season"] < as_of_year]
         for fg, s in df.groupby("IDfg")["IP"].sum().items():
-            entry = vol.setdefault(int(fg), {"pa": 0.0, "ip": 0.0})
+            entry = vol.setdefault(int(fg), {"pa": 0.0, "ip": 0.0, "peak3_war": 0.0, "wrc_num": 0.0, "wrc_den": 0.0, "xw_num": 0.0, "xw_den": 0.0, "fip_num": 0.0, "fip_den": 0.0})
             entry["ip"] += float(s)
+        if "FIP" in df.columns:
+            sub_f = df[df["FIP"].notna() & (df["IP"] > 0)]
+            if not sub_f.empty:
+                f_num = (sub_f["FIP"] * sub_f["IP"]).groupby(sub_f["IDfg"]).sum()
+                f_den = sub_f.groupby("IDfg")["IP"].sum()
+                for fg in f_den.index:
+                    entry = vol.setdefault(int(fg), {"pa": 0.0, "ip": 0.0, "peak3_war": 0.0, "wrc_num": 0.0, "wrc_den": 0.0, "xw_num": 0.0, "xw_den": 0.0, "fip_num": 0.0, "fip_den": 0.0})
+                    entry["fip_num"] += float(f_num.loc[fg])
+                    entry["fip_den"] += float(f_den.loc[fg])
+
+    for entry in vol.values():
+        wrc_c = (entry["wrc_num"] / entry["wrc_den"]) if entry.get("wrc_den", 0.0) > 0 else np.nan
+        xw_c = (entry["xw_num"] / entry["xw_den"]) if entry.get("xw_den", 0.0) >= 100.0 else np.nan
+        if pd.notna(wrc_c) and pd.notna(xw_c):
+            entry["bat_q"] = 0.55 * wrc_c + 0.45 * (100.0 + (xw_c - 0.318) * 700.0)
+        elif pd.notna(wrc_c):
+            entry["bat_q"] = wrc_c
+        elif pd.notna(xw_c):
+            entry["bat_q"] = 100.0 + (xw_c - 0.318) * 700.0
+        else:
+            entry["bat_q"] = np.nan
+        entry["fip_career"] = (entry["fip_num"] / entry["fip_den"]) if entry.get("fip_den", 0.0) > 0 else np.nan
 
     return vol
 
@@ -579,15 +633,24 @@ def calculate_trade_values(
                     fv_upside_scale = float(np.clip((eff_fv - 50.0) / 20.0, 0.0, 1.0))
                     elite_epistemic_credit = 0.45 * fv_upside_scale * rem_scout
 
-        # Value-scaled quality feature (matches calibrate_upside.py)
+        # Value-scaled career quality feature (matches calibrate_upside.py 100%)
         if role == "Batter":
-            wrc_vals = pd.to_numeric(grp_sorted.get("wRC+", pd.Series(dtype=float)), errors="coerce").dropna()
-            if not wrc_vals.empty:
-                q_val = float(np.clip((float(wrc_vals.iloc[0]) - 100.0) / 30.0, -1.0, 2.5))
+            bat_q_car = c_entry.get("bat_q", np.nan)
+            if pd.notna(bat_q_car) and c_vol >= 100.0:
+                q_val = float(np.clip((float(bat_q_car) - 100.0) / 30.0, -1.0, 2.5))
             else:
-                q_val = float(np.clip((float(mu_w[min(1, T - 1)]) - 2.0) / 2.5, -1.0, 2.5))
+                wrc_vals = pd.to_numeric(grp_sorted.get("wRC+", pd.Series(dtype=float)), errors="coerce").dropna()
+                if not wrc_vals.empty:
+                    q_val = float(np.clip((float(wrc_vals.iloc[0]) - 100.0) / 30.0, -1.0, 2.5))
+                else:
+                    q_val = float(np.clip((float(mu_w[min(1, T - 1)]) - 2.0) / 2.5, -1.0, 2.5))
         else:
-            q_val = float(np.clip(float(fip_g[min(1, T - 1)]), -1.0, 2.0))
+            fip_car = c_entry.get("fip_career", np.nan)
+            fip_piv = mkt_cfg.SP_FIP_PIVOT if role == "SP" else mkt_cfg.RP_FIP_PIVOT
+            if pd.notna(fip_car) and c_vol >= (40.0 if role == "SP" else 20.0):
+                q_val = float(np.clip((fip_piv - float(fip_car)) / 1.0, -1.0, 2.0))
+            else:
+                q_val = float(np.clip(float(fip_g[min(1, T - 1)]), -1.0, 2.0))
 
         player_ids.append(int(pid))
         player_roles.append(role)
@@ -667,6 +730,63 @@ def calculate_trade_values(
     rho = mc_cfg.AR1_RHO
     innov_scale = math.sqrt(max(0.0, 1.0 - rho * rho))
 
+    # Build empirical W_econ calibration features matching `calibrate_upside.py`
+    upside_calib = _load_upside_calibration()
+    perm_k = np.where(role_codes == 0, 1200.0, np.where(role_codes == 1, 300.0, 100.0))
+    career_vol_arr = np.array(career_vols, dtype=float)
+    base_age_arr = ages[:, 0]
+    youth_feat = np.clip((26.0 - base_age_arr) / 5.0, 0.0, 1.0)
+    unproven_feat = np.exp(-career_vol_arr / perm_k)
+    peak_fv_arr = np.array(peak_fv_list, dtype=float)
+    peak_fv_z = np.where(peak_fv_arr > 0.0, np.clip((peak_fv_arr - 45.0) / 25.0, 0.0, 1.0), 0.0)
+    quality_arr = np.array(quality_list, dtype=float)
+    youth_fv_q = youth_feat * unproven_feat * peak_fv_z * np.maximum(0.0, quality_arr)
+
+    # Empirical Bayes Career Prior blend for young/developing MLB players (Age <= 26, low career vol).
+    # Out-of-sample validated (Train 2014-2019 -> Test 2020-2022) in `calibrate_upside.py`:
+    # shrinks LSTM/Marcel trajectory toward E[actual_next4_W_econ | age, peak_fv, career_quality]
+    # and decays smoothly to 0 as career volume or age rises (veterans and 0-WAR scrubs untouched).
+    if upside_calib and "roles" in upside_calib and T > 1:
+        X_prior = np.column_stack([
+            np.ones(N, dtype=float),
+            youth_feat,
+            peak_fv_z,
+            quality_arr,
+            youth_fv_q,
+        ])  # (N, 5)
+        h_end = min(5, T)
+        base_4yr = np.mean(np.maximum(mu_war[:, 1:h_end], 0.0), axis=1)
+        min_vol_arr = np.where(role_codes == 0, 100.0, np.where(role_codes == 1, 40.0, 20.0))
+        max_vol_arr = np.where(role_codes == 0, 2000.0, np.where(role_codes == 1, 500.0, 200.0))
+        dev_eligible = (
+            (base_age_arr <= 26.5)
+            & (career_vol_arr >= min_vol_arr)
+            & (career_vol_arr <= max_vol_arr)
+            & (base_4yr > 0.15)
+        )
+        for rc, rname in ((0, "Batter"), (1, "SP"), (2, "RP")):
+            rmask = (role_codes == rc) & dev_eligible
+            if not rmask.any():
+                continue
+            rcfg = upside_calib["roles"].get(rname, {})
+            w_prior = rcfg.get("career_prior_coef")
+            a0 = float(rcfg.get("career_prior_alpha0", 0.0))
+            if not w_prior or a0 <= 0.0:
+                continue
+            e_prior = np.maximum(0.0, X_prior[rmask] @ np.array(w_prior, dtype=float))
+            # Convert W_econ prior to WAR scale by subtracting player's future econ_delta mean
+            e_delta_4 = np.mean(econ_delta[rmask, 1:h_end], axis=1)
+            e_prior_war = np.maximum(0.0, e_prior - e_delta_4)
+            alpha_eb = np.clip(a0 * youth_feat[rmask] * unproven_feat[rmask], 0.0, 0.75)
+            delta_4yr = alpha_eb * (e_prior_war - base_4yr[rmask])
+            # Scale smoothly by each player's positive aging curve envelope
+            curve_wt = np.clip(
+                np.maximum(mu_war[rmask, 1:], 0.0) / np.maximum(base_4yr[rmask, None], 1.0),
+                0.0,
+                1.15,
+            )
+            mu_war[rmask, 1:] = np.maximum(0.0, mu_war[rmask, 1:] + delta_4yr[:, None] * curve_wt)
+
     # Full-season Year-0 reference WAR & playing-time share so late-season/offseason proration
     # never shrinks latent AR(1) state variance or next-year arbitration baselines
     ref_war = mu_war.copy()
@@ -686,17 +806,6 @@ def calculate_trade_values(
     peak_arr = np.array(peak3_wars, dtype=float)[:, None]
     talent_mod = 0.42 + 0.58 * np.clip(np.maximum(ref_war, 0.0) / star_war_scale, 0.0, 1.0)
     sigma_it = player_sigma[:, None] * pt_full * talent_mod                                  # (N, T)
-
-    # Build empirical W_econ quantile features matching `calibrate_upside.py`
-    upside_calib = _load_upside_calibration()
-    perm_k = np.where(role_codes == 0, 1200.0, np.where(role_codes == 1, 300.0, 100.0))
-    base_age_arr = ages[:, 0]
-    youth_feat = np.clip((26.0 - base_age_arr) / 5.0, 0.0, 1.0)
-    unproven_feat = np.exp(-np.array(career_vols, dtype=float) / perm_k)
-    peak_fv_arr = np.array(peak_fv_list, dtype=float)
-    peak_fv_z = np.where(peak_fv_arr > 0.0, np.clip((peak_fv_arr - 45.0) / 25.0, 0.0, 1.0), 0.0)
-    quality_arr = np.array(quality_list, dtype=float)
-    youth_fv_q = youth_feat * unproven_feat * peak_fv_z * np.maximum(0.0, quality_arr)
 
     yr_ref_idx = 1 if T > 1 else 0
     proj_wecon_0 = np.maximum(0.0, ref_war[:, yr_ref_idx] + econ_delta[:, yr_ref_idx])

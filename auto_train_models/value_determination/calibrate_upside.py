@@ -180,6 +180,7 @@ def _build_batter_panel(fv_map: Dict[int, List[Tuple[int, float]]]) -> pd.DataFr
     agg["xwOBA"] = np.where(agg["xw_pa"] > 0, agg["xw_num"] / agg["xw_pa"], np.nan)
 
     wecon_lookup = agg.set_index(["IDfg", "Season"])["W_econ"].to_dict()
+    pa162_lookup = agg.set_index(["IDfg", "Season"])["PA_162"].to_dict()
 
     rows = []
     for fg, grp in agg.groupby("IDfg"):
@@ -226,7 +227,11 @@ def _build_batter_panel(fv_map: Dict[int, List[Tuple[int, float]]]) -> pd.DataFr
 
             # Realized next 4 seasons (t+1..t+4)
             fut = [wecon_lookup.get((fg, yr + k), 0.0) for k in range(1, 5)]
+            fut_pa = [pa162_lookup.get((fg, yr + k), 0.0) for k in range(1, 5)]
             actual_next4 = float(np.mean(fut))
+            tot_fut_pa = float(np.sum(fut_pa))
+            actual_rate = float(max(0.0, (np.sum(fut) / tot_fut_pa) * 600.0)) if tot_fut_pa >= 150.0 else 0.0
+            proj_rate = float(max(0.0, rel * wecon_rate + (1.0 - rel) * 1.5 + age_adj))
 
             youth = float(np.clip((26.0 - age) / 5.0, 0.0, 1.0))
             unproven = float(math.exp(-cum_pa / 1200.0))
@@ -245,6 +250,8 @@ def _build_batter_panel(fv_map: Dict[int, List[Tuple[int, float]]]) -> pd.DataFr
                 "BatQ": bat_q,
                 "proj_wecon": proj_wecon,
                 "actual_next4": actual_next4,
+                "proj_rate": proj_rate,
+                "actual_rate": actual_rate,
                 "residual": actual_next4 - proj_wecon,
                 "r_t1": fut[0] - proj_wecon,
                 "r_t3": fut[2] - proj_wecon,
@@ -293,6 +300,7 @@ def _build_pitcher_panel(fv_map: Dict[int, List[Tuple[int, float]]], role: str) 
     agg["is_sp"] = (agg["GS"] >= 5) & (agg["GS"] >= 0.4 * agg["G"])
 
     wecon_lookup = agg.set_index(["IDfg", "Season"])["W_econ"].to_dict()
+    ip162_lookup = agg.set_index(["IDfg", "Season"])["IP_162"].to_dict()
     k_vol = 300.0 if role == "SP" else 100.0
     min_ip = 40.0 if role == "SP" else 20.0
     fip_pivot = Config.Market.SP_FIP_PIVOT if role == "SP" else Config.Market.RP_FIP_PIVOT
@@ -329,7 +337,12 @@ def _build_pitcher_panel(fv_map: Dict[int, List[Tuple[int, float]]], role: str) 
             peak_fv = _causal_peak_fv(fv_map, fg, yr)
 
             fut = [wecon_lookup.get((fg, yr + k), 0.0) for k in range(1, 5)]
+            fut_ip = [ip162_lookup.get((fg, yr + k), 0.0) for k in range(1, 5)]
             actual_next4 = float(np.mean(fut))
+            tot_fut_ip = float(np.sum(fut_ip))
+            min_fut_ip = 50.0 if role == "SP" else 20.0
+            actual_rate = float(max(0.0, (np.sum(fut) / tot_fut_ip) * ref_ip)) if tot_fut_ip >= min_fut_ip else 0.0
+            proj_rate = proj_wecon
 
             youth = float(np.clip((26.0 - age) / 5.0, 0.0, 1.0))
             unproven = float(math.exp(-cum_ip / k_vol))
@@ -347,6 +360,8 @@ def _build_pitcher_panel(fv_map: Dict[int, List[Tuple[int, float]]], role: str) 
                 "PeakFV": peak_fv,
                 "proj_wecon": proj_wecon,
                 "actual_next4": actual_next4,
+                "proj_rate": proj_rate,
+                "actual_rate": actual_rate,
                 "residual": actual_next4 - proj_wecon,
                 "r_t1": fut[0] - proj_wecon,
                 "r_t3": fut[2] - proj_wecon,
@@ -401,19 +416,61 @@ def _calibrate_role(df: pd.DataFrame, role: str) -> dict:
     corr_young = float(y_sub["r_t1"].corr(y_sub["r_t3"])) if len(y_sub) > 20 else 0.35
     corr_vet = float(v_sub["r_t1"].corr(v_sub["r_t3"])) if len(v_sub) > 20 else 0.18
 
+    # Empirical Bayes Career Prior for young/developing players (Age <= 26, low career volume):
+    # Predicts E[actual_next4_W_econ | youth, peak_fv_z, quality, youth_fv_quality] directly
+    # without proj_wecon (avoiding double-regression against the LSTM point projection).
+    prior_feats = ["intercept", "youth", "peak_fv_z", "quality", "youth_fv_quality"]
+    vol_cap = 2000.0 if role == "Batter" else (500.0 if role == "SP" else 200.0)
+    dev_tr = train[(train["Age"] <= 26.5) & (train["CumVol"] <= vol_cap)].copy()
+    dev_te = test[(test["Age"] <= 26.5) & (test["CumVol"] <= vol_cap)].copy()
+    dev_full = df[(df["Age"] <= 26.5) & (df["CumVol"] <= vol_cap)].copy()
+
+    def _fit_ridge(X_m: np.ndarray, y_m: np.ndarray, lam: float = 25.0) -> np.ndarray:
+        reg = np.eye(X_m.shape[1]) * lam
+        reg[0, 0] = 0.0  # do not penalize intercept
+        return np.linalg.solve(X_m.T @ X_m + reg, X_m.T @ y_m)
+
+    w_prior_tr = _fit_ridge(dev_tr[prior_feats].values, dev_tr["actual_rate"].values, lam=25.0)
+    prior_te = np.maximum(0.0, dev_te[prior_feats].values @ w_prior_tr)
+    prior_tr = np.maximum(0.0, dev_tr[prior_feats].values @ w_prior_tr)
+
+    # Select optimal blend weight alpha0 in [0.0, 0.85] strictly on Train (2014-2019)
+    unp_tr = dev_tr["youth"].values * dev_tr["unproven"].values
+    unp_te = dev_te["youth"].values * dev_te["unproven"].values
+    best_a0, best_tr_rmse = 0.0, float("inf")
+    for cand_a0 in np.linspace(0.0, 0.85, 18):
+        a_tr = np.clip(cand_a0 * unp_tr, 0.0, 0.75)
+        bl_tr = (1.0 - a_tr) * dev_tr["proj_rate"].values + a_tr * prior_tr
+        rm = float(np.sqrt(np.mean((dev_tr["actual_rate"].values - bl_tr) ** 2)))
+        if rm < best_tr_rmse:
+            best_tr_rmse = rm
+            best_a0 = float(cand_a0)
+
+    a_te = np.clip(best_a0 * unp_te, 0.0, 0.75)
+    bl_te = (1.0 - a_te) * dev_te["proj_rate"].values + a_te * prior_te
+    y_dev_te = dev_te["actual_rate"].values
+    rmse_dev_base = float(np.sqrt(np.mean((y_dev_te - dev_te["proj_rate"].values) ** 2)))
+    rmse_dev_prior = float(np.sqrt(np.mean((y_dev_te - prior_te) ** 2)))
+    rmse_dev_blend = float(np.sqrt(np.mean((y_dev_te - bl_te) ** 2)))
+    r2_dev_base = float(1.0 - np.sum((y_dev_te - dev_te["proj_rate"].values) ** 2) / max(np.sum((y_dev_te - y_dev_te.mean()) ** 2), 1e-6))
+    r2_dev_blend = float(1.0 - np.sum((y_dev_te - bl_te) ** 2) / max(np.sum((y_dev_te - y_dev_te.mean()) ** 2), 1e-6))
+
     # Refit on full 2014-2022 panel for production parameters
     X_full = df[FEATURE_NAMES].values
     y_full = df["residual"].values
     w10_full = _fit_quantile_regression(X_full, y_full, q=0.10, l2_alpha=l2)
     w50_full = _fit_quantile_regression(X_full, y_full, q=0.50, l2_alpha=l2)
     w90_full = _fit_quantile_regression(X_full, y_full, q=0.90, l2_alpha=l2)
+    w_prior_full = _fit_ridge(dev_full[prior_feats].values, dev_full["actual_rate"].values, lam=25.0)
 
     print(f"\n==================== {role.upper()} (n_train={len(train)}, n_test={len(test)}) ====================")
     print(f"  OOS [P10, P90] Coverage: {cov_all*100:.1f}% (target 80.0% | <P10: {below10*100:.1f}%, >P90: {above90*100:.1f}%)")
     print(f"  OOS Subgroup Coverage  : Young(<=24)={cov_young*100:.1f}%  |  Vet(>=29)={cov_vet*100:.1f}%")
     print(f"  OOS Pinball Loss       : Model={pb_model:.4f} vs Symmetric={pb_sym:.4f} ({pb_gain_pct:+.1f}% improvement)")
     print(f"  Empirical Persistence  : Corr(r_t1, r_t3) All={corr_all:.3f} | Young={corr_young:.3f} | Vet={corr_vet:.3f}")
-    print("  Fitted Coefficients (Full 2014-2022):")
+    print(f"  Empirical Bayes Prior  : Young Dev OOS (n={len(dev_te)}): Base RMSE={rmse_dev_base:.3f} (R2={r2_dev_base:.3f}) -> Blend(a0={best_a0:.2f}) RMSE={rmse_dev_blend:.3f} (R2={r2_dev_blend:.3f}) | Prior-only RMSE={rmse_dev_prior:.3f}")
+    print("  Career Prior Coefs (Full 2014-2022): " + ", ".join(f"{nm}={c:+.3f}" for nm, c in zip(prior_feats, w_prior_full)))
+    print("  Fitted Quantile Coefficients (Full 2014-2022):")
     for nm, c10, c50, c90 in zip(FEATURE_NAMES, w10_full, w50_full, w90_full):
         print(f"    {nm:18s}: q10={c10:+.4f}   q50={c50:+.4f}   q90={c90:+.4f}")
 
@@ -423,6 +480,11 @@ def _calibrate_role(df: pd.DataFrame, role: str) -> dict:
         "q10_coef": [round(float(v), 5) for v in w10_full],
         "q50_coef": [round(float(v), 5) for v in w50_full],
         "q90_coef": [round(float(v), 5) for v in w90_full],
+        "prior_feature_names": prior_feats,
+        "career_prior_coef": [round(float(v), 5) for v in w_prior_full],
+        "career_prior_alpha0": round(float(best_a0), 4),
+        "career_prior_oos_rmse_base": round(rmse_dev_base, 4),
+        "career_prior_oos_rmse_blend": round(rmse_dev_blend, 4),
         "oos_coverage": round(cov_all, 4),
         "oos_coverage_young": round(cov_young, 4) if not math.isnan(cov_young) else None,
         "oos_coverage_vet": round(cov_vet, 4) if not math.isnan(cov_vet) else None,
