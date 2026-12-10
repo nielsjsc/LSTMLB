@@ -14,6 +14,8 @@ import {
   Check,
   AlertTriangle,
   SlidersHorizontal,
+  ArrowRight,
+  RotateCcw,
 } from 'lucide-react';
 import { api, LogEntry, PresetSpec, RunSummary, StageSpec, TaskSpec, TaskState } from '../api';
 
@@ -42,13 +44,31 @@ interface Props {
   externalRunId?: string | null;
 }
 
-const STAGE_BADGE: Record<string, string> = {
-  sky: 'bg-sky-50 border-sky-200 text-sky-800',
-  indigo: 'bg-indigo-50 border-indigo-200 text-indigo-800',
-  violet: 'bg-violet-50 border-violet-200 text-violet-800',
-  amber: 'bg-amber-50 border-amber-200 text-amber-800',
-  emerald: 'bg-emerald-50 border-emerald-200 text-emerald-800',
-  rose: 'bg-rose-50 border-rose-200 text-rose-800',
+// Downstream dependency map: given a selected task, which steps are needed to publish to the site
+const PUBLISH_CHAIN: Record<string, string[]> = {
+  scrape_rosters: ['merge_current_season', 'value_daily_ros', 'reload_local_db', 'quality_gate', 'push_remote_db'],
+  scrape_stats: ['merge_current_season', 'predict_batters', 'predict_pitchers', 'predict_fielding', 'predict_baserunning', 'value_daily_ros', 'reload_local_db', 'quality_gate', 'push_remote_db'],
+  scrape_milb_stats: ['predict_batters', 'predict_pitchers', 'value_daily_ros', 'reload_local_db', 'quality_gate', 'push_remote_db'],
+  scrape_prospects: ['build_crosswalk', 'value_daily_ros', 'reload_local_db', 'quality_gate', 'push_remote_db'],
+  scrape_spotrac_incremental: ['build_universal_salary', 'value_daily_ros', 'reload_local_db', 'quality_gate', 'push_remote_db'],
+  scrape_spotrac_full: ['build_universal_salary', 'value_daily_ros', 'reload_local_db', 'quality_gate', 'push_remote_db'],
+  scrape_cots: ['build_universal_salary', 'value_daily_ros', 'reload_local_db', 'quality_gate', 'push_remote_db'],
+  scrape_trades: ['reload_local_db', 'push_remote_db'],
+  scrape_player_bios: ['reload_local_db', 'push_remote_db'],
+  scrape_injuries: ['reload_local_db', 'push_remote_db'],
+  build_universal_salary: ['value_daily_ros', 'reload_local_db', 'quality_gate', 'push_remote_db'],
+  merge_current_season: ['predict_batters', 'predict_pitchers', 'predict_fielding', 'predict_baserunning', 'value_daily_ros', 'reload_local_db', 'quality_gate', 'push_remote_db'],
+  build_crosswalk: ['value_daily_ros', 'reload_local_db', 'quality_gate', 'push_remote_db'],
+  predict_batters: ['value_daily_ros', 'reload_local_db', 'quality_gate', 'push_remote_db'],
+  predict_pitchers: ['value_daily_ros', 'reload_local_db', 'quality_gate', 'push_remote_db'],
+  predict_fielding: ['value_daily_ros', 'reload_local_db', 'quality_gate', 'push_remote_db'],
+  predict_baserunning: ['value_daily_ros', 'reload_local_db', 'quality_gate', 'push_remote_db'],
+  value_daily_ros: ['reload_local_db', 'quality_gate', 'push_remote_db'],
+  value_preseason: ['reload_local_db', 'quality_gate', 'push_remote_db'],
+  value_historical_backfill: ['reload_local_db', 'quality_gate', 'push_remote_db'],
+  value_historical_timeline: ['reload_local_db', 'quality_gate', 'push_remote_db'],
+  reload_local_db: ['quality_gate', 'push_remote_db'],
+  quality_gate: ['push_remote_db'],
 };
 
 export default function PipelineStudio({ calendar, onJumpToPlayer, onRunFinished, externalRunId }: Props) {
@@ -56,7 +76,7 @@ export default function PipelineStudio({ calendar, onJumpToPlayer, onRunFinished
   const [tasks, setTasks] = useState<TaskSpec[]>([]);
   const [presets, setPresets] = useState<PresetSpec[]>([]);
   const [selected, setSelected] = useState<Set<string>>(new Set());
-  const [activePresetLabel, setActivePresetLabel] = useState<string>('Daily Full Refresh');
+  const [activePresetLabel, setActivePresetLabel] = useState<string>('Custom');
 
   const [modeIdx, setModeIdx] = useState<number>(0);
   const [showOptions, setShowOptions] = useState<boolean>(false);
@@ -103,10 +123,6 @@ export default function PipelineStudio({ calendar, onJumpToPlayer, onRunFinished
       setStages(res.stages);
       setTasks(res.tasks);
       setPresets(res.presets);
-      if (res.presets.length > 0) {
-        setSelected(new Set(res.presets[0].tasks));
-        setActivePresetLabel(res.presets[0].label);
-      }
     });
     api.getRunHistory().then((res) => setHistory(res.runs));
     api.getOverview().then((ov) => {
@@ -198,6 +214,35 @@ export default function PipelineStudio({ calendar, onJumpToPlayer, onRunFinished
     setActivePresetLabel(preset.label);
   }
 
+  function clearSelection() {
+    setSelected(new Set());
+    setActivePresetLabel('Custom');
+  }
+
+  // Compute missing downstream tasks needed to publish the currently selected work to the live site
+  const suggestedDownstream = useMemo(() => {
+    if (selected.size === 0) return [];
+    const needed = new Set<string>();
+    selected.forEach((tid) => {
+      (PUBLISH_CHAIN[tid] || []).forEach((dep) => {
+        if (!selected.has(dep)) needed.add(dep);
+      });
+    });
+    return tasks.filter((t) => needed.has(t.id));
+  }, [selected, tasks]);
+
+  function addSuggested(includeProdPush: boolean) {
+    setActivePresetLabel('Custom');
+    setSelected((prev) => {
+      const next = new Set(prev);
+      suggestedDownstream.forEach((t) => {
+        if (!includeProdPush && t.id === 'push_remote_db') return;
+        next.add(t.id);
+      });
+      return next;
+    });
+  }
+
   async function handleStartRun() {
     setErrorMsg(null);
     if (selected.size === 0) {
@@ -277,7 +322,7 @@ export default function PipelineStudio({ calendar, onJumpToPlayer, onRunFinished
   return (
     <div className="space-y-4">
       {/* Compact Command Toolbar */}
-      <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs space-y-3">
+      <div className="rounded-lg border border-slate-200 bg-white p-3.5 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           {/* Presets */}
           <div className="flex flex-wrap items-center gap-1.5">
@@ -287,10 +332,10 @@ export default function PipelineStudio({ calendar, onJumpToPlayer, onRunFinished
                 onClick={() => applyPreset(p)}
                 disabled={isRunning}
                 title={p.description}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition border ${
+                className={`px-2.5 py-1.5 rounded-md text-xs font-medium transition border ${
                   activePresetLabel === p.label
-                    ? 'bg-[#0C2340] border-[#0C2340] text-white'
-                    : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
+                    ? 'bg-slate-900 border-slate-900 text-white'
+                    : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50 hover:border-slate-300'
                 } disabled:opacity-40`}
               >
                 {p.label}
@@ -299,10 +344,19 @@ export default function PipelineStudio({ calendar, onJumpToPlayer, onRunFinished
           </div>
 
           {/* Right Controls */}
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5">
+            {selected.size > 0 && !isRunning && (
+              <button
+                onClick={clearSelection}
+                title="Deselect all tasks"
+                className="px-2.5 py-1.5 rounded-md text-xs font-medium bg-white border border-slate-200 text-slate-600 hover:text-slate-900 hover:bg-slate-50 flex items-center gap-1"
+              >
+                <RotateCcw className="w-3 h-3" /> Clear
+              </button>
+            )}
             <button
               onClick={() => setShowOptions((v) => !v)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold border flex items-center gap-1.5 transition ${
+              className={`px-2.5 py-1.5 rounded-md text-xs font-medium border flex items-center gap-1.5 transition ${
                 showOptions ? 'bg-slate-100 border-slate-300 text-slate-900' : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
               }`}
             >
@@ -310,14 +364,14 @@ export default function PipelineStudio({ calendar, onJumpToPlayer, onRunFinished
             </button>
             <button
               onClick={() => setShowHistory((v) => !v)}
-              className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-white border border-slate-200 text-slate-600 hover:bg-slate-50 flex items-center gap-1.5"
+              className="px-2.5 py-1.5 rounded-md text-xs font-medium bg-white border border-slate-200 text-slate-600 hover:bg-slate-50 flex items-center gap-1.5"
             >
               <History className="w-3.5 h-3.5" /> {history.length}
             </button>
             {isRunning ? (
               <button
                 onClick={handleCancel}
-                className="px-4 py-1.5 rounded-lg text-xs font-semibold bg-[#C41E3A] hover:bg-[#A3162E] text-white flex items-center gap-1.5"
+                className="px-3.5 py-1.5 rounded-md text-xs font-semibold bg-rose-700 hover:bg-rose-800 text-white flex items-center gap-1.5"
               >
                 <Square className="w-3.5 h-3.5 fill-current" /> Stop
               </button>
@@ -325,13 +379,15 @@ export default function PipelineStudio({ calendar, onJumpToPlayer, onRunFinished
               <button
                 onClick={handleStartRun}
                 disabled={selected.size === 0}
-                className="px-4 py-1.5 rounded-lg text-xs font-semibold bg-[#0C2340] hover:bg-[#163A5F] text-white flex items-center gap-2 disabled:opacity-40"
+                className="px-3.5 py-1.5 rounded-md text-xs font-semibold bg-slate-900 hover:bg-slate-800 text-white flex items-center gap-2 disabled:opacity-35"
               >
                 <Play className="w-3.5 h-3.5 fill-current" />
                 Run ({selected.size})
-                <span className="font-mono text-[11px] text-slate-300">
-                  ~{estTotalSec >= 60 ? `${Math.round(estTotalSec / 60)}m` : `${estTotalSec}s`}
-                </span>
+                {selected.size > 0 && (
+                  <span className="font-mono text-[11px] text-slate-300">
+                    ~{estTotalSec >= 60 ? `${Math.round(estTotalSec / 60)}m` : `${estTotalSec}s`}
+                  </span>
+                )}
               </button>
             )}
           </div>
@@ -465,14 +521,45 @@ export default function PipelineStudio({ calendar, onJumpToPlayer, onRunFinished
         )}
 
         {errorMsg && (
-          <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700 flex items-center gap-2">
+          <div className="rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700 flex items-center gap-2">
             <AlertTriangle className="w-4 h-4 shrink-0" /> {errorMsg}
+          </div>
+        )}
+
+        {/* Smart Downstream Publish Recommendation */}
+        {!isRunning && selected.size > 0 && suggestedDownstream.length > 0 && (
+          <div className="pt-2.5 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="flex flex-wrap items-center gap-1.5 text-slate-600">
+              <ArrowRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+              <span className="font-medium text-slate-700">To publish to site, also run:</span>
+              <span className="text-slate-500">
+                {suggestedDownstream.map((t) => t.label).join(' → ')}
+              </span>
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              {suggestedDownstream.some((t) => t.id !== 'push_remote_db') && (
+                <button
+                  type="button"
+                  onClick={() => addSuggested(false)}
+                  className="px-2.5 py-1 rounded-md border border-slate-200 bg-white hover:bg-slate-50 text-[11px] font-medium text-slate-700"
+                >
+                  + Add through Local DB
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => addSuggested(true)}
+                className="px-2.5 py-1 rounded-md border border-slate-900 bg-slate-900 hover:bg-slate-800 text-[11px] font-medium text-white"
+              >
+                + Add &amp; Push to Prod
+              </button>
+            </div>
           </div>
         )}
       </div>
 
-      {/* Clean, Minimal 6-Stage Pipeline Board */}
-      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-6 gap-3">
+      {/* Clean Editorial 6-Stage Pipeline Board */}
+      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-6 gap-2.5">
         {stages.map((st) => {
           const stageTasks = tasks.filter(
             (t) => t.stage === st.id && (showUtility || t.category !== 'utility')
@@ -481,33 +568,31 @@ export default function PipelineStudio({ calendar, onJumpToPlayer, onRunFinished
           return (
             <div
               key={st.id}
-              className="rounded-2xl border border-slate-200 bg-white p-3 shadow-xs flex flex-col gap-2"
+              className="rounded-lg border border-slate-200 bg-white flex flex-col overflow-hidden"
             >
               <button
                 onClick={() => toggleStage(st.id)}
                 disabled={isRunning}
-                className={`w-full text-left px-2.5 py-1.5 rounded-lg border text-xs font-bold flex items-center justify-between transition ${
-                  STAGE_BADGE[st.color] || 'bg-slate-50 border-slate-200 text-slate-800'
-                }`}
+                className="w-full text-left px-3 py-2 border-b border-slate-200 bg-slate-50 hover:bg-slate-100/80 text-[11px] font-semibold uppercase tracking-wide text-slate-700 flex items-center justify-between transition"
               >
                 <span className="truncate">{st.label}</span>
-                <span className="font-mono text-[10px] opacity-80">
+                <span className={`font-mono text-[10px] ${selectedCount > 0 ? 'text-slate-900 font-bold' : 'text-slate-400'}`}>
                   {selectedCount}/{stageTasks.length}
                 </span>
               </button>
 
-              <div className="space-y-1.5 flex-1">
+              <div className="p-2 space-y-1.5 flex-1">
                 {stageTasks.map((t) => {
                   const isSel = selected.has(t.id);
                   const live = runStateMap[t.id];
                   const scopeTag = taskScopeTag(t.id);
 
                   let cardCls = isSel
-                    ? 'border-[#0C2340] bg-[#0C2340]/[0.03]'
-                    : 'border-slate-200 bg-slate-50/40 hover:bg-white hover:border-slate-300';
-                  if (live?.status === 'running') cardCls = 'border-blue-500 bg-blue-50 ring-1 ring-blue-400';
-                  if (live?.status === 'success') cardCls = 'border-emerald-400 bg-emerald-50/70';
-                  if (live?.status === 'failed') cardCls = 'border-rose-400 bg-rose-50/70';
+                    ? 'border-slate-900 bg-slate-900/[0.03]'
+                    : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50/50';
+                  if (live?.status === 'running') cardCls = 'border-blue-600 bg-blue-50/60 ring-1 ring-blue-500/40';
+                  if (live?.status === 'success') cardCls = 'border-emerald-600 bg-emerald-50/60';
+                  if (live?.status === 'failed') cardCls = 'border-rose-600 bg-rose-50/60';
 
                   return (
                     <button
@@ -515,25 +600,25 @@ export default function PipelineStudio({ calendar, onJumpToPlayer, onRunFinished
                       onClick={() => toggleTask(t.id)}
                       disabled={isRunning}
                       title={t.description}
-                      className={`w-full text-left rounded-xl border px-2.5 py-2 transition-all ${cardCls}`}
+                      className={`w-full text-left rounded-md border px-2.5 py-2 transition-all ${cardCls}`}
                     >
                       <div className="flex items-start justify-between gap-2">
-                        <span className="text-xs font-semibold text-slate-900 leading-snug">
+                        <span className="text-xs font-medium text-slate-900 leading-snug">
                           {t.label}
                         </span>
                         <div className="shrink-0 mt-0.5">
                           {live?.status === 'running' ? (
                             <Loader2 className="w-3.5 h-3.5 text-blue-600 animate-spin" />
                           ) : live?.status === 'success' ? (
-                            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-700" />
                           ) : live?.status === 'failed' ? (
-                            <XCircle className="w-3.5 h-3.5 text-rose-600" />
+                            <XCircle className="w-3.5 h-3.5 text-rose-700" />
                           ) : isSel ? (
-                            <span className="w-3.5 h-3.5 rounded bg-[#0C2340] flex items-center justify-center">
+                            <span className="w-3.5 h-3.5 rounded-xs bg-slate-900 flex items-center justify-center">
                               <Check className="w-2.5 h-2.5 text-white stroke-[3]" />
                             </span>
                           ) : (
-                            <span className="w-3.5 h-3.5 rounded border border-slate-300 bg-white block" />
+                            <span className="w-3.5 h-3.5 rounded-xs border border-slate-300 bg-white block" />
                           )}
                         </div>
                       </div>
@@ -543,7 +628,7 @@ export default function PipelineStudio({ calendar, onJumpToPlayer, onRunFinished
                           {live && live.elapsed > 0 ? `${live.elapsed}s` : `~${t.est_seconds}s`}
                         </span>
                         {scopeTag && (
-                          <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 font-medium">
+                          <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 font-mono font-medium">
                             {scopeTag}
                           </span>
                         )}

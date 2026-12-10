@@ -90,29 +90,29 @@ export default function App() {
       <header className="sticky top-0 z-40 bg-white border-b border-slate-200 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
         <div className="max-w-[1440px] mx-auto px-5 h-15 py-2.5 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3">
-            <div className="w-8 h-8 rounded-lg bg-[#0C2340] flex items-center justify-center font-display font-extrabold text-xs text-white">
+            <div className="w-7 h-7 rounded-md bg-slate-900 flex items-center justify-center font-mono font-bold text-[11px] text-white">
               BV
             </div>
             <div className="flex items-center gap-2.5">
-              <span className="font-display font-bold text-base tracking-tight text-[#0C2340]">
-                BaseballValues <span className="text-[#C41E3A]">Studio</span>
+              <span className="font-semibold text-sm tracking-tight text-slate-900">
+                BaseballValues <span className="font-normal text-slate-400">Ops Studio</span>
               </span>
               {overview?.calendar?.phase_label && (
-                <span className="hidden md:inline-flex px-2 py-0.5 rounded-full bg-slate-100 border border-slate-200 text-[11px] font-medium text-slate-600">
+                <span className="hidden md:inline-flex px-2 py-0.5 rounded bg-slate-100 border border-slate-200 text-[11px] font-mono text-slate-600">
                   {overview.calendar.phase_label}
                 </span>
               )}
             </div>
           </div>
 
-          <nav className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl border border-slate-200/80">
+          <nav className="flex items-center gap-1 bg-slate-100 p-0.5 rounded-lg border border-slate-200">
             {tabs.map((t) => (
               <button
                 key={t.id}
                 onClick={() => setTab(t.id)}
-                className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-all ${
+                className={`px-3 py-1.5 rounded-md text-xs font-medium flex items-center gap-1.5 transition-all ${
                   tab === t.id
-                    ? 'bg-white text-[#0C2340] shadow-xs ring-1 ring-slate-200/80'
+                    ? 'bg-white text-slate-900 shadow-xs'
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
@@ -239,7 +239,7 @@ export default function App() {
         </div>
       )}
 
-      {/* Compact Reference Guide Modal */}
+      {/* Reference Guide Modal */}
       {guideOpen && (
         <div
           onClick={() => setGuideOpen(false)}
@@ -247,40 +247,57 @@ export default function App() {
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-xl rounded-2xl border border-slate-200 bg-white shadow-2xl overflow-hidden"
+            className="w-full max-w-2xl rounded-lg border border-slate-200 bg-white shadow-xl overflow-hidden"
           >
-            <div className="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between">
-              <h2 className="text-sm font-bold text-[#0C2340]">BaseballValues Studio Guide</h2>
+            <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
+              <h2 className="text-sm font-semibold text-slate-900">Ops Studio Quick Guide</h2>
               <button onClick={() => setGuideOpen(false)} className="text-slate-400 hover:text-slate-700">
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <div className="p-5 space-y-4 text-xs text-slate-700 leading-relaxed max-h-[75vh] overflow-y-auto">
+            <div className="p-5 space-y-5 text-xs text-slate-700 leading-relaxed max-h-[78vh] overflow-y-auto">
               <div>
-                <h3 className="font-bold text-slate-900 mb-1">1. Automatic MLB Calendar Detection</h3>
-                <p>
-                  The Studio reads your system clock to pick the right projection window automatically:
-                  <strong> Nov–Mar</strong> defaults to upcoming-season <strong>Preseason</strong> (using the completed season's full stats);
-                  <strong> late Mar–Oct</strong> defaults to <strong>In-Season ROS</strong> (incorporating live current-year stats).
+                <h3 className="font-semibold text-slate-900 mb-2 uppercase tracking-wider text-[11px]">
+                  Common Workflows (How to Get Data Onto baseballvalues.com)
+                </h3>
+                <div className="border border-slate-200 rounded-md overflow-hidden divide-y divide-slate-200">
+                  <div className="grid grid-cols-12 bg-slate-50 px-3 py-1.5 font-semibold text-[11px] text-slate-600">
+                    <div className="col-span-4">Goal</div>
+                    <div className="col-span-6">Steps to Run</div>
+                    <div className="col-span-2 text-right">Est. Time</div>
+                  </div>
+                  {[
+                    ['Refresh Prospects (2026 or 2014–2026)', 'MLB.com Prospects → Rebuild Crosswalk → Valuation → Reload Local DB → Quality Gate → Push to Prod', '~2 min'],
+                    ['Refresh MiLB Stats Only', 'MiLB Stats Only → Batter & Pitcher Models → Valuation → Reload Local DB → Push to Prod', '~3 min'],
+                    ['Daily Season Update', 'Preset: Daily Full Refresh + Push to Prod', '~4 min'],
+                    ['Edit a Contract Override', 'Overrides tab → Apply Overrides & Reload + Push to Prod', '~1 min'],
+                    ['Rebuild Historical Trade Values', 'Preset: Historical Backfill + Push to Prod', '~3 min'],
+                    ['Fix a Corrupted Season', 'Data Health tab → Click season cell → Restore Backup → Reload DB', '~15 sec'],
+                  ].map(([goal, steps, est]) => (
+                    <div key={goal} className="grid grid-cols-12 px-3 py-2 gap-2 items-start">
+                      <div className="col-span-4 font-medium text-slate-900">{goal}</div>
+                      <div className="col-span-6 text-slate-600">{steps}</div>
+                      <div className="col-span-2 text-right font-mono text-slate-500">{est}</div>
+                    </div>
+                  ))}
+                </div>
+                <p className="mt-2 text-[11px] text-slate-500">
+                  Tip: Select any scraper on the board and a bar will automatically suggest the exact downstream tasks needed to publish that data to the live site.
                 </p>
               </div>
-              <div>
-                <h3 className="font-bold text-slate-900 mb-1">2. Forward Projections vs. Historical Backfill</h3>
-                <p>
-                  Running Stage 3 models (Batter, Pitcher, Fielding, Baserunning) <strong>only</strong> generates forward 15-year projections for the selected horizon — it never re-runs past years. To rebuild 2014–2025 historical trade value snapshots, enable <em>Utility Tasks</em> and select <strong>Historical Trade Value Timeline</strong>.
-                </p>
-              </div>
-              <div>
-                <h3 className="font-bold text-slate-900 mb-1">3. Merge Shrinkage Guardrail</h3>
-                <p>
-                  Stage 2 automatically blocks any merge that drops a season's row count or total PA/IP/Inn by more than 10% (preventing partial scrapes from wiping out full seasons). Use <strong>Data Health</strong> to inspect backups and restore any season in 1 click.
-                </p>
-              </div>
-              <div>
-                <h3 className="font-bold text-slate-900 mb-1">4. Local Safety & Production Push</h3>
-                <p>
-                  Everything updates <code>longball_local.db</code> first. Production (<code>\\Nielsthinkpad</code>) is only touched when <strong>Push DB to Production Server</strong> is explicitly selected and the Quality Gate passes.
-                </p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-slate-100">
+                <div>
+                  <h4 className="font-semibold text-slate-900 mb-1">Local First, Prod Explicit</h4>
+                  <p className="text-slate-600">
+                    All tasks write to <code>longball_local.db</code> first. Production (<code>\\Nielsthinkpad</code>) only updates via blue-green hot-swap when <strong>Push DB to Production Server</strong> is selected.
+                  </p>
+                </div>
+                <div>
+                  <h4 className="font-semibold text-slate-900 mb-1">Merge Shrinkage Guardrail</h4>
+                  <p className="text-slate-600">
+                    Stage 2 blocks any merge that drops a season&apos;s row count or PA/IP/Inn by &gt;10%, preventing partial scrapes from overwriting full seasons.
+                  </p>
+                </div>
               </div>
             </div>
           </div>
