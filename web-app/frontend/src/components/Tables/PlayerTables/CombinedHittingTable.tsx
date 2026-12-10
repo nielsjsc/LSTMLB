@@ -302,7 +302,7 @@ const CombinedHittingTable: React.FC<CombinedHittingTableProps> = ({
             }`}
           >
             <span className="font-mono text-xs leading-none">{showMinors ? '−' : '+'}</span>
-            <span>{showMinors ? 'Hide Minors' : `Show Minors (${milbRows.length})`}</span>
+            <span>{showMinors ? 'Hide Minor League Stats' : 'Show Minor League Stats'}</span>
           </button>
         </div>
       )}
