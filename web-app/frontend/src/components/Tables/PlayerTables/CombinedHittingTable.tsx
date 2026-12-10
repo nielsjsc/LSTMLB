@@ -1,5 +1,10 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import { METRIC_GLOSSARY } from '../../InfoTooltip';
+import type { MiLBHittingSeason } from '../../../services/api';
+
+const MILB_LEVEL_ORDER: Record<string, number> = {
+  DSL: 0, FCL: 1, CPX: 2, R: 3, Rk: 3, 'A-': 4, 'A (Short)': 5, A: 6, 'A+': 7, AA: 8, AAA: 9, MLB: 10,
+};
 
 interface CombinedHittingTableProps {
   data: Array<{
@@ -39,6 +44,7 @@ interface CombinedHittingTableProps {
       xwoba?: number;
     };
   }>;
+  milbData?: MiLBHittingSeason[];
   dividerYear?: number;
   showCareerTotals?: boolean;
   hideXStats?: boolean;
@@ -79,9 +85,11 @@ interface FormattedRow extends Record<string, any> {
 }
 const CombinedHittingTable: React.FC<CombinedHittingTableProps> = ({
   data,
+  milbData,
   showCareerTotals = false,
   hideXStats = false,
 }) => {
+  const [showMinors, setShowMinors] = useState(false);
 
 
   const headers = [
@@ -235,12 +243,66 @@ const CombinedHittingTable: React.FC<CombinedHittingTableProps> = ({
     };
   }, [formattedData]);
 
-  const sortedData = [...formattedData].sort((a: FormattedRow, b: FormattedRow) => a.year - b.year);
+  const milbRows = useMemo((): FormattedRow[] => {
+    if (!milbData || milbData.length === 0) return [];
+    return milbData.map((m) => ({
+      year: m.season,
+      age: m.age ? Math.round(m.age) : (null as any),
+      team: m.team ? `${m.team} · ${m.level}` : m.level,
+      status: m.level,
+      production_value: null as any,
+      salary_cost: null as any,
+      annual_surplus: null as any,
+      g_bat: null as any,
+      war_bat: null as any,
+      bb_pct_bat: m.bb_pct != null ? (m.bb_pct > 1 ? m.bb_pct / 100 : m.bb_pct) : (null as any),
+      k_pct_bat: m.k_pct != null ? (m.k_pct > 1 ? m.k_pct / 100 : m.k_pct) : (null as any),
+      avg: m.avg as any,
+      obp: m.obp as any,
+      slg: m.slg as any,
+      ops: m.ops as any,
+      woba: m.woba as any,
+      wrc_plus: m.wrc_plus as any,
+      off: null as any,
+      bat: null as any,
+      bsr: null as any,
+      def_value: null as any,
+      hr: null as any,
+      doubles: null as any,
+      triples: null as any,
+      r: null as any,
+      rbi: null as any,
+      sb: null as any,
+      cs: null as any,
+      _isMilb: true,
+      _levelOrder: MILB_LEVEL_ORDER[m.level] ?? 5,
+      _pa: m.pa,
+    }));
+  }, [milbData]);
+
+  const sortedData = useMemo((): FormattedRow[] => {
+    const mlbTagged: FormattedRow[] = formattedData.map((r) => ({ ...r, _isMilb: false, _levelOrder: 10 }));
+    const combined: FormattedRow[] = showMinors ? [...mlbTagged, ...milbRows] : mlbTagged;
+    return combined.sort((a, b) => a.year - b.year || (a._levelOrder ?? 10) - (b._levelOrder ?? 10));
+  }, [formattedData, milbRows, showMinors]);
 
   const isLeftCol = (key: string) => key === 'year' || key === 'team' || key === 'status';
 
   return (
-    <div className="overflow-x-auto bg-white">
+    <div className="bg-white">
+      {milbRows.length > 0 && (
+        <div className="flex items-center justify-end px-1 pb-1.5">
+          <button
+            type="button"
+            onClick={() => setShowMinors((v) => !v)}
+            className="text-[11px] font-semibold text-slate-500 hover:text-slate-900 inline-flex items-center gap-1 transition-colors"
+          >
+            <span className="font-mono">{showMinors ? '−' : '+'}</span>
+            <span>{showMinors ? 'Hide Minors' : `Show Minors (${milbRows.length})`}</span>
+          </button>
+        </div>
+      )}
+      <div className="overflow-x-auto bg-white">
       <table className="min-w-full border-collapse">
         <thead className="sticky top-0 z-10">
           <tr className="bg-gray-50 border-b border-gray-200">
@@ -265,35 +327,54 @@ const CombinedHittingTable: React.FC<CombinedHittingTableProps> = ({
           </tr>
         </thead>
         <tbody className="divide-y divide-gray-100">
-          {sortedData.map((row, i) => (
+          {sortedData.map((row, i) => {
+            const isMilb = Boolean(row._isMilb);
+            return (
             <tr
               key={i}
-              className={`group text-xs hover:bg-slate-50 transition-colors ${
-                i % 2 === 0 ? 'bg-white' : 'bg-slate-50/40'
+              className={`group text-xs transition-colors ${
+                isMilb
+                  ? 'bg-slate-50/90 text-slate-500 hover:bg-slate-100/70'
+                  : i % 2 === 0
+                  ? 'bg-white hover:bg-slate-50'
+                  : 'bg-slate-50/40 hover:bg-slate-50'
               }`}
             >
               {headers.map((header) => {
                 const left = isLeftCol(header.key);
                 const isYear = header.key === 'year';
+                const val =
+                  isMilb && header.key === 'g_bat' && row._pa != null
+                    ? `${row._pa} PA`
+                    : formatCell(header.key, row[header.key]);
                 return (
                   <td
                     key={header.key}
                     className={`px-1.5 py-1.5 whitespace-nowrap ${
                       left ? 'text-left' : 'text-right tabular-nums'
-                    } ${header.key === 'year' || header.key === 'war_bat' ? 'font-semibold text-slate-900' : 'text-slate-700'} ${
+                    } ${
+                      isMilb
+                        ? header.key === 'year'
+                          ? 'font-medium text-slate-500'
+                          : 'text-slate-500'
+                        : header.key === 'year' || header.key === 'war_bat'
+                        ? 'font-semibold text-slate-900'
+                        : 'text-slate-700'
+                    } ${
                       isYear
                         ? `sticky left-0 z-[1] shadow-[1px_0_0_rgba(15,23,42,0.06)] ${
-                            i % 2 === 0 ? 'bg-white' : 'bg-[#FBFDFE]'
+                            isMilb ? 'bg-slate-50' : i % 2 === 0 ? 'bg-white' : 'bg-[#FBFDFE]'
                           } group-hover:bg-slate-50`
                         : ''
                     }`}
                   >
-                    {formatCell(header.key, row[header.key])}
+                    {val}
                   </td>
                 );
               })}
             </tr>
-          ))}
+            );
+          })}
           {showCareerTotals && careerTotals && (
             <tr className="bg-gray-50 border-t-2 border-gray-300 text-xs font-bold sticky bottom-0">
               {headers.map((header) => {
@@ -314,6 +395,7 @@ const CombinedHittingTable: React.FC<CombinedHittingTableProps> = ({
           )}
         </tbody>
       </table>
+      </div>
     </div>
   );
 }

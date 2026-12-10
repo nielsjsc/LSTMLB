@@ -600,7 +600,6 @@ const PlayerDetails: React.FC = () => {
   const [playerInfo, setPlayerInfo] = useState<PlayerInfo | null>(null);
   const [pastTrades, setPastTrades] = useState<PastTradeDetail[]>([]);
   const [milbStats, setMilbStats] = useState<MiLBStatsResponse | null>(null);
-  const [showMinors, setShowMinors] = useState<boolean>(false);
   const [fieldingStats, setFieldingStats] = useState<FieldingStat[]>([]);
   const [compareOpen, setCompareOpen] = useState(false);
 
@@ -632,7 +631,6 @@ const PlayerDetails: React.FC = () => {
     getPlayerInfo(id).then(setPlayerInfo).catch(() => setPlayerInfo(null));
     getPlayerPastTrades(id).then((r) => setPastTrades(r.trades)).catch(() => setPastTrades([]));
     getPlayerMiLBStats(id).then(setMilbStats).catch(() => setMilbStats(null));
-    setShowMinors(false);
     getPlayerFieldingStats(id).then(setFieldingStats).catch(() => setFieldingStats([]));
   }, [player?.mlbam_id, playerId]);
 
@@ -1201,6 +1199,7 @@ const PlayerDetails: React.FC = () => {
                 >
                   <CombinedHittingTable
                     data={historicalHitting}
+                    milbData={milbStats?.hitting}
                     showCareerTotals
                   />
                 </CollapsibleSection>
@@ -1227,6 +1226,7 @@ const PlayerDetails: React.FC = () => {
                 <CollapsibleSection title="MLB Pitching Statistics" defaultOpen>
                   <CombinedPitchingTable
                     data={historicalPitching}
+                    milbData={milbStats?.pitching}
                     showCareerTotals
                     defaultSortDirection="desc"
                   />
@@ -1254,33 +1254,15 @@ const PlayerDetails: React.FC = () => {
             : [battingSection, pitchingSection];
         })()}
 
-        {/* Integrated Baseball-Reference-style Minor League Statistics toggle */}
-        {milbStats && (milbStats.hitting.length > 0 || milbStats.pitching.length > 0) && (
-          player.isProspectOnly ? (
-            <div className="space-y-2">
-              <CollapsibleSection title="Minor League Statistics" defaultOpen>
-                <div className="pt-2">
-                  <MiLBStatsTable stats={milbStats} expandLatest />
-                </div>
-              </CollapsibleSection>
-            </div>
-          ) : (
-            <div className="-mt-4">
-              <button
-                type="button"
-                onClick={() => setShowMinors((v) => !v)}
-                className="text-xs font-semibold text-slate-500 hover:text-slate-900 inline-flex items-center gap-1.5 py-1 transition-colors"
-              >
-                <span className="font-mono text-[11px]">{showMinors ? '−' : '+'}</span>
-                <span>{showMinors ? 'Hide Minor League Statistics' : 'Show Minor League Statistics'}</span>
-              </button>
-              {showMinors && (
-                <div className="mt-2 pt-2 border-t border-slate-200">
-                  <MiLBStatsTable stats={milbStats} expandLatest />
-                </div>
-              )}
-            </div>
-          )
+        {/* Standalone Minor League Statistics (prospect-only players with no MLB table) */}
+        {player.isProspectOnly && milbStats && (milbStats.hitting.length > 0 || milbStats.pitching.length > 0) && (
+          <div className="space-y-2">
+            <CollapsibleSection title="Minor League Statistics" defaultOpen>
+              <div className="pt-2">
+                <MiLBStatsTable stats={milbStats} expandLatest />
+              </div>
+            </CollapsibleSection>
+          </div>
         )}
 
         {/* Historical Trade Value Trajectory (below stats) */}

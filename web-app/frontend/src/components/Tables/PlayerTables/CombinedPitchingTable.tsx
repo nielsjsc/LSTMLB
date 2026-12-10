@@ -1,5 +1,10 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import { METRIC_GLOSSARY } from '../../InfoTooltip';
+import type { MiLBPitchingSeason } from '../../../services/api';
+
+const MILB_LEVEL_ORDER: Record<string, number> = {
+  DSL: 0, FCL: 1, CPX: 2, R: 3, Rk: 3, 'A-': 4, 'A (Short)': 5, A: 6, 'A+': 7, AA: 8, AAA: 9, MLB: 10,
+};
 
 interface CombinedPitchingTableProps {
   data: Array<{
@@ -28,6 +33,7 @@ interface CombinedPitchingTableProps {
       xera?: number;
     };
   }>;
+  milbData?: MiLBPitchingSeason[];
   dividerYear?: number;
   showCareerTotals?: boolean;
   hideXStats?: boolean;
@@ -57,9 +63,11 @@ interface FormattedPitchingRow extends Record<string, any> {
 }
 const CombinedPitchingTable: React.FC<CombinedPitchingTableProps> = ({
   data,
+  milbData,
   showCareerTotals = false,
   hideXStats = false,
 }) => {
+  const [showMinors, setShowMinors] = useState(false);
 
   const headers = [
     { key: 'year', label: 'Year' },
@@ -192,12 +200,53 @@ const CombinedPitchingTable: React.FC<CombinedPitchingTableProps> = ({
     };
   }, [formattedData]);
 
-  const sortedData = [...formattedData].sort((a: FormattedPitchingRow, b: FormattedPitchingRow) => a.year - b.year);
+  const milbRows = useMemo((): FormattedPitchingRow[] => {
+    if (!milbData || milbData.length === 0) return [];
+    return milbData.map((m) => ({
+      year: m.season,
+      age: m.age ? Math.round(m.age) : (null as any),
+      team: m.team ? `${m.team} · ${m.level}` : m.level,
+      status: m.level,
+      production_value: null as any,
+      salary_cost: null as any,
+      annual_surplus: null as any,
+      g_pit: null as any,
+      gs: null as any,
+      ip: m.ip as any,
+      war_pit: null as any,
+      era: m.era as any,
+      fip: m.fip as any,
+      k_pct_pit: m.k_pct != null ? (m.k_pct > 1 ? m.k_pct / 100 : m.k_pct) : (null as any),
+      bb_pct_pit: m.bb_pct != null ? (m.bb_pct > 1 ? m.bb_pct / 100 : m.bb_pct) : (null as any),
+      hr_9: m.hr_9 as any,
+      _isMilb: true,
+      _levelOrder: MILB_LEVEL_ORDER[m.level] ?? 5,
+    }));
+  }, [milbData]);
+
+  const sortedData = useMemo((): FormattedPitchingRow[] => {
+    const mlbTagged: FormattedPitchingRow[] = formattedData.map((r) => ({ ...r, _isMilb: false, _levelOrder: 10 }));
+    const combined: FormattedPitchingRow[] = showMinors ? [...mlbTagged, ...milbRows] : mlbTagged;
+    return combined.sort((a, b) => a.year - b.year || (a._levelOrder ?? 10) - (b._levelOrder ?? 10));
+  }, [formattedData, milbRows, showMinors]);
 
   const isLeftCol = (key: string) => key === 'year' || key === 'team' || key === 'status';
 
   return (
-    <div className="overflow-x-auto bg-white">
+    <div className="bg-white">
+      {milbRows.length > 0 && (
+        <div className="flex items-center justify-end px-1 pb-1.5">
+          <button
+            type="button"
+            onClick={() => setShowMinors((v) => !v)}
+            className="text-[11px] font-semibold text-slate-500 hover:text-slate-900 inline-flex items-center gap-1 transition-colors"
+          >
+            <span className="font-mono">{showMinors ? '−' : '+'}</span>
+            <span>{showMinors ? 'Hide Minors' : `Show Minors (${milbRows.length})`}</span>
+          </button>
+        </div>
+      )}
+      <div className="overflow-x-auto bg-white">
       <table className="min-w-full border-collapse">
         <thead className="sticky top-0 z-10">
           <tr className="bg-gray-50 border-b border-gray-200">
@@ -222,11 +271,17 @@ const CombinedPitchingTable: React.FC<CombinedPitchingTableProps> = ({
           </tr>
         </thead>
         <tbody className="divide-y divide-gray-100">
-          {sortedData.map((row, i) => (
+          {sortedData.map((row, i) => {
+            const isMilb = Boolean(row._isMilb);
+            return (
             <tr
               key={i}
-              className={`group text-xs hover:bg-slate-50 transition-colors ${
-                i % 2 === 0 ? 'bg-white' : 'bg-slate-50/40'
+              className={`group text-xs transition-colors ${
+                isMilb
+                  ? 'bg-slate-50/90 text-slate-500 hover:bg-slate-100/70'
+                  : i % 2 === 0
+                  ? 'bg-white hover:bg-slate-50'
+                  : 'bg-slate-50/40 hover:bg-slate-50'
               }`}
             >
               {headers.map((header) => {
@@ -237,10 +292,18 @@ const CombinedPitchingTable: React.FC<CombinedPitchingTableProps> = ({
                     key={header.key}
                     className={`px-1.5 py-1.5 whitespace-nowrap ${
                       left ? 'text-left' : 'text-right tabular-nums'
-                    } ${header.key === 'year' || header.key === 'war_pit' ? 'font-semibold text-slate-900' : 'text-slate-700'} ${
+                    } ${
+                      isMilb
+                        ? header.key === 'year'
+                          ? 'font-medium text-slate-500'
+                          : 'text-slate-500'
+                        : header.key === 'year' || header.key === 'war_pit'
+                        ? 'font-semibold text-slate-900'
+                        : 'text-slate-700'
+                    } ${
                       isYear
                         ? `sticky left-0 z-[1] shadow-[1px_0_0_rgba(15,23,42,0.06)] ${
-                            i % 2 === 0 ? 'bg-white' : 'bg-[#FBFDFE]'
+                            isMilb ? 'bg-slate-50' : i % 2 === 0 ? 'bg-white' : 'bg-[#FBFDFE]'
                           } group-hover:bg-slate-50`
                         : ''
                     }`}
@@ -250,7 +313,8 @@ const CombinedPitchingTable: React.FC<CombinedPitchingTableProps> = ({
                 );
               })}
             </tr>
-          ))}
+            );
+          })}
           {showCareerTotals && careerTotals && (
             <tr className="bg-gray-50 border-t-2 border-gray-300 text-xs font-bold sticky bottom-0">
               {headers.map((header) => {
@@ -271,6 +335,7 @@ const CombinedPitchingTable: React.FC<CombinedPitchingTableProps> = ({
           )}
         </tbody>
       </table>
+      </div>
     </div>
   );
 };
