@@ -56,12 +56,14 @@ const shortStatusLabel = (status: string | null | undefined): string => {
   const lower = s.toLowerCase();
   if (lower.includes('pre-arb') || lower.includes('pre arb')) return 'Pre';
   if (lower.includes('arb')) {
-    const m = s.match(/arb\s*(\d)/i);
+    const m = s.match(/arb\s*-?\s*(\d)/i);
     return m ? `Arb ${m[1]}` : 'Arb';
   }
-  if (lower.includes('club opt')) return 'Club Opt';
-  if (lower.includes('player opt') || lower.includes('opt-out')) return 'Plr Opt';
+  if (lower.includes('team opt') || lower.includes('club opt')) return 'Club Opt';
+  if (lower.includes('opt-out') || lower.includes('opt out')) return 'Opt-Out';
+  if (lower.includes('player opt')) return 'Plr Opt';
   if (lower.includes('mutual opt')) return 'Mut Opt';
+  if (lower.includes('vesting opt')) return 'Vest Opt';
   if (lower.includes('option')) return 'Opt';
   if (lower.includes('signed') || lower.includes('guaranteed') || lower.includes('ext')) return 'Signed';
   if (lower === 'fa' || lower.includes('free agent')) return 'FA';
@@ -147,6 +149,20 @@ const ContractValuationSection: React.FC<{
 
   const [tableOpen, setTableOpen] = useState(false);
 
+  const faProbableProj = faProbable ? projections.find((p) => p.year === faProbable) : undefined;
+  const faProbableStatus = (faProbableProj?.status || '').toLowerCase();
+  const hasEarlyOptOut =
+    faProbable != null &&
+    faLatest != null &&
+    faProbable < faLatest &&
+    (faProbableStatus.includes('opt-out') || faProbableStatus.includes('opt out'));
+  const hasEarlyOption =
+    faProbable != null &&
+    faLatest != null &&
+    faProbable < faLatest &&
+    !hasEarlyOptOut &&
+    faProbableStatus.includes('option');
+
   return (
     <div className="space-y-4">
       {/* Visual Schedule Strip */}
@@ -154,9 +170,13 @@ const ContractValuationSection: React.FC<{
         <div className="flex flex-wrap justify-between items-baseline gap-2 mb-2.5">
           <span className="text-xs font-semibold text-slate-700 tabular-nums">
             {yrsCtrl > 0
-              ? `${yrsCtrl} ${yrsCtrl === 1 ? 'season' : 'seasons'} remaining${
-                  faProbable ? ` · Projected FA ${faProbable}` : ''
-                }`
+              ? hasEarlyOptOut
+                ? `${yrsCtrl} ${yrsCtrl === 1 ? 'season' : 'seasons'} guaranteed · Opt-Out ${faProbable} (Deal through ${faLatest! - 1})`
+                : hasEarlyOption
+                ? `${yrsCtrl} ${yrsCtrl === 1 ? 'season' : 'seasons'} guaranteed · Option ${faProbable} (Deal through ${faLatest! - 1})`
+                : `${yrsCtrl} ${yrsCtrl === 1 ? 'season' : 'seasons'} remaining${
+                    faProbable ? ` · Projected FA ${faProbable}` : ''
+                  }`
               : 'Free Agent'}
           </span>
           <div className="flex items-center gap-3 text-[11px] text-slate-500">
@@ -166,7 +186,7 @@ const ContractValuationSection: React.FC<{
             </span>
             <span className="inline-flex items-center gap-1.5">
               <span className="w-2.5 h-2.5 rounded-sm bg-slate-100 border border-dashed border-slate-500 inline-block" />
-              Option
+              Option / Opt-Out
             </span>
             <span className="inline-flex items-center gap-1.5">
               <span className="w-2.5 h-2.5 rounded-sm bg-amber-100 border border-amber-400 inline-block" />
@@ -185,16 +205,30 @@ const ContractValuationSection: React.FC<{
               const isFaProbable = yr === faProbable;
               const proj = projections.find((p) => p.year === yr);
               const rawStatus = proj?.status || '';
-              const shortLabel = isFaProbable && !isControlled ? 'FA' : shortStatusLabel(rawStatus);
-              const isOption = rawStatus.toLowerCase().includes('option') || yr === faEarliest;
+              const rawLower = rawStatus.toLowerCase();
+              const isOptOut = rawLower.includes('opt-out') || rawLower.includes('opt out');
+              const isOption = isOptOut || rawLower.includes('option');
+              const shortLabel = isOption
+                ? shortStatusLabel(rawStatus)
+                : isFaProbable && !isControlled
+                ? 'FA'
+                : shortStatusLabel(rawStatus);
+              const showSalary =
+                (isControlled || isOption) &&
+                proj?.value?.salary_cost != null &&
+                proj.value.salary_cost > 0;
 
               let barClass = 'bg-slate-100 border-slate-200 text-slate-400';
-              if (isControlled && isOption && yr > startYear) {
+              if (isFaProbable && isOption) {
+                barClass = 'bg-amber-100 border-amber-500 border-dashed text-amber-900';
+              } else if (isControlled && isOption && yr > startYear) {
                 barClass = 'bg-slate-100 border-slate-500 border-dashed text-slate-700';
               } else if (isControlled) {
                 barClass = 'bg-navy-700 border-navy-700 text-white';
               } else if (isFaProbable) {
                 barClass = 'bg-amber-100 border-amber-400 text-amber-900';
+              } else if (isOption) {
+                barClass = 'bg-slate-50 border-slate-400 border-dashed text-slate-600';
               }
 
               return (
@@ -202,8 +236,10 @@ const ContractValuationSection: React.FC<{
                   <div
                     className={`w-full h-6 rounded-sm border flex items-center justify-center text-[10px] font-semibold px-1 truncate ${barClass}`}
                     title={`${yr}${rawStatus ? ` · ${rawStatus}` : ''}${
-                      isControlled && proj?.value?.salary_cost != null
-                        ? ` · Est. Salary ${fmt.dollar(proj.value.salary_cost)}`
+                      isFaProbable && isOption ? ' (Probable FA)' : ''
+                    }${
+                      showSalary
+                        ? ` · ${isOption ? 'Option' : 'Est.'} Salary ${fmt.dollar(proj!.value!.salary_cost)}`
                         : ''
                     }`}
                   >
@@ -212,9 +248,9 @@ const ContractValuationSection: React.FC<{
                   <span className="text-[11px] font-mono text-slate-600 tabular-nums">
                     {yr}
                   </span>
-                  {isControlled && proj?.value?.salary_cost != null && (
+                  {showSalary && (
                     <span className="text-[10px] text-slate-400 tabular-nums leading-none">
-                      {fmt.dollar(proj.value.salary_cost)}
+                      {fmt.dollar(proj!.value!.salary_cost)}
                     </span>
                   )}
                 </div>

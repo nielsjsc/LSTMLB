@@ -489,13 +489,13 @@ def run_valuation_pipeline(
         apply_ros_fraction=is_ros,
     )
 
-    # ── Step 8: Refresh unified prospect valuations & export CSVs ────────────
+    # ── Step 8: Export CSVs & refresh unified prospect valuations ────────────
+    exported_df = export_value_data(assembled, OUTPUT_DIR, filename=output_filename)
+
     try:
         generate_prospect_values()
     except Exception as exc:
         logger.warning("Could not refresh prospect_values.csv: %s", exc)
-
-    exported_df = export_value_data(assembled, OUTPUT_DIR, filename=output_filename)
 
     _export_fielding_projections(
         fielding_data,

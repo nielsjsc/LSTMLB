@@ -254,6 +254,7 @@ def analyze_contract_options(df: pd.DataFrame, current_year: Optional[int] = Non
     result["earliest_fa_year"] = result["earliest_fa_year"].fillna(result["fa_year"])
 
     r_disc = Config.Market.DISCOUNT_RATE
+    r_sal_disc = Config.Market.GUARANTEED_SALARY_DISCOUNT_RATE
     for pid in result.loc[result[status_col].isin(option_types), "mlbam_id"].unique():
         pdata = result[(result["mlbam_id"] == pid) & (result["Year"] >= current_year)].sort_values("Year")
         if pdata.empty:
@@ -270,9 +271,10 @@ def analyze_contract_options(df: pd.DataFrame, current_year: Optional[int] = Non
             declined = False
             if st in ("Player Option", "Opt-Out"):
                 rem = pdata[(pdata["Year"] >= yr) & (pdata["Year"] < probable_fa)]
-                disc = (1.0 + r_disc) ** -(rem["Year"] - yr)
-                rem_sal = (rem[sal_col].fillna(0.0) * disc).sum()
-                rem_prod = (rem[prod_col].fillna(0.0) * disc).sum()
+                disc_prod = (1.0 + r_disc) ** -(rem["Year"] - yr)
+                disc_sal = (1.0 + r_sal_disc) ** -(rem["Year"] - yr)
+                rem_sal = (rem[sal_col].fillna(0.0) * disc_sal).sum()
+                rem_prod = (rem[prod_col].fillna(0.0) * disc_prod).sum()
                 declined = rem_prod > rem_sal
             else:
                 declined = pd.notna(surplus) and float(surplus) < 0.0
@@ -706,6 +708,7 @@ def calculate_trade_values(
     epistemic_spread = np.array([mc_cfg.EPISTEMIC_RATE_SPREAD[r] for r in player_roles], dtype=float)
     r_eff = (mkt_cfg.DISCOUNT_RATE + epistemic_spread * unproven_w)[:, None]  # (N, 1)
     discount_mat = (1.0 + r_eff) ** -elapsed_tau
+    sal_discount_mat = (1.0 + mkt_cfg.GUARANTEED_SALARY_DISCOUNT_RATE) ** -elapsed_tau
     prearb_min_vec = np.array([get_min_salary_for_year(int(y), "Pre-Arb") for y in years_grid])
 
     # Role-specific arbitration floors (N, T): RPs use Spotrac RP arb tiers (~65% of hitter/SP floors)
@@ -1089,9 +1092,10 @@ def calculate_trade_values(
                             mkt_cfg=mkt_cfg,
                             sf=1.0,
                         )
-                        dfac = (1.0 + mkt_cfg.DISCOUNT_RATE) ** -(tau - t)
-                        rem_prod_npv += e_prod_tau * dfac
-                        rem_sal_npv += fixed_sal[idx_i, tau] * dfac
+                        dfac_prod = (1.0 + mkt_cfg.DISCOUNT_RATE) ** -(tau - t)
+                        dfac_sal = (1.0 + mkt_cfg.GUARANTEED_SALARY_DISCOUNT_RATE) ** -(tau - t)
+                        rem_prod_npv += e_prod_tau * dfac_prod
+                        rem_sal_npv += fixed_sal[idx_i, tau] * dfac_sal
 
                     player_stays = rem_sal_npv >= rem_prod_npv
                     control_alive[idx_i] = control_alive[idx_i] & player_stays
@@ -1104,18 +1108,26 @@ def calculate_trade_values(
                     control_alive[idx_i] = control_alive[idx_i] & both_agree
                     sal_t[idx_i] = opt_sal
 
-        # Accrue discounted realized year-t surplus for paths still under club control.
-        raw_net = prod_val[:, :, t] - sal_t
+        # Accrue risk-matched discounted realized year-t surplus for paths still under club control:
+        # risky production & non-tenderable Pre-Arb/Arb salaries use `discount_mat` (13% + epistemic),
+        # while guaranteed Signed / Player Option / Opt-Out salaries & buyouts use `sal_discount_mat` (5%).
+        is_guar_t = (st_t == _ST_SIGNED) | (st_t == _ST_PLAYER_OPT)
+        prod_disc_t = discount_mat[:, t][:, None]
+        sal_disc_t = np.where(is_guar_t, sal_discount_mat[:, t], discount_mat[:, t])[:, None]
+
         p_min_full_t = prearb_min_vec[t] * (rem_frac_arr if t == 0 else 1.0)
         renewable_prearb = (st_t == _ST_PREARB) & (fixed_sal[:, t] <= p_min_full_t * 1.35)
         sub_hurdle_prearb = renewable_prearb & (ref_war[:, t] < w_slot_full[:, t])
-        raw_net = np.where(
+
+        pv_prod_t = prod_disc_t * prod_val[:, :, t]
+        pv_sal_t = sal_disc_t * sal_t
+        pv_net = pv_prod_t - pv_sal_t
+        pv_net = np.where(
             sub_hurdle_prearb[:, None],
-            np.maximum(0.0, raw_net),
-            np.where(renewable_prearb[:, None], np.maximum(-0.25 * sal_t, raw_net), raw_net),
+            np.maximum(0.0, pv_net),
+            np.where(renewable_prearb[:, None], np.maximum(-0.25 * pv_sal_t, pv_net), pv_net),
         )
-        year_surplus = np.where(control_alive, raw_net, 0.0) - buyout_cost_t
-        npv_surplus += discount_mat[:, t][:, None] * year_surplus
+        npv_surplus += np.where(control_alive, pv_net, 0.0) - sal_discount_mat[:, t][:, None] * buyout_cost_t
 
         if t == 0:
             rf_col = rem_frac_arr[:, None]
