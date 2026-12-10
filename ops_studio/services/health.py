@@ -107,6 +107,19 @@ DATASET_CONFIGS: Dict[str, Dict[str, Any]] = {
         "min_vol": 130000.0,
         "covid_cancelled": True,
     },
+    "mlb_prospects": {
+        "label": "MLB.com Prospects (Top-30 + Top-100)",
+        "path": DATA_DIR / "prospect_data" / "prospects_2014_2026_with_top100.csv",
+        "base_path": DATA_DIR / "prospect_data" / "prospects_2014_2026_with_top100.csv",
+        "backup_glob": "prospects_2014_2026_with_top100.backup_*.csv",
+        "season_col": "year",
+        "id_col": "name",
+        "vol_col": None,
+        "count_nonnull_col": "top_100",
+        "count_nonnull_label": "Top-100",
+        "min_rows": 850,
+        "min_vol": 0.0,
+    },
 }
 
 
@@ -271,7 +284,8 @@ def get_season_completeness_matrix(start_year: int = 2016, end_year: Optional[in
         cells: Dict[str, Any] = {}
 
         if path.exists():
-            usecols = [c for c in [season_col, id_col, vol_col] if c]
+            cnt_col: Optional[str] = cfg.get("count_nonnull_col")
+            usecols = [c for c in [season_col, id_col, vol_col, cnt_col] if c]
             try:
                 hdr = pd.read_csv(path, nrows=0).columns.tolist()
                 valid_cols = [c for c in usecols if c in hdr]
@@ -281,7 +295,15 @@ def get_season_completeness_matrix(start_year: int = 2016, end_year: Optional[in
                     sub = df[df[season_col] == y]
                     n_rows = int(len(sub))
                     n_uniq = int(sub[id_col].nunique()) if id_col in sub.columns else n_rows
-                    vol = float(pd.to_numeric(sub[vol_col], errors="coerce").sum()) if (vol_col and vol_col in sub.columns) else None
+                    if cnt_col and cnt_col in sub.columns:
+                        vol = float(sub[cnt_col].notna().sum())
+                        eff_vol_col = cfg.get("count_nonnull_label", cnt_col)
+                    elif vol_col and vol_col in sub.columns:
+                        vol = float(pd.to_numeric(sub[vol_col], errors="coerce").sum())
+                        eff_vol_col = vol_col
+                    else:
+                        vol = None
+                        eff_vol_col = vol_col
 
                     if y == 2020 and cfg.get("covid_cancelled"):
                         status = "na"
@@ -314,7 +336,7 @@ def get_season_completeness_matrix(start_year: int = 2016, end_year: Optional[in
                         "rows": n_rows,
                         "uniq": n_uniq,
                         "vol": round(vol, 1) if vol is not None else None,
-                        "vol_col": vol_col,
+                        "vol_col": eff_vol_col,
                         "status": status,
                     }
             except Exception as exc:

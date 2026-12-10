@@ -68,6 +68,13 @@ export default function PipelineStudio({ calendar, onJumpToPlayer, onRunFinished
   const [histStartYear, setHistStartYear] = useState<number>(2014);
   const [histEndYear, setHistEndYear] = useState<number>(2025);
   const [histRepredict, setHistRepredict] = useState<boolean>(false);
+  const [prospectYear, setProspectYear] = useState<number>(new Date().getFullYear());
+
+  useEffect(() => {
+    if (calendar?.target_season) {
+      setProspectYear(calendar.target_season);
+    }
+  }, [calendar?.target_season]);
 
   const [currentRun, setCurrentRun] = useState<RunSummary | null>(null);
   const [logs, setLogs] = useState<LogEntry[]>([]);
@@ -208,6 +215,7 @@ export default function PipelineStudio({ calendar, onJumpToPlayer, onRunFinished
           hist_start_year: histStartYear,
           hist_end_year: histEndYear,
           hist_repredict: histRepredict,
+          prospect_year: prospectYear,
         },
         `${activePresetLabel} · ${activeMode.short_tag}`
       );
@@ -234,6 +242,8 @@ export default function PipelineStudio({ calendar, onJumpToPlayer, onRunFinished
   }, [tasks, selected]);
 
   function taskScopeTag(taskId: string): string | null {
+    if (taskId === 'scrape_milb_stats') return `${activeMode.cutoff_year} API`;
+    if (taskId === 'scrape_prospects') return `${prospectYear} List`;
     if (taskId.startsWith('predict_')) return activeMode.short_tag;
     if (taskId === 'value_daily_ros') return 'Valuation';
     if (taskId === 'value_preseason') return 'Preseason';
@@ -412,6 +422,18 @@ export default function PipelineStudio({ calendar, onJumpToPlayer, onRunFinished
             <label className="flex items-center gap-1.5 cursor-pointer">
               <input type="checkbox" checked={histRepredict} onChange={(e) => setHistRepredict(e.target.checked)} />
               <span>Re-run historical models (slow)</span>
+            </label>
+            <span className="h-4 w-px bg-slate-200 hidden sm:inline-block" />
+            <label className="flex items-center gap-1.5">
+              <span className="text-slate-500">Prospect list year</span>
+              <input
+                type="number"
+                min={2014}
+                max={2035}
+                value={prospectYear}
+                onChange={(e) => setProspectYear(Number(e.target.value))}
+                className="w-16 rounded-md border border-slate-200 px-1.5 py-1 font-mono text-right"
+              />
             </label>
           </div>
         )}

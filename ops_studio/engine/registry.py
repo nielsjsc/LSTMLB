@@ -92,6 +92,20 @@ TASKS: List[TaskSpec] = [
         ],
     ),
     TaskSpec(
+        id="scrape_milb_stats",
+        label="MiLB Stats Only (API)",
+        stage="ingest",
+        stage_order=1,
+        description="Fast MLB Stats API refresh of AAA, AA, A+, A, and CPX hitting & pitching stats for the selected season.",
+        est_seconds=18,
+        parallel_safe=True,
+        category="full",
+        outputs=[
+            "data/MiLB/MiLB_Hitters.csv",
+            "data/MiLB/MiLB_Pitchers.csv",
+        ],
+    ),
+    TaskSpec(
         id="scrape_spotrac_incremental",
         label="Spotrac Incremental",
         stage="ingest",
@@ -145,14 +159,15 @@ TASKS: List[TaskSpec] = [
     ),
     TaskSpec(
         id="scrape_prospects",
-        label="MLB.com Prospects (Selenium)",
+        label="MLB.com Prospects (Top-30 + Top-100)",
         stage="ingest",
         stage_order=1,
-        description="Scrape MLB.com Top-30 team prospect lists via headless Chrome.",
-        est_seconds=120,
+        description="Scrape all 30 team Top-30 lists + Top-100 via headless Chrome, back up master CSV, and upsert target year.",
+        est_seconds=180,
         parallel_safe=False,
         requires_selenium=True,
-        category="utility",
+        category="full",
+        outputs=["data/prospect_data/prospects_2014_2026_with_top100.csv"],
     ),
     TaskSpec(
         id="scrape_cots",
@@ -385,6 +400,19 @@ PRESETS: List[Dict[str, Any]] = [
         "tasks": ["predict_pitchers", "value_daily_ros", "reload_local_db", "quality_gate"],
     },
     {
+        "id": "prospect_milb_refresh",
+        "label": "Prospect & MiLB Refresh",
+        "description": "Refresh MiLB stats (API) + MLB.com Top-30/Top-100 prospects -> rebuild crosswalk -> valuation -> DB -> quality gate.",
+        "tasks": [
+            "scrape_milb_stats",
+            "scrape_prospects",
+            "build_crosswalk",
+            "value_daily_ros",
+            "reload_local_db",
+            "quality_gate",
+        ],
+    },
+    {
         "id": "historical_backfill",
         "label": "Historical Backfill (2014–2025)",
         "description": "Rebuild historical surplus snapshots + trade value timeline -> reload local DB -> quality gate.",
@@ -418,6 +446,7 @@ def build_task_command(task_id: str, params: Dict[str, Any]) -> tuple[List[str],
     strict_gate = bool(params.get("strict_quality_gate", True))
     hist_start = int(params.get("hist_start_year") or 2014)
     hist_end = int(params.get("hist_end_year") or datetime.now().year)
+    prospect_year = int(params.get("prospect_year") or cutoff_year)
 
     base_env: Dict[str, str] = {
         "PYTHONUNBUFFERED": "1",
@@ -446,6 +475,16 @@ def build_task_command(task_id: str, params: Dict[str, Any]) -> tuple[List[str],
             f"y = {cutoff_year}; "
             f"sc = ingest.scrape_statcast(y); std = ingest.scrape_standard_stats(y); milb = ingest.scrape_milb_stats(y); "
             f"print(f'Stats {cutoff_year}: {{len(std)}} MLB + {{len(sc)}} Statcast + {{len(milb)}} MiLB')"
+        )
+
+    if task_id == "scrape_milb_stats":
+        return _py_inline(
+            f"import logging, sys; sys.path.insert(0, '.'); "
+            f"logging.basicConfig(level=logging.INFO, format='%(asctime)s [%(levelname)s] %(message)s'); "
+            f"from scrapers.daily import ingest; "
+            f"res = ingest.scrape_milb_stats({cutoff_year}); "
+            f"print(f'MiLB Stats {cutoff_year} updated:', {{k: str(v) for k, v in res.items()}}); "
+            f"sys.exit(0 if res else 1)"
         )
 
     if task_id == "scrape_spotrac_incremental":
@@ -492,10 +531,10 @@ def build_task_command(task_id: str, params: Dict[str, Any]) -> tuple[List[str],
 
     if task_id == "scrape_prospects":
         return _py_inline(
-            "import logging, sys; sys.path.insert(0, 'scrapers'); "
-            "logging.basicConfig(level=logging.INFO, format='%(asctime)s [%(levelname)s] %(message)s'); "
-            "import daily_pipeline as dp; ok = dp._run_prospect_scrape(logging.getLogger('prospects')); "
-            "sys.exit(0 if ok else 1)"
+            f"import logging, sys; sys.path.insert(0, 'scrapers'); "
+            f"logging.basicConfig(level=logging.INFO, format='%(asctime)s [%(levelname)s] %(message)s'); "
+            f"import daily_pipeline as dp; ok = dp._run_prospect_scrape(logging.getLogger('prospects'), year={prospect_year}); "
+            f"sys.exit(0 if ok else 1)"
         )
 
     if task_id == "scrape_cots":
