@@ -1012,7 +1012,7 @@ def causal_kalman_pitcher_projections(
     all_cols = sorted(
         set(PITCHER_JOINT_DAG.keys())
         | {p for ps in PITCHER_JOINT_DAG.values() for p in ps}
-        | {"botERA", "SIERA", "xERA", "Pitching+", "FIP"}
+        | {"SIERA", "xERA", "FIP"}
     )
     pit_recent = prep_df[(prep_df["Season"] >= 2015) & (prep_df["Season"] <= cutoff_year)].copy()
     is_sp_row = pit_recent["GS"] >= pit_recent["G"] * 0.5
@@ -1064,7 +1064,7 @@ def causal_kalman_pitcher_projections(
     target_ids = set(player_roles.keys())
     sub_pit = centered_pit[centered_pit["mlbam_id"].isin(target_ids)]
 
-    anchor_cols = PITCHER_COMPONENTS + ["botERA", "SIERA", "xERA"]
+    anchor_cols = PITCHER_COMPONENTS + ["SIERA", "xERA", "FIP"]
     sp_anchor = _get_target_env_anchor(sp_env, anchor_cols, cutoff_year=cutoff_year)
     rp_anchor = _get_target_env_anchor(rp_env, anchor_cols, cutoff_year=cutoff_year)
 
@@ -1109,12 +1109,20 @@ def causal_kalman_pitcher_projections(
         d_y0 = np.array([float(r.get(f"_cur_{t}", d_y1[j])) for j, t in enumerate(PITCHER_COMPONENTS)], dtype=float)
         d_prior = np.array([float(r.get(f"_prior_{t}", 0.0)) for t in PITCHER_COMPONENTS], dtype=float)
 
-        # Holistic run-prevention offset (botERA / SIERA / xERA) to prevent component-reconstruction drift
-        hol_y1 = (
-            0.40 * (anc["botERA"] + float(r.get("botERA", 0.0) or 0.0))
-            + 0.35 * (anc["SIERA"] + float(r.get("SIERA", 0.0) or 0.0))
-            + 0.25 * (anc["xERA"] + float(r.get("xERA", 0.0) or 0.0))
-        )
+        # Holistic run-prevention anchor (SIERA / xERA / FIP) with safe renormalization
+        hol_terms = [
+            (0.55, "SIERA"),
+            (0.30, "xERA"),
+            (0.15, "FIP"),
+        ]
+        hol_num = 0.0
+        hol_den = 0.0
+        for hw, hcol in hol_terms:
+            base_v = float(anc.get(hcol, 0.0) or 0.0)
+            if base_v > 1.0:
+                hol_num += hw * (base_v + float(r.get(hcol, 0.0) or 0.0))
+                hol_den += hw
+        hol_y1 = (hol_num / hol_den) if hol_den > 0 else float(anc.get("FIP", 4.15) or 4.15)
 
         # RP -> SP conversion penalty: relievers who convert to starting lose velocity
         # and face lineups 2nd/3rd time through (+~0.42 FIP vs their trailing RP baseline).
