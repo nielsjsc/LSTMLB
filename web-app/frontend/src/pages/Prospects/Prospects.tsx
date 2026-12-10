@@ -40,8 +40,15 @@ const ProspectsPage = () => {
   const minPa = minPaRaw && !isNaN(Number(minPaRaw)) ? Number(minPaRaw) : undefined;
   const minIpRaw = searchParams.get('minIp');
   const minIp = minIpRaw && !isNaN(Number(minIpRaw)) ? Number(minIpRaw) : undefined;
-  const sortBy = searchParams.get('sort') || 'trade_value';
-  const sortDirection: 'asc' | 'desc' = searchParams.get('dir') === 'asc' ? 'asc' : 'desc';
+  const sortBy = searchParams.get('sort') || 'top_100';
+  const sortDirection: 'asc' | 'desc' =
+    searchParams.get('dir') === 'desc'
+      ? 'desc'
+      : searchParams.get('dir') === 'asc'
+      ? 'asc'
+      : sortBy === 'top_100'
+      ? 'asc'
+      : 'desc';
   const page = Math.max(1, parseInt(searchParams.get('page') || '1', 10) || 1);
 
   const [searchInput, setSearchInput] = useState(q);
@@ -78,8 +85,8 @@ const ProspectsPage = () => {
     const nextDir: 'asc' | 'desc' =
       sortBy === key ? (sortDirection === 'desc' ? 'asc' : 'desc') : ascByDefault ? 'asc' : 'desc';
     updateParams({
-      sort: key === 'trade_value' ? undefined : key,
-      dir: nextDir === 'desc' && key === 'trade_value' ? undefined : nextDir,
+      sort: key === 'top_100' ? undefined : key,
+      dir: nextDir === 'asc' && key === 'top_100' ? undefined : nextDir,
       page: undefined,
     });
   };
@@ -92,8 +99,8 @@ const ProspectsPage = () => {
       q ||
       minPa !== undefined ||
       minIp !== undefined ||
-      sortBy !== 'trade_value' ||
-      sortDirection !== 'desc'
+      sortBy !== 'top_100' ||
+      sortDirection !== 'asc'
   );
 
   const handleReset = () => {

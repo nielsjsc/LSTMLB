@@ -163,12 +163,15 @@ async def get_prospects(
 
         if sort_by and sort_by in sort_map:
             sort_attr = sort_map[sort_by]
-            if sort_direction == "desc":
-                query = query.order_by(nullslast(sort_attr.desc()))
+            if sort_by == "top_100":
+                primary = nullslast(sort_attr.desc()) if sort_direction == "desc" else nullslast(sort_attr.asc())
+                query = query.order_by(primary, nullslast(eff_tv.desc()), nullslast(Prospect.org_rank.asc()))
+            elif sort_direction == "desc":
+                query = query.order_by(nullslast(sort_attr.desc()), nullslast(Prospect.top_100.asc()))
             else:
-                query = query.order_by(nullslast(sort_attr.asc()))
+                query = query.order_by(nullslast(sort_attr.asc()), nullslast(Prospect.top_100.asc()))
         else:
-            query = query.order_by(nullslast(eff_tv.desc()))
+            query = query.order_by(nullslast(Prospect.top_100.asc()), nullslast(eff_tv.desc()), nullslast(Prospect.org_rank.asc()))
 
         total_count = query.count()
         raw_rows = query.offset((page - 1) * page_size).limit(page_size).all()

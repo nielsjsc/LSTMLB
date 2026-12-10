@@ -33,9 +33,8 @@ const CORE_HEADERS: ColDef[] = [
   { key: 'level', label: 'Lvl', align: 'left' },
   { key: 'age', label: 'Age', align: 'right' },
   { key: 'fv', label: 'FV', align: 'right' },
-  { key: 'top_100', label: 'T100', align: 'right' },
   { key: 'org_rank', label: 'Org#', align: 'right' },
-  { key: 'trade_value', label: 'Value', align: 'right' },
+  { key: 'trade_value', label: 'BV Value', align: 'right' },
   { key: 'trade_value_p90', label: 'P10–P90', align: 'right' },
 ];
 
@@ -218,8 +217,21 @@ const ProspectsTable: React.FC<ProspectsTableProps> = ({
         <table className="min-w-full border-collapse">
           <thead>
             <tr className="bg-gray-50 border-b border-gray-200">
-              <th className="pl-3 pr-1.5 py-2.5 text-right text-[10px] font-semibold text-gray-400 uppercase tracking-wider w-10">
-                #
+              <th
+                onClick={() => onSort('top_100')}
+                title="MLB Pipeline Top 100 overall rank"
+                className={`pl-3 pr-1.5 py-2.5 text-right text-[10px] font-semibold uppercase tracking-wider w-10 cursor-pointer select-none whitespace-nowrap transition-colors ${
+                  sortBy === 'top_100'
+                    ? 'text-gray-900 bg-gray-100/80'
+                    : 'text-gray-500 hover:text-gray-900 hover:bg-gray-100/60'
+                }`}
+              >
+                <span className="inline-flex items-center gap-0.5">
+                  {sortBy === 'top_100' && (
+                    <span className="text-brand-500">{sortDirection === 'asc' ? '↑' : '↓'}</span>
+                  )}
+                  <span>#</span>
+                </span>
               </th>
               {headers.map((h) => {
                 const active = sortBy === h.key;
@@ -252,7 +264,6 @@ const ProspectsTable: React.FC<ProspectsTableProps> = ({
           </thead>
           <tbody className="divide-y divide-gray-100">
             {data.players.map((p, i) => {
-              const rank = rankOffset + i + 1;
               const isOdd = i % 2 === 1;
               return (
                 <tr
@@ -261,8 +272,12 @@ const ProspectsTable: React.FC<ProspectsTableProps> = ({
                     isOdd ? 'bg-[#FAF9F6]' : 'bg-white'
                   }`}
                 >
-                  <td className="pl-3 pr-1.5 py-1.5 text-right font-mono text-[11px] text-gray-400 tabular-nums">
-                    {rank}
+                  <td className="pl-3 pr-1.5 py-1.5 text-right font-mono text-[11px] tabular-nums">
+                    {p.top_100 ? (
+                      <span className="font-semibold text-gray-700">{p.top_100}</span>
+                    ) : (
+                      <span className="text-gray-300">—</span>
+                    )}
                   </td>
                   {headers.map((h) => {
                     const isSticky = h.key === 'name';
