@@ -573,15 +573,15 @@ async def get_prospect_milb_stats(
         raise HTTPException(status_code=500, detail=str(e))
 
 
-@router.get("/by-idfg/{fg_id}")
-async def get_prospect_by_idfg(
-    fg_id: str,
+@router.get("/by-mlbam/{mlbam_id}")
+async def get_prospect_by_mlbam(
+    mlbam_id: int,
     db: Session = Depends(get_db),
 ) -> dict:
-    """Look up a prospect's DB primary key by FanGraphs ID."""
+    """Look up a prospect's DB primary key by MLBAM ID."""
     prospect = (
         db.query(Prospect)
-        .filter(Prospect.fg_id == fg_id)
+        .filter(Prospect.mlbam_id == mlbam_id)
         .order_by(Prospect.year.desc())
         .first()
     )

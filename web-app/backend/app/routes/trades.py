@@ -383,7 +383,7 @@ def get_trade_value_rankings(
 
         results = [
             {
-                "fg_id": p.fg_id,
+                "id": p.mlbam_id,
                 "mlbam_id": p.mlbam_id,
                 "name": p.name,
                 "team": p.team,
