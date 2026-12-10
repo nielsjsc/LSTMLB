@@ -1248,8 +1248,8 @@ class DataLoader:
                     id_map.setdefault(int(fg_v), int(mlb_v))
                 except (TypeError, ValueError):
                     pass
-            for fg_v, mlb_v in self.db.query(HistoricalPlayer.idfg, HistoricalPlayer.mlbam_id).filter(
-                HistoricalPlayer.idfg.isnot(None), HistoricalPlayer.mlbam_id.isnot(None)
+            for fg_v, mlb_v in self.db.query(HistoricalPlayer.idfg, HistoricalPlayer.mlbam).filter(
+                HistoricalPlayer.idfg.isnot(None), HistoricalPlayer.mlbam.isnot(None)
             ).distinct().all():
                 try:
                     id_map.setdefault(int(fg_v), int(mlb_v))
