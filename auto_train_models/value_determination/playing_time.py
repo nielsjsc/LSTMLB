@@ -939,6 +939,7 @@ def _estimate_single_batter_pa(
     has_pedigree = fv is not None and float(fv) >= 45.0
 
     career_pa = 0.0
+    trailing_pa = 0.0
     if b_hist is None or b_hist.empty:
         base_pa = skill_pa
     else:
@@ -1023,10 +1024,21 @@ def _estimate_single_batter_pa(
     if not has_pedigree and wrc_approx < 90.0 and yr_offset >= 1:
         base_pa *= (0.88 ** yr_offset)
 
-    # Catcher availability & workload cap (empirical 2016-2025: everyday catchers average ~430-480 PA)
+    # Catcher availability & workload cap:
+    # Apply the 0.88x catcher haircut only to the skill prior (not already-realized MLB PA),
+    # and allow proven C/DH workhorses (e.g. Raleigh, Contreras, Perez) to retain their
+    # demonstrated trailing PA up to 635 PA rather than flat-capping all catchers at 505 PA.
     if primary_pos == "C":
-        base_pa *= 0.88
-        max_pa = float(np.interp(career_pa + 140.0 * yr_offset, [150.0, 500.0, 1400.0], [365.0, 440.0, CATCHER_MAX_PA]))
+        c_base_cap = float(np.interp(career_pa + 140.0 * yr_offset, [150.0, 500.0, 1400.0], [365.0, 440.0, CATCHER_MAX_PA]))
+        if trailing_pa <= 0.0:
+            base_pa *= 0.88
+            c_cap = c_base_cap
+        else:
+            # Allow proven C/DH hitters with trailing PA > 505 to keep up to min(635, trailing_pa)
+            c_cap = max(c_base_cap, min(635.0, trailing_pa)) if career_pa >= 800.0 else c_base_cap
+            if trailing_pa <= CATCHER_MAX_PA:
+                base_pa *= 0.92
+        max_pa = c_cap
     else:
         max_pa = FULL_SEASON_PA
     base_pa = float(np.clip(base_pa, MIN_BENCH_BATTER_PA, max_pa))

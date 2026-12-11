@@ -324,22 +324,20 @@ class MarketValuation:
     # Sag-free base linear $/excess-WAR rates (2026$, calibrated to 2023-2026 FA market)
     RATE_BATTER = 6_400_000.0
     RATE_SP = 8_600_000.0
-    RATE_RP = 13_500_000.0
+    RATE_RP = 10_500_000.0
     WAR_BETA = 1.38            # Superstar / ace convexity exponent above starter/closer pivot
-    PACKAGE_GAMMA = 1.35       # Sub-additive multi-piece package norm exponent
+    PACKAGE_GAMMA = 1.45       # Sub-additive multi-piece package norm exponent
+    ROSTER_SLOT_SHADOW_COST = 1_500_000.0  # Marginal 26/40-man displacement cost per extra MLB piece
 
-    # Empirical Batter Hedonic Decomposition Weights (n=139 FA signings, R²=0.765)
-    # + Sattinger (1993) / Rosen (1981) Scarcity-Assignment Equilibrium on W_econ:
-    #   W(w) = integral_{w_slot}^{w} base_rate * theta(p(x))^gamma dx
-    #   where p(x) is the empirical MLB 270-slot starting-batter W_econ CDF and
-    #   theta(p) is the 30-team MLB payroll willingness-to-pay distribution (mean=1.0).
-    #   Strictly convex in W_econ (no top-end superstar taper); calibrated to 2023-2026 FA deals.
+    # Empirical Batter Hedonic Decomposition Weights (softened from raw FA attenuation so
+    # catchers aren't crushed while preserving MLB's empirical bat-over-glove premium)
     BATTER_OFF_WEIGHT = 1.00
-    BATTER_POS_WEIGHT = 0.60
-    BATTER_FLD_WEIGHT = 0.35
-    BATTER_DEF_FALLBACK_WEIGHT = 0.48
+    BATTER_POS_WEIGHT = 0.78
+    BATTER_FLD_WEIGHT = 0.55
+    BATTER_DEF_FALLBACK_WEIGHT = 0.68
     SATTINGER_BAT_BASE_RATE = 11_200_000.0
     SATTINGER_BAT_GAMMA = 1.15
+    SATTINGER_THETA_CAP = 1.65  # Budget / CBT / playoff-odds saturation ceiling on marginal WTP
     # Empirical 30-team MLB payroll distribution normalized to mean = 1.0 (sorted ascending)
     SATTINGER_TEAM_THETA = (
         0.388, 0.417, 0.485, 0.502, 0.525, 0.559, 0.599, 0.639, 0.674, 0.714,
@@ -371,11 +369,11 @@ class MarketValuation:
     SP_ACE_RATE = 2_000_000.0
     SP_ACE_BETA = 1.30
 
-    # Empirical RP Setup/Closer Run-Prevention Quality & Closer Convexity (n=116 FA signings, 2023-2026)
+    # Empirical RP Setup/Closer Run-Prevention Quality & Closer Convexity (calibrated to ~$16M All-Star / ~$24M elite closer)
     RP_FIP_PIVOT = 3.68
-    RP_FIP_BONUS = 11_500_000.0
-    RP_CLOSER_PIVOT = 0.85     # Excess WAR above ~1.35 WAR elite closer tier
-    RP_CLOSER_RATE = 5_500_000.0
+    RP_FIP_BONUS = 7_500_000.0
+    RP_CLOSER_PIVOT = 0.85     # Excess WAR above ~1.45 WAR elite closer tier
+    RP_CLOSER_RATE = 1_500_000.0
     RP_CLOSER_BETA = 1.25
 
     # Full 26-man MLB roster-slot starter/waiver hurdle (WORP) on the FanGraphs fWAR scale:
@@ -475,7 +473,7 @@ class MarketValuation:
                 left=0.0,
                 right=1.0,
             )
-            th_arr = _np.asarray(cls.SATTINGER_TEAM_THETA, dtype=float)
+            th_arr = _np.minimum(_np.asarray(cls.SATTINGER_TEAM_THETA, dtype=float), float(cls.SATTINGER_THETA_CAP))
             th_grid = _np.interp(p_grid, _np.linspace(0.0, 1.0, len(th_arr)), th_arr)
             rates = float(cls.SATTINGER_BAT_BASE_RATE) * (th_grid ** float(cls.SATTINGER_BAT_GAMMA))
             # Trapezoidal cumulative integral anchored at 0 when ex == 0
@@ -504,7 +502,7 @@ class MarketValuation:
                 left=0.0,
                 right=1.0,
             )
-            th_arr = _np.asarray(cls.SATTINGER_TEAM_THETA, dtype=float)
+            th_arr = _np.minimum(_np.asarray(cls.SATTINGER_TEAM_THETA, dtype=float), float(cls.SATTINGER_THETA_CAP))
             th_grid = _np.interp(p_grid, _np.linspace(0.0, 1.0, len(th_arr)), th_arr)
             rates = float(cls.SATTINGER_SP_BASE_RATE) * (th_grid ** float(cls.SATTINGER_SP_GAMMA))
             val_grid = _np.zeros_like(ex_grid)

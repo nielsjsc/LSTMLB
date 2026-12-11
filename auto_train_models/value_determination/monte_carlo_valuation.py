@@ -925,6 +925,27 @@ def calculate_trade_values(
         opp_mult[:, :, t] = np.where(non_guar_t, next_opp, 1.0)
         eff_war[:, :, t] = eff_war[:, :, t] * opp_mult[:, :, t]
 
+    # Competing-risks SP survival / attrition hazard (t >= 1):
+    # Annual major arm-injury hazard (~7.5%/yr at age<=28, +0.6%/yr past 28) costs 80% of year t
+    # and imposes a permanent 0.88x post-surgery durability multiplier; unproven SPs (<300 IP)
+    # also carry a 6%/yr * unproven_w bullpen-conversion hazard (0.45x workload).
+    sp_mask = (role_codes == 1)
+    if sp_mask.any() and T > 1:
+        sp_idx = np.where(sp_mask)[0]
+        n_sp = len(sp_idx)
+        sp_surv = np.ones((n_sp, M), dtype=float)
+        u_inj = rng.random((n_sp, M, T))
+        u_rp = rng.random((n_sp, M, T))
+        for t in range(1, T):
+            age_t = ages[sp_idx, t]
+            p_inj_t = np.clip(0.075 + 0.006 * np.maximum(0.0, age_t - 28.0), 0.05, 0.22)[:, None]
+            p_rp_t = (0.06 * unproven_w[sp_idx])[:, None]
+            hit_inj = u_inj[:, :, t] < p_inj_t
+            hit_rp = (~hit_inj) & (u_rp[:, :, t] < p_rp_t)
+            yr_mult = sp_surv * np.where(hit_inj, 0.20, np.where(hit_rp, 0.45, 1.0))
+            eff_war[sp_idx, :, t] = eff_war[sp_idx, :, t] * yr_mult
+            sp_surv = sp_surv * np.where(hit_inj, 0.88, np.where(hit_rp, 0.55, 1.0))
+
     # Vectorized decomposed production value (sf = rem_frac in Year 0, 1.0 in Years 1..T-1)
     sf_mat = np.ones((N, 1, T), dtype=float)
     sf_mat[:, 0, 0] = rem_frac_arr
@@ -1161,13 +1182,18 @@ def calculate_trade_values(
         blend_thresh = mc_cfg.ROOKIE_PROSPECT_BLEND_VOLUME[role]
 
         # Cup-of-coffee (<150 PA / <39 IP / <17 IP) smoothing for un-extended recent prospects
+        # Gate on positive projected 2-yr WAR (>= 0.4) and age <= 25 so struggling depth/bench
+        # players (e.g. negative WAR or missing-age org depth) don't get lifted by stale FV grades.
         cup_thresh = 0.43 * blend_thresh
         pinfo = recent_prospects.get(pid)
+        proj_2yr_war = float(np.sum(np.maximum(mu_war[i, 1:min(3, T)], 0.0))) if T > 1 else float(max(0.0, mu_war[i, 0]))
         if (
             pinfo is not None
             and (float(pinfo.get("fv") or 0.0) >= 45.0 or pd.notna(pinfo.get("top_100")))
             and c_vol < cup_thresh
             and not has_signed_extension[i]
+            and base_age_arr[i] <= 25.5
+            and proj_2yr_war >= 0.60
         ):
             pval = compute_single_prospect_valuation(
                 fv=pinfo.get("fv"),

@@ -28,19 +28,26 @@ _CALIBRATION_FILE = (
 
 
 def _get_package_gamma() -> float:
-    """Load empirically calibrated package consolidation exponent (default 1.35)."""
+    """Load empirically calibrated package consolidation exponent (default 1.45)."""
     if _CALIBRATION_FILE.exists():
         try:
             with open(_CALIBRATION_FILE, "r", encoding="utf-8") as f:
                 data = json.load(f)
-            return float(data.get("package_gamma", 1.35))
+            return float(data.get("package_gamma", 1.45))
         except Exception:
             pass
-    return 1.35
+    return 1.45
 
 
-def _consolidate_package(asset_values: List[float], gamma: float) -> Tuple[float, float, float]:
-    """Sub-additive L_gamma norm for positive-surplus assets; linear sum for salary dumps."""
+_ROSTER_SLOT_SHADOW_COST = 1_500_000.0
+
+
+def _consolidate_package(
+    asset_values: List[float],
+    gamma: float,
+    mlb_asset_count: Optional[int] = None,
+) -> Tuple[float, float, float]:
+    """Sub-additive L_gamma norm for positive-surplus assets + 40-man displacement cost for extra MLB pieces."""
     clean = [float(v) for v in asset_values if v is not None and not math.isnan(float(v))]
     if not clean:
         return 0.0, 0.0, 0.0
@@ -52,7 +59,8 @@ def _consolidate_package(asset_values: List[float], gamma: float) -> Tuple[float
     else:
         g = max(1.0, float(gamma))
         pos_c = sum(v ** g for v in pos) ** (1.0 / g)
-    consolidated = pos_c + sum(neg)
+    disp_cost = max(0, int(mlb_asset_count) - 1) * _ROSTER_SLOT_SHADOW_COST if mlb_asset_count is not None else 0.0
+    consolidated = pos_c + sum(neg) - disp_cost
     penalty = consolidated - raw_sum
     return consolidated, raw_sum, penalty
 
@@ -197,12 +205,13 @@ def _summarize_trade_side(
     assets: List[Dict[str, Any]], gamma: float, cash_received: float = 0.0
 ) -> Dict[str, Any]:
     surpluses = [a["trade_value"] or 0.0 for a in assets]
-    consolidated, raw_sum, penalty = _consolidate_package(surpluses, gamma)
+    mlb_cnt = sum(1 for a in assets if a.get("type") == "player")
+    consolidated, raw_sum, penalty = _consolidate_package(surpluses, gamma, mlb_asset_count=mlb_cnt)
 
     p10_vals = [a["trade_value_p10"] if a.get("trade_value_p10") is not None else (a["trade_value"] or 0.0) for a in assets]
     p90_vals = [a["trade_value_p90"] if a.get("trade_value_p90") is not None else (a["trade_value"] or 0.0) for a in assets]
-    c_p10, _, _ = _consolidate_package(p10_vals, gamma)
-    c_p90, _, _ = _consolidate_package(p90_vals, gamma)
+    c_p10, _, _ = _consolidate_package(p10_vals, gamma, mlb_asset_count=mlb_cnt)
+    c_p90, _, _ = _consolidate_package(p90_vals, gamma, mlb_asset_count=mlb_cnt)
 
     cash = float(cash_received or 0.0)
     base_salary = sum(a["control_salary_cost"] or 0 for a in assets)
