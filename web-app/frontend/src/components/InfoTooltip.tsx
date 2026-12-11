@@ -6,7 +6,8 @@ import React from 'react';
  */
 export const METRIC_GLOSSARY: Record<string, string> = {
   trade_value: 'Expected net present surplus over remaining club-controlled seasons (On-field Production Value minus Contract/Arb Cost).',
-  trade_value_p90: '10th to 90th percentile surplus range across Monte Carlo career simulations.',
+  trade_value_p10: '10th percentile surplus floor across 1,000 Monte Carlo career paths — highlights the safest, lowest-downside assets.',
+  trade_value_p90: '90th percentile surplus ceiling across 1,000 Monte Carlo career paths — highlights the highest-upside breakout potential.',
   p10_p90: '10th to 90th percentile surplus range across Monte Carlo career simulations.',
   control_war: 'Projected total WAR over remaining club-controlled years.',
   years_control: 'Remaining seasons of club control (pre-arb, arbitration, guaranteed contract, or expected club options).',

@@ -24,11 +24,6 @@ const fmtMillions = (value: number | undefined | null, signed = false) => {
   return `$${abs}M`;
 };
 
-const fmtRange = (p10: number | undefined | null, p90: number | undefined | null) => {
-  if (p10 == null || p90 == null || isNaN(p10) || isNaN(p90)) return '—';
-  return `${fmtMillions(p10)} to ${fmtMillions(p90)}`;
-};
-
 const HEADERS: Array<{ key: string; label: string; align: 'left' | 'right'; sortable: boolean }> = [
   { key: 'name', label: 'Player', align: 'left', sortable: true },
   { key: 'team', label: 'Team', align: 'left', sortable: true },
@@ -40,7 +35,8 @@ const HEADERS: Array<{ key: string; label: string; align: 'left' | 'right'; sort
   { key: 'control_production_value', label: 'Production', align: 'right', sortable: true },
   { key: 'control_salary_cost', label: 'Contract', align: 'right', sortable: true },
   { key: 'trade_value', label: 'Trade Value', align: 'right', sortable: true },
-  { key: 'trade_value_p90', label: 'P10 – P90 Range', align: 'right', sortable: true },
+  { key: 'trade_value_p10', label: 'P10 Floor', align: 'right', sortable: true },
+  { key: 'trade_value_p90', label: 'P90 Ceiling', align: 'right', sortable: true },
 ];
 
 const TradeValuesTable: React.FC<TradeValuesTableProps> = ({
@@ -217,8 +213,23 @@ const TradeValuesTable: React.FC<TradeValuesTableProps> = ({
                       <span className="w-14 text-right">{fmtMillions(p.trade_value, true)}</span>
                     </div>
                   </td>
-                  <td className="px-2.5 py-1.5 pr-3 whitespace-nowrap text-right tabular-nums text-[11px] text-slate-400">
-                    {fmtRange(p.trade_value_p10, p.trade_value_p90)}
+                  <td
+                    className={`px-2.5 py-1.5 whitespace-nowrap text-right tabular-nums text-[11px] ${
+                      p.trade_value_p10 != null && p.trade_value_p10 < 0
+                        ? 'text-red-600/80'
+                        : 'text-slate-600'
+                    }`}
+                  >
+                    {fmtMillions(p.trade_value_p10, true)}
+                  </td>
+                  <td
+                    className={`px-2.5 py-1.5 pr-3 whitespace-nowrap text-right tabular-nums text-[11px] ${
+                      p.trade_value_p90 != null && p.trade_value_p90 < 0
+                        ? 'text-red-600/80'
+                        : 'text-slate-600'
+                    }`}
+                  >
+                    {fmtMillions(p.trade_value_p90, true)}
                   </td>
                 </tr>
               );
