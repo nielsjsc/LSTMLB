@@ -731,6 +731,24 @@ def complete_years_of_service(
             key = int(pid)
             historical_yos[key] = max(historical_yos.get(key, 0), int(seasons))
 
+    # Load official MLB debut dates (`player_bios.csv`) to determine whether a current-year
+    # 0.0-YOS debutant could mathematically reach 172 MLB service days (debut <= April 10).
+    debut_dates: dict[int, pd.Timestamp] = {}
+    bios_path = Path(__file__).resolve().parents[2] / "data" / "active_roster" / "player_bios.csv"
+    if bios_path.exists():
+        try:
+            bdf = pd.read_csv(bios_path, usecols=["mlbam_id", "mlb_debut_date"], low_memory=False)
+            bdf["mlbam_id"] = pd.to_numeric(bdf["mlbam_id"], errors="coerce")
+            bdf["mlb_debut_date"] = pd.to_datetime(bdf["mlb_debut_date"], errors="coerce")
+            bdf = bdf.dropna(subset=["mlbam_id", "mlb_debut_date"])
+            for _, br in bdf.iterrows():
+                debut_dates[int(br["mlbam_id"])] = br["mlb_debut_date"]
+        except Exception:
+            pass
+    cutoff_172_date = pd.Timestamp(year=int(current_year), month=4, day=10)
+    season_end_date = pd.Timestamp(year=int(current_year), month=9, day=28)
+
+    partial_fixed = 0
     for player_id, group_indices in result.groupby("mlbam_id", dropna=True).groups.items():
         group = result.loc[group_indices].sort_values("Year")
         valid = group.dropna(subset=["Years_of_Service", "Year"])
@@ -743,11 +761,37 @@ def complete_years_of_service(
             anchor_yos = float(anchor["Years_of_Service"])
             missing_indices = group.index[group["Years_of_Service"].isna()]
             if len(missing_indices):
-                result.loc[missing_indices, "Years_of_Service"] = (
-                    pd.to_numeric(result.loc[missing_indices, "Year"], errors="coerce")
-                    - anchor_year
-                    + anchor_yos
-                ).clip(lower=0.0)
+                miss_years = pd.to_numeric(result.loc[missing_indices, "Year"], errors="coerce")
+                # If Spotrac only has `current_year` at YOS == 0.0 (no next-year row yet),
+                # check official `mlb_debut_date`: debuting after April 10 makes 172 service
+                # days impossible, so next season starts at partial YOS (< 1.0 -> 6 yrs left).
+                is_partial_rookie = False
+                partial_yos = 0.0
+                if anchor_year == float(current_year) and anchor_yos == 0.0 and historical_yos.get(int(player_id), 0) == 0:
+                    debut_ts = debut_dates.get(int(player_id))
+                    if debut_ts is not None and debut_ts.year == int(current_year) and debut_ts > cutoff_172_date:
+                        days_rem = max(1, min(171, int((season_end_date - debut_ts).days)))
+                        partial_yos = round(days_rem / 1000.0, 3)
+                        is_partial_rookie = True
+                    elif debut_ts is None:
+                        partial_yos = 0.020
+                        is_partial_rookie = True
+
+                if is_partial_rookie:
+                    partial_fixed += 1
+                    result.loc[
+                        group.index[result.loc[group.index, "Year"].eq(current_year)],
+                        "Partial_Current_Year",
+                    ] = True
+                    result.loc[missing_indices, "Years_of_Service"] = np.where(
+                        miss_years > anchor_year,
+                        (partial_yos + (miss_years - anchor_year - 1.0)).clip(lower=0.0),
+                        0.0,
+                    )
+                else:
+                    result.loc[missing_indices, "Years_of_Service"] = (
+                        miss_years - anchor_year + anchor_yos
+                    ).clip(lower=0.0)
             continue
 
         estimated_yos = historical_yos.get(int(player_id), 0)
