@@ -64,7 +64,7 @@ PARK_FACTORS_5YR = {
     'NYY': 99,
     'ATH': 103,
     'SEA': 94,
-    'TB':  101,
+    'TB':  98,
     'TEX': 99,
     'TOR': 99,
     'ARI': 101,
