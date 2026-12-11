@@ -318,7 +318,7 @@ class MarketValuation:
 
     BASE_YEAR = 2026
     INFLATION_RATE = 0.04
-    DISCOUNT_RATE = 0.13                 # Annual GM contention-window + roster/health risk discount rate (risky WAR & non-tenderable Arb)
+    DISCOUNT_RATE = 0.08                 # Annual time-preference + unmodeled contention-window discount (Monte Carlo already models talent & SP injury risk)
     GUARANTEED_SALARY_DISCOUNT_RATE = 0.05  # Risk-free / MLB CBT deferral rate for guaranteed Signed / Player Option / Opt-Out cash obligations
 
     # Sag-free base linear $/excess-WAR rates (2026$, calibrated to 2023-2026 FA market)

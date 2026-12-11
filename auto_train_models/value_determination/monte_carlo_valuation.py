@@ -480,6 +480,7 @@ def calculate_trade_values(
     pt_share_list = []
     econ_delta_list = []
     fip_gap_list = []
+    pit_share_list = []
     # Track recent 3-yr peak WAR for empirical heteroscedastic dispersion
     peak3_wars: list[float] = []
     sigma_boost_list = []
@@ -529,6 +530,7 @@ def calculate_trade_values(
         pt_sh = np.ones(T, dtype=float)
         econ_d = np.zeros(T, dtype=float)
         fip_g = np.zeros(T, dtype=float)
+        pit_sh = np.ones(T, dtype=float)
 
         base_age = float(grp_sorted["Age"].dropna().iloc[0]) if grp_sorted["Age"].notna().any() else 27.0
         base_age_yr = int(grp_sorted.loc[grp_sorted["Age"].notna(), "Year"].iloc[0]) if grp_sorted["Age"].notna().any() else current_year
@@ -579,6 +581,12 @@ def calculate_trade_values(
 
             w_val = r.get("WAR", 0.0)
             mu_w[t_idx] = 0.0 if pd.isna(w_val) else float(w_val)
+            # For two-way players (e.g. Ohtani SP/DH), track pitching WAR share so SP arm-injury
+            # survival only scales pitching WAR and never wipes out DH batting WAR.
+            wb_v = r.get("WAR_bat", r.get("war_bat", np.nan))
+            wp_v = r.get("WAR_pit", r.get("war_pit", np.nan))
+            if role == "SP" and pd.notna(wb_v) and pd.notna(wp_v) and float(wb_v) > 0.5 and mu_w[t_idx] > 0.5:
+                pit_sh[t_idx] = float(np.clip(max(0.0, float(wp_v)) / max(mu_w[t_idx], 0.5), 0.0, 1.0))
 
             s_val = r.get(sal_col, np.nan)
             f_sal[t_idx] = 0.0 if pd.isna(s_val) else float(s_val)
@@ -667,6 +675,7 @@ def calculate_trade_values(
         pt_share_list.append(pt_sh)
         econ_delta_list.append(econ_d)
         fip_gap_list.append(fip_g)
+        pit_share_list.append(pit_sh)
         peak3_wars.append(c_peak3)
         sigma_boost_list.append(elite_sigma_boost)
         epistemic_credit_list.append(elite_epistemic_credit)
@@ -687,6 +696,7 @@ def calculate_trade_values(
     pt_share = np.vstack(pt_share_list)      # (N, T)
     econ_delta = np.vstack(econ_delta_list)  # (N, T)
     fip_gap_0 = np.vstack(fip_gap_list)      # (N, T)
+    pit_war_share = np.vstack(pit_share_list)  # (N, T)
     rem_frac_arr = np.array(rem_fracs)       # (N,)
 
     # Vectorized role parameters (N,)
@@ -943,7 +953,9 @@ def calculate_trade_values(
             hit_inj = u_inj[:, :, t] < p_inj_t
             hit_rp = (~hit_inj) & (u_rp[:, :, t] < p_rp_t)
             yr_mult = sp_surv * np.where(hit_inj, 0.20, np.where(hit_rp, 0.45, 1.0))
-            eff_war[sp_idx, :, t] = eff_war[sp_idx, :, t] * yr_mult
+            ps_t = pit_war_share[sp_idx, t][:, None]
+            eff_mult = (1.0 - ps_t) + ps_t * yr_mult
+            eff_war[sp_idx, :, t] = eff_war[sp_idx, :, t] * eff_mult
             sp_surv = sp_surv * np.where(hit_inj, 0.88, np.where(hit_rp, 0.55, 1.0))
 
     # Vectorized decomposed production value (sf = rem_frac in Year 0, 1.0 in Years 1..T-1)
