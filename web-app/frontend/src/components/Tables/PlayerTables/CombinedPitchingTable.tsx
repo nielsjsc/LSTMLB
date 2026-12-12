@@ -87,8 +87,8 @@ const CombinedPitchingTable: React.FC<CombinedPitchingTableProps> = ({
     { key: 'war_pit', label: 'WAR' },
     ...(hasConfidence
       ? [
-          { key: 'war_range_80', label: '80% Rng' },
           { key: 'proj_accuracy_prob', label: 'Conf.' },
+          { key: 'war_range_80', label: '80% Rng' },
         ]
       : []),
     { key: 'era', label: 'ERA' },

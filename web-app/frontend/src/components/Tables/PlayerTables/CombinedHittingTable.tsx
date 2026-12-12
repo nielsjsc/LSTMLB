@@ -108,8 +108,8 @@ const CombinedHittingTable: React.FC<CombinedHittingTableProps> = ({
     { key: 'war_bat', label: 'WAR' },
     ...(hasConfidence
       ? [
-          { key: 'war_range_80', label: '80% Rng' },
           { key: 'proj_accuracy_prob', label: 'Conf.' },
+          { key: 'war_range_80', label: '80% Rng' },
         ]
       : []),
     { key: 'avg', label: 'AVG' },
