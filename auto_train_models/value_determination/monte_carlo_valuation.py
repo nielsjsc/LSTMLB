@@ -106,11 +106,12 @@ def _hedonic_prod_val(
     inflation: np.ndarray | float,
     mkt_cfg,
     sf: np.ndarray | float = 1.0,
+    pit_share: np.ndarray | float = 1.0,
 ) -> np.ndarray:
     """
     Vectorized sag-free empirically decomposed production value matching
     `Config.Market.calculate_production_value` across Batters (`role_code=0`),
-    SP (`role_code=1`), and RP (`role_code=2`).
+    SP (`role_code=1`, including two-way `SP/DH` with `pit_share < 1`), and RP (`role_code=2`).
     """
     sf_arr = np.asarray(sf, dtype=float)
     sf_safe = np.maximum(sf_arr, 1e-6)
@@ -121,21 +122,30 @@ def _hedonic_prod_val(
     is_bat = role_code == 0
     is_sp = role_code == 1
     is_rp = role_code == 2
+    ps_arr = np.asarray(pit_share, dtype=float)
+    is_tw_sp = is_sp & (ps_arr < 0.999)
 
-    # Batters: scale defensive/positional decomposition delta smoothly with realized WAR share
-    # without lifting genuinely sub-replacement 1B/DH bats (eff_war <= 0.35 * sf) above replacement.
+    # Batters (and batting side of two-way SP/DH): scale defensive/positional decomposition delta
     scale_share = np.clip(eff_war / np.maximum(ref_war, 0.25), 0.0, 1.0)
     w_bat_raw = np.maximum(eff_war + econ_delta * scale_share * sf_safe, 0.0)
     w_bat = np.where(eff_war <= 0.35 * sf_safe, np.minimum(w_bat_raw, np.maximum(eff_war, 0.0)), w_bat_raw)
-    w_eff = np.where(is_bat, w_bat, np.maximum(eff_war, 0.0))
+    w_eff_pit = np.maximum(eff_war, 0.0)
+    w_eff = np.where(is_bat, w_bat, w_eff_pit)
 
     sub_val = s_min * np.clip(w_eff / w_s, 0.0, 1.0)
     ex = np.maximum(w_eff - w_slot, 0.0) / sf_safe
 
     # Batter Sattinger (1993) / Rosen (1981) Scarcity-Assignment Equilibrium on W_econ
+    w_slot_bat = float(mkt_cfg.WORP_HURDLE_FULL["Batter"]) * sf_safe
+    ex_bat = np.maximum(w_bat - w_slot_bat, 0.0) / sf_safe
     ex_grid, val_grid, top_slope = mkt_cfg.sattinger_batter_curve()
-    ex_clipped = np.minimum(ex, ex_grid[-1])
-    val_bat = np.interp(ex_clipped, ex_grid, val_grid) + np.maximum(ex - ex_grid[-1], 0.0) * top_slope
+    ex_clipped = np.minimum(ex_bat, ex_grid[-1])
+    val_bat = np.interp(ex_clipped, ex_grid, val_grid) + np.maximum(ex_bat - ex_grid[-1], 0.0) * top_slope
+    bat_total_val = np.where(
+        w_bat <= w_slot_bat,
+        s_min * np.clip(w_bat / np.maximum(w_slot_bat, 1e-6), 0.0, 1.0),
+        s_min + sf_safe * val_bat * inflation,
+    )
 
     # SP curve: Sattinger-Rosen Scarcity-Assignment Equilibrium + Run-Prevention (FIP) kicker
     dz = eff_war - ref_war * sf_safe
@@ -146,8 +156,6 @@ def _hedonic_prod_val(
     val_sp = sp_sat_val + mkt_cfg.SP_FIP_SLOPE * sp_fip_gap * ex
 
     # RP curve: sag-free linear base + setup/closer FIP kicker + closer convexity
-    # Keep FIP-kicker centered on projected FIP (only modulating when already below pivot)
-    # so sub-0.5 WAR middle relievers do not manufacture asymmetric FIP-kicker vega.
     rp_fip_gap = np.where(fip_gap_0 > 0.0, np.clip(fip_gap_0 + 0.15 * dz, 0.0, 1.50), 0.0)
     rp_gate = np.minimum(1.0, ex / 0.30)
     rp_closer_ex = np.maximum(ex - mkt_cfg.RP_CLOSER_PIVOT, 0.0)
@@ -159,10 +167,13 @@ def _hedonic_prod_val(
 
     val_full = np.where(is_sp, val_sp, np.where(is_rp, val_rp, val_bat))
     above_val = s_min + sf_safe * val_full * inflation
+    std_val = np.where(w_eff <= w_slot, sub_val, above_val)
+    # Two-way SP/DH single-slot blended scarcity value
+    tw_val = (1.0 - ps_arr) * bat_total_val + ps_arr * std_val
     return np.where(
         sf_arr <= 1e-6,
         0.0,
-        np.where(w_eff <= w_slot, sub_val, above_val),
+        np.where(is_tw_sp, tw_val, std_val),
     )
 
 # Status integer codes for fast vectorized branching
@@ -586,8 +597,8 @@ def calculate_trade_values(
             mu_w[t_idx] = 0.0 if pd.isna(w_val) else float(w_val)
             # For two-way players (e.g. Ohtani SP/DH), track pitching WAR share so SP arm-injury
             # survival only scales pitching WAR and never wipes out DH batting WAR.
-            wb_v = r.get("WAR_bat", r.get("war_bat", np.nan))
-            wp_v = r.get("WAR_pit", r.get("war_pit", np.nan))
+            wb_v = r.get("WAR_batter", r.get("WAR_bat", r.get("war_bat", np.nan)))
+            wp_v = r.get("WAR_pitcher", r.get("WAR_pit", r.get("war_pit", np.nan)))
             if role == "SP" and pd.notna(wb_v) and pd.notna(wp_v) and float(wb_v) > 0.5 and mu_w[t_idx] > 0.5:
                 pit_sh[t_idx] = float(np.clip(max(0.0, float(wp_v)) / max(mu_w[t_idx], 0.5), 0.0, 1.0))
 
@@ -615,7 +626,20 @@ def calculate_trade_values(
             elif role == "SP":
                 ip_v = r.get("IP", r.get("ip", 160.0))
                 denom = 160.0 * (r_frac if t_idx == 0 else 1.0)
-                pt_sh[t_idx] = float(np.clip((160.0 if pd.isna(ip_v) else float(ip_v)) / max(denom, 20.0), 0.15, 1.0))
+                if pit_sh[t_idx] < 0.99:
+                    # Two-way SP/DH carries full-time workload (PA + IP) and DH positional econ_delta
+                    pt_sh[t_idx] = 1.0
+                    fld_v = r.get("Fld", np.nan)
+                    pos_v = r.get("Pos", np.nan)
+                    def_v = r.get("Def", r.get("def_value", np.nan))
+                    if pd.notna(fld_v) and (pd.notna(pos_v) or pd.notna(def_v)):
+                        fld_w = float(fld_v) / rpw
+                        pos_w = (float(def_v) - float(fld_v)) / rpw if pd.notna(def_v) else float(pos_v) / rpw
+                        econ_d[t_idx] = (mkt_cfg.BATTER_POS_WEIGHT - 1.0) * pos_w + (mkt_cfg.BATTER_FLD_WEIGHT - 1.0) * fld_w
+                    elif pd.notna(def_v):
+                        econ_d[t_idx] = (mkt_cfg.BATTER_DEF_FALLBACK_WEIGHT - 1.0) * (float(def_v) / rpw)
+                else:
+                    pt_sh[t_idx] = float(np.clip((160.0 if pd.isna(ip_v) else float(ip_v)) / max(denom, 20.0), 0.15, 1.0))
                 fip_v = r.get("FIP", r.get("fip", np.nan))
                 if pd.notna(fip_v):
                     fip_g[t_idx] = float(np.clip(mkt_cfg.SP_FIP_PIVOT - float(fip_v), 0.0, 1.85))
@@ -981,6 +1005,7 @@ def calculate_trade_values(
         inflation=inflation_vec[None, None, :],
         mkt_cfg=mkt_cfg,
         sf=sf_mat,
+        pit_share=pit_war_share[:, None, :],
     )  # (N, M, T)
     prod_val = _hedonic_prod_val(
         eff_war=eff_war,
@@ -993,6 +1018,7 @@ def calculate_trade_values(
         inflation=inflation_vec[None, None, :],
         mkt_cfg=mkt_cfg,
         sf=sf_mat,
+        pit_share=pit_war_share[:, None, :],
     )  # (N, M, T)
     full_prod_0 = _hedonic_prod_val(
         eff_war=np.maximum(0.0, m_loc[:, 0][:, None] + z[:, :, 0]),
@@ -1005,6 +1031,7 @@ def calculate_trade_values(
         inflation=inflation_vec[0],
         mkt_cfg=mkt_cfg,
         sf=1.0,
+        pit_share=pit_war_share[:, 0:1],
     )  # (N, M)
 
     # ── 2. Non-anticipative pathwise contract & option valuation ─────────────
@@ -1052,6 +1079,7 @@ def calculate_trade_values(
             inflation=inflation_vec[t],
             mkt_cfg=mkt_cfg,
             sf=sf_t,
+            pit_share=pit_war_share[:, t:t + 1],
         )
 
         sal_t = np.zeros((N, M), dtype=float)
@@ -1152,6 +1180,7 @@ def calculate_trade_values(
                             inflation=float(inflation_vec[tau]),
                             mkt_cfg=mkt_cfg,
                             sf=1.0,
+                            pit_share=float(pit_war_share[idx_i, tau]),
                         )
                         dfac_prod = (1.0 + mkt_cfg.DISCOUNT_RATE) ** -(tau - t)
                         dfac_sal = (1.0 + mkt_cfg.GUARANTEED_SALARY_DISCOUNT_RATE) ** -(tau - t)
@@ -1460,12 +1489,9 @@ def add_control_horizon_metrics(
             n_fractional = float(n)
 
         ctrl_war = float(control["WAR"].fillna(0.0).sum())
-        if (not is_fa_player) and ("control_alive_prob" in p.columns):
-            mc_active = future[
-                (future["control_alive_prob"].fillna(0.0) > 1e-6)
-                | (future["control_alive_prob"].notna() & (future[sal_col].fillna(0.0).abs() > 1.0))
-            ]
-            val_slice = mc_active if not mc_active.empty else control
+        if (not is_fa_player) and ("tv_discount_adj" in p.columns):
+            mc_active = future[future["tv_discount_adj"].notna()]
+            val_slice = mc_active if not mc_active.empty else control.iloc[0:0]
         else:
             val_slice = control
         ctrl_prod = float(val_slice[prod_col].fillna(0.0).sum())

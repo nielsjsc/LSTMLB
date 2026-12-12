@@ -107,6 +107,7 @@ def join_predictions_with_timeline(
     if preds.duplicated(subset=["mlbam_id", "prediction_year"]).any():
         dup_mask = preds.duplicated(subset=["mlbam_id", "prediction_year"], keep=False)
         non_dup = preds[~dup_mask][["mlbam_id", "prediction_year", "WAR"] + component_cols].copy()
+        non_dup["_tw_pit_share"] = 1.0
         dup_rows = []
         for (pid, pyr), grp in preds[dup_mask].groupby(["mlbam_id", "prediction_year"]):
             pos_wars = grp.loc[grp["WAR"] > 0, "WAR"]
@@ -117,10 +118,19 @@ def join_predictions_with_timeline(
             for c in rate_component_cols:
                 valid_v = grp[c].dropna()
                 rec[c] = float(valid_v.iloc[0]) if not valid_v.empty else np.nan
+            # Track pitching WAR share for genuine two-way SP/DH players (both PA>0 and IP>0 with WAR>0.5)
+            tw_ps = 1.0
+            if "PA" in grp.columns and "IP" in grp.columns and combined_war > 0.5:
+                bat_w = float(grp.loc[grp["PA"].fillna(0) > 0, "WAR"].sum())
+                pit_w = float(grp.loc[grp["IP"].fillna(0) > 0, "WAR"].sum())
+                if bat_w > 0.5 and pit_w > 0.5:
+                    tw_ps = float(np.clip(pit_w / max(combined_war, 0.5), 0.0, 1.0))
+            rec["_tw_pit_share"] = tw_ps
             dup_rows.append(rec)
         war_agg = pd.concat([non_dup, pd.DataFrame(dup_rows)], ignore_index=True)
     else:
         war_agg = preds[["mlbam_id", "prediction_year", "WAR"] + component_cols].copy()
+        war_agg["_tw_pit_share"] = 1.0
 
     if "Age" in preds.columns:
         age_agg = preds.groupby(["mlbam_id", "prediction_year"], as_index=False)["Age"].first()
@@ -162,9 +172,31 @@ def join_predictions_with_timeline(
     defs = pd.to_numeric(timeline_with_war["Def"], errors="coerce") if "Def" in timeline_with_war.columns else pd.Series(np.nan, index=timeline_with_war.index)
     fips = pd.to_numeric(timeline_with_war["FIP"], errors="coerce") if "FIP" in timeline_with_war.columns else pd.Series(np.nan, index=timeline_with_war.index)
 
+    tw_shares = pd.to_numeric(timeline_with_war.get("_tw_pit_share", 1.0), errors="coerce").fillna(1.0)
     prod_vals = []
-    for w, y, r, pa_v, ip_v, fl_v, po_v, df_v, fi_v in zip(wars, years, roles, pas, ips, flds, poss, defs, fips):
+    for w, y, r, pa_v, ip_v, fl_v, po_v, df_v, fi_v, tw_ps in zip(
+        wars, years, roles, pas, ips, flds, poss, defs, fips, tw_shares
+    ):
         r_str = str(r)
+        if r_str == "SP" and tw_ps < 0.99:
+            # Two-way SP/DH single-slot blended scarcity pricing:
+            # bat_share * BatterCurve(W_total, DH def_val) + pit_share * SPCurve(W_total, FIP)
+            v_bat = calculate_production_value(
+                w, y,
+                player_role="Batter",
+                pt_share=1.0,
+                fld=None if pd.isna(fl_v) else float(fl_v),
+                pos=None if pd.isna(po_v) else float(po_v),
+                def_val=None if pd.isna(df_v) else float(df_v),
+            )
+            v_sp = calculate_production_value(
+                w, y,
+                player_role="SP",
+                pt_share=1.0,
+                fip=None if pd.isna(fi_v) else float(fi_v),
+            )
+            prod_vals.append((1.0 - float(tw_ps)) * v_bat + float(tw_ps) * v_sp)
+            continue
         if r_str == "SP":
             pt_sh = float(np.clip((165.0 if pd.isna(ip_v) else float(ip_v)) / 165.0, 0.45, 1.0))
         elif r_str == "RP":
@@ -182,7 +214,7 @@ def join_predictions_with_timeline(
         ))
     timeline_with_war["production_value"] = prod_vals
 
-    for extra_col in ("prediction_year", "PA_pred", "IP_pred"):
+    for extra_col in ("prediction_year", "PA_pred", "IP_pred", "_tw_pit_share"):
         if extra_col in timeline_with_war.columns:
             timeline_with_war = timeline_with_war.drop(columns=[extra_col])
 
