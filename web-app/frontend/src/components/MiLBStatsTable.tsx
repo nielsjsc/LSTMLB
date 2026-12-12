@@ -1,4 +1,5 @@
 import React, { useState, useMemo } from 'react';
+import InfoTooltip from './InfoTooltip';
 import type { MiLBHittingSeason, MiLBPitchingSeason, MiLBStatsResponse } from '../services/api';
 
 // ── Level ordering & badge colours ──────────────────────────────────────────
@@ -81,6 +82,15 @@ const Chevron: React.FC<{ open: boolean }> = ({ open }) => (
 );
 
 // ── Hitting year group ──────────────────────────────────────────────────────
+
+const MILB_COL_TERM: Record<string, string> = {
+  Year: 'year', Tm: 'team', Lv: 'level', Age: 'age', PA: 'pa',
+  AVG: 'avg', OBP: 'obp', SLG: 'slg', OPS: 'ops', ISO: 'iso',
+  'BB%': 'bb_pct', 'K%': 'k_pct', wOBA: 'woba', 'wRC+': 'wrc_plus',
+  Spd: 'spd', BABIP: 'babip', IP: 'ip', ERA: 'era', FIP: 'fip',
+  xFIP: 'xfip', 'K/9': 'k_9', 'BB/9': 'bb_9', 'HR/9': 'hr_9',
+  'K-BB%': 'k_bb_pct', WHIP: 'whip', 'LOB%': 'lob_pct',
+};
 
 const HITTING_COLS = ['Year', 'Tm', 'Lv', 'Age', 'PA', 'AVG', 'OBP', 'SLG', 'OPS', 'ISO', 'BB%', 'K%', 'wOBA', 'wRC+', 'Spd', 'BABIP'] as const;
 const HITTING_RIGHT = new Set(['PA', 'AVG', 'OBP', 'SLG', 'OPS', 'ISO', 'BB%', 'K%', 'wOBA', 'wRC+', 'Spd', 'BABIP']);
@@ -295,7 +305,7 @@ const MiLBStatsTable: React.FC<MiLBStatsTableProps> = ({ stats, expandLatest = t
                         HITTING_RIGHT.has(col) ? 'text-right' : 'text-left'
                       }`}
                     >
-                      {col}
+                      <InfoTooltip term={MILB_COL_TERM[col]}>{col}</InfoTooltip>
                     </th>
                   ))}
                 </tr>
@@ -332,7 +342,7 @@ const MiLBStatsTable: React.FC<MiLBStatsTableProps> = ({ stats, expandLatest = t
                         col === 'Year' || col === 'Tm' || col === 'Lv' ? 'text-left' : 'text-right'
                       }`}
                     >
-                      {col}
+                      <InfoTooltip term={MILB_COL_TERM[col]}>{col}</InfoTooltip>
                     </th>
                   ))}
                 </tr>

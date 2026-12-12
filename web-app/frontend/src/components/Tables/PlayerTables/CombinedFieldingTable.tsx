@@ -1,4 +1,5 @@
 import React, { useState, useMemo } from 'react';
+import InfoTooltip from '../../InfoTooltip';
 
 interface CombinedFieldingTableProps {
   data: Array<{
@@ -234,7 +235,7 @@ const CombinedFieldingTable: React.FC<CombinedFieldingTableProps> = ({
                     {!left && sortKey === header.key && (
                       <span className="text-brand-500">{sortDirection === 'asc' ? '↑' : '↓'}</span>
                     )}
-                    <span>{header.label}</span>
+                    <InfoTooltip term={header.key}>{header.label}</InfoTooltip>
                     {left && sortKey === header.key && (
                       <span className="text-brand-500">{sortDirection === 'asc' ? '↑' : '↓'}</span>
                     )}

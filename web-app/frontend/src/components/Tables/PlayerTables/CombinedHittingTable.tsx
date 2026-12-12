@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { METRIC_GLOSSARY } from '../../InfoTooltip';
+import InfoTooltip from '../../InfoTooltip';
 import type { MiLBHittingSeason } from '../../../services/api';
 
 const MILB_LEVEL_ORDER: Record<string, number> = {
@@ -329,18 +329,14 @@ const CombinedHittingTable: React.FC<CombinedHittingTableProps> = ({
             {headers.map((header) => {
               const left = isLeftCol(header.key);
               const isYear = header.key === 'year';
-              const tip = METRIC_GLOSSARY[header.key];
               return (
                 <th
                   key={header.key}
-                  title={tip}
                   className={`px-1.5 py-2 text-[10px] font-semibold text-gray-500 uppercase tracking-tight select-none whitespace-nowrap ${
                     left ? 'text-left' : 'text-right'
                   } ${isYear ? 'sticky left-0 z-20 bg-gray-50 shadow-[1px_0_0_rgba(0,0,0,0.06)]' : ''}`}
                 >
-                  <span className={`inline-flex items-center gap-0.5 ${tip ? 'border-b border-dotted border-gray-300' : ''}`}>
-                    <span>{header.label}</span>
-                  </span>
+                  <InfoTooltip term={header.key}>{header.label}</InfoTooltip>
                 </th>
               );
             })}
@@ -377,10 +373,7 @@ const CombinedHittingTable: React.FC<CombinedHittingTableProps> = ({
                 return (
                   <td
                     key={header.key}
-                    title={warTip}
                     className={`px-1.5 py-1.5 whitespace-nowrap ${
-                      warTip ? 'cursor-help' : ''
-                    } ${
                       left ? 'text-left' : 'text-right tabular-nums'
                     } ${
                       isMilb
@@ -398,7 +391,13 @@ const CombinedHittingTable: React.FC<CombinedHittingTableProps> = ({
                         : ''
                     }`}
                   >
-                    {val}
+                    {warTip ? (
+                      <InfoTooltip text={warTip} underline={false}>
+                        {val}
+                      </InfoTooltip>
+                    ) : (
+                      val
+                    )}
                   </td>
                 );
               })}

@@ -1,7 +1,7 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
 import { TradeValueRankingsResponse } from '../../../services/api';
-import { METRIC_GLOSSARY } from '../../InfoTooltip';
+import InfoTooltip from '../../InfoTooltip';
 import TeamLogo from '../../TeamLogo';
 
 interface TradeValuesTableProps {
@@ -109,23 +109,21 @@ const TradeValuesTable: React.FC<TradeValuesTableProps> = ({
               {HEADERS.map((h) => {
                 const active = sortBy === h.key;
                 const isSticky = h.key === 'name';
-                const tip = METRIC_GLOSSARY[h.key];
                 return (
                   <th
                     key={h.key}
                     onClick={() => h.sortable && onSort(h.key)}
-                    title={tip}
                     className={`px-2.5 py-2 text-[10px] font-semibold uppercase tracking-wider select-none whitespace-nowrap transition-colors ${
                       h.align === 'right' ? 'text-right' : 'text-left'
                     } ${isSticky ? 'sticky left-0 z-10 bg-slate-50 shadow-[1px_0_0_rgba(15,23,42,0.06)]' : ''} ${
                       h.sortable ? 'cursor-pointer hover:text-slate-900 hover:bg-slate-100/70' : ''
                     } ${active ? 'text-slate-900 bg-slate-100/80' : 'text-slate-500'}`}
                   >
-                    <span className={`inline-flex items-center gap-1 ${tip ? 'border-b border-dotted border-slate-300' : ''}`}>
+                    <span className="inline-flex items-center gap-1">
                       {h.align === 'right' && active && (
                         <span className="text-brand-500">{sortDirection === 'asc' ? '↑' : '↓'}</span>
                       )}
-                      <span>{h.label}</span>
+                      <InfoTooltip term={h.key}>{h.label}</InfoTooltip>
                       {h.align === 'left' && active && (
                         <span className="text-brand-500">{sortDirection === 'asc' ? '↑' : '↓'}</span>
                       )}
