@@ -338,6 +338,9 @@ export interface PlayerStats {
     probable_fa_year: number;
     earliest_fa_year: number;
     value: {
+      war_p10?: number | null;
+      war_p90?: number | null;
+      proj_accuracy_prob?: number | null;
       production_value: number;
       salary_cost: number;
       annual_surplus: number;
@@ -506,6 +509,9 @@ export interface ProjectionResponse {
     earliest_fa_year: number;
     status: string;
     value: {
+      war_p10?: number | null;
+      war_p90?: number | null;
+      proj_accuracy_prob?: number | null;
       production_value: number;
       salary_cost: number;
       annual_surplus: number;

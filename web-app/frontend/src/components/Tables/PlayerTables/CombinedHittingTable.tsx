@@ -13,6 +13,9 @@ interface CombinedHittingTableProps {
     team?: string;
     status: string;
     value: {
+      war_p10?: number | null;
+      war_p90?: number | null;
+      proj_accuracy_prob?: number | null;
       production_value: number;
       salary_cost: number;
       annual_surplus: number;
@@ -92,12 +95,23 @@ const CombinedHittingTable: React.FC<CombinedHittingTableProps> = ({
   const [showMinors, setShowMinors] = useState(false);
 
 
+  const hasConfidence = useMemo(
+    () => data.some((r) => r.value?.war_p10 != null && r.value?.war_p90 != null),
+    [data]
+  );
+
   const headers = [
     { key: 'year', label: 'Year' },
     { key: 'team', label: 'Tm' },
     { key: 'age', label: 'Age' },
     { key: 'g_bat', label: 'G' },
     { key: 'war_bat', label: 'WAR' },
+    ...(hasConfidence
+      ? [
+          { key: 'war_range_80', label: '80% Rng' },
+          { key: 'proj_accuracy_prob', label: 'Conf.' },
+        ]
+      : []),
     { key: 'avg', label: 'AVG' },
     { key: 'obp', label: 'OBP' },
     { key: 'slg', label: 'SLG' },
@@ -164,6 +178,8 @@ const CombinedHittingTable: React.FC<CombinedHittingTableProps> = ({
       case 'salary_cost':
       case 'annual_surplus':
         return formatValue(value);
+      case 'proj_accuracy_prob':
+        return `${Math.round(Number(value) * 100)}%`;
       default:
         return value.toString();
     }
@@ -172,6 +188,11 @@ const CombinedHittingTable: React.FC<CombinedHittingTableProps> = ({
   const formattedData = data.map(row => ({
     ...row,
     team: row.team ?? '',
+    war_range_80:
+      row.value?.war_p10 != null && row.value?.war_p90 != null
+        ? `${row.value.war_p10.toFixed(1)}–${row.value.war_p90.toFixed(1)}`
+        : null,
+    proj_accuracy_prob: row.value?.proj_accuracy_prob ?? null,
     production_value: row.value.production_value,
     salary_cost: row.value.salary_cost,
     annual_surplus: row.value.annual_surplus,

@@ -723,6 +723,9 @@ def get_player_details(player_id: int, db: Session = Depends(get_db)):
                     "probable_fa_year": p.probable_fa_year,
                     "earliest_fa_year": p.earliest_fa_year,
                     "value": {
+                        "war_p10": p.war_p10,
+                        "war_p90": p.war_p90,
+                        "proj_accuracy_prob": p.proj_accuracy_prob,
                         "production_value": p.production_value,
                         "salary_cost": p.salary_cost,
                         "annual_surplus": p.annual_surplus,

@@ -24,6 +24,8 @@ export const METRIC_GLOSSARY: Record<string, string> = {
   tv_prospect_adj: 'Prospect value blend for recently debuted players with limited MLB playing time, incorporating their scouting grade and prospect ranking.',
   salary_cost: 'Projected salary or arbitration cost for this season after future-year discounting and contract option adjustments.',
   annual_surplus: 'Net value for this season (Adjusted Value minus Adjusted Cost); sums directly to Trade Value.',
+  war_range_80: '80% Likely WAR Range (10th to 90th percentile): an 80% chance the player finishes inside this range, widening further into the future.',
+  proj_accuracy_prob: 'Calibrated probability of finishing within ±1.0 WAR of the projection (±0.5 WAR for relievers) based on MLB track record, role, and forecast horizon.',
   fv: 'Future Value scouting grade on the 20–80 baseball scale (50 = MLB average regular).',
   top_100: 'Consensus Top-100 overall prospect rank.',
   org_rank: 'Prospect rank within their MLB organization.',

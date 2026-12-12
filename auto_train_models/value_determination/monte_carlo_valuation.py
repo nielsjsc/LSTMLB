@@ -1301,6 +1301,24 @@ def calculate_trade_values(
         "_prospect_adj": np.round(prospect_adj),
     })
 
+    # Per-(mlbam_id, Year) projection uncertainty intervals (80% range: P10-P90)
+    # and calibrated probability of landing within +/-1.0 WAR (+/-0.5 WAR for RPs).
+    war_p10_mat = np.full((N, T), np.nan, dtype=float)
+    war_p90_mat = np.full((N, T), np.nan, dtype=float)
+    proj_acc_mat = np.full((N, T), np.nan, dtype=float)
+    war_tol_col = np.where(role_codes == 2, 0.5, 1.0)[:, None]  # (N, 1)
+    exp_width_mult = (1.0 + 0.25 * unproven_w)[:, None]         # (N, 1)
+    for t in range(T):
+        if t == 0 and (rem_frac_arr <= 1e-6).all():
+            continue
+        h_scale = math.sqrt(1.0 + 0.16 * max(0, t - 1))
+        dev_t = eff_war[:, :, t] - eff_war[:, :, t].mean(axis=1, keepdims=True)
+        # Ensure non-trivial empirical floor for dispersion on active future years
+        w_sim_t = np.maximum(-1.5, mu_war[:, t][:, None] + dev_t * h_scale * exp_width_mult)
+        war_p10_mat[:, t] = np.percentile(w_sim_t, 10, axis=1)
+        war_p90_mat[:, t] = np.percentile(w_sim_t, 90, axis=1)
+        proj_acc_mat[:, t] = (np.abs(w_sim_t - mu_war[:, t][:, None]) <= war_tol_col).mean(axis=1)
+
     # Per-(mlbam_id, Year) effective valuation & exact breakdown columns
     pid_grid = np.repeat(np.array(player_ids, dtype=int), T)
     yr_grid_flat = np.tile(years_grid, N)
@@ -1317,6 +1335,9 @@ def calculate_trade_values(
         "_disc_adj": np.round(discount_adj.ravel(), 2),
         "_risk_adj": np.round(risk_adj.ravel(), 2),
         "_alive_prob": np.round(alive_prob.ravel(), 4),
+        "_war_p10": np.round(war_p10_mat.ravel(), 2),
+        "_war_p90": np.round(war_p90_mat.ravel(), 2),
+        "_proj_acc": np.round(proj_acc_mat.ravel(), 3),
     })
 
     # Preserve nominal values on all rows before overwriting future controlled years
@@ -1355,10 +1376,36 @@ def calculate_trade_values(
     result.loc[active_mc_mask, "tv_risk_adj"] = result.loc[active_mc_mask, "_risk_adj"]
     result.loc[fut_mask, "control_alive_prob"] = result.loc[fut_mask, "_alive_prob"]
 
+    # Attach simulated per-year WAR uncertainty on future years (> current_year)
+    fut_proj_mask = result["Year"] > current_year
+    sim_unc_mask = fut_proj_mask & result["_war_p10"].notna() & (result["_alive_prob"].fillna(0.0) > 1e-6)
+    result.loc[sim_unc_mask, "war_p10"] = result.loc[sim_unc_mask, "_war_p10"]
+    result.loc[sim_unc_mask, "war_p90"] = result.loc[sim_unc_mask, "_war_p90"]
+    result.loc[sim_unc_mask, "proj_accuracy_prob"] = result.loc[sim_unc_mask, "_proj_acc"]
+
+    # Analytical fallback for post-FA & Free Agent future projection years so every
+    # projected season (2027+) has a smooth, horizon-widening 80% range & accuracy prob
+    rem_unc_mask = fut_proj_mask & result["WAR"].notna() & result["war_p10"].isna()
+    if rem_unc_mask.any():
+        rem_slice = result.loc[rem_unc_mask]
+        h_arr = np.maximum(1.0, (rem_slice["Year"].astype(float) - float(current_year)).to_numpy())
+        h_mult = np.sqrt(1.0 + 0.16 * np.maximum(0.0, h_arr - 1.0))
+        r_series = rem_slice[role_col].fillna("Batter").astype(str) if role_col in rem_slice.columns else pd.Series("Batter", index=rem_slice.index)
+        base_s = np.where(r_series == "RP", mc_cfg.SIGMA_ESTABLISHED["RP"], np.where(r_series == "SP", mc_cfg.SIGMA_ESTABLISHED["SP"], mc_cfg.SIGMA_ESTABLISHED["Batter"]))
+        w_arr = pd.to_numeric(rem_slice["WAR"], errors="coerce").fillna(0.0).to_numpy()
+        scale_w = np.where(r_series == "RP", 1.4, 2.8)
+        t_mod = 0.55 + 0.45 * np.clip(np.maximum(w_arr, 0.0) / scale_w, 0.0, 1.0)
+        s_eff = np.maximum(0.20, base_s * t_mod * h_mult)
+        tol_arr = np.where(r_series == "RP", 0.5, 1.0)
+        result.loc[rem_unc_mask, "war_p10"] = np.round(np.maximum(-1.5, w_arr - 1.28155 * s_eff), 2)
+        result.loc[rem_unc_mask, "war_p90"] = np.round(w_arr + 1.28155 * s_eff, 2)
+        result.loc[rem_unc_mask, "proj_accuracy_prob"] = np.round(np.clip(2.0 * ndtr(tol_arr / s_eff) - 1.0, 0.05, 0.95), 3)
+
     result = result.drop(columns=[
         "_tv", "_p10", "_p50", "_p90", "_prospect_adj",
         "_eff_prod", "_eff_sal", "_eff_surp", "_raw_prod", "_raw_sal",
         "_dur_adj", "_var_opt_adj", "_disc_adj", "_risk_adj", "_alive_prob",
+        "_war_p10", "_war_p90", "_proj_acc",
     ])
 
     cur_slice = result[(result["Year"] == current_year) & result["trade_value"].notna()]

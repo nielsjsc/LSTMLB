@@ -27,6 +27,9 @@ class Player(Base):
     projection_type = Column(String, default="ros", index=True)
 
     # Single-Season & Monte Carlo Surplus Valuation
+    war_p10 = Column(Float)
+    war_p90 = Column(Float)
+    proj_accuracy_prob = Column(Float)
     production_value = Column(Float)
     salary_cost = Column(Float)
     annual_surplus = Column(Float)
