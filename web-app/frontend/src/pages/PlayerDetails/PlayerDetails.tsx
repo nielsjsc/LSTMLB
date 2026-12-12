@@ -28,7 +28,6 @@ import {
 } from '../../components/Tables';
 import { getTeamColors, getTeamName } from '../../utils/teamColors';
 import TradeValueChart from '../../components/TradeValueChart';
-import WarProjectionChart, { type WarProjectionPoint } from '../../components/WarProjectionChart';
 import TransactionHistory from '../../components/TransactionHistory';
 import PlayerBioSection from '../../components/PlayerBioSection';
 import PlayerTradeHistory from '../../components/PlayerTradeHistory';
@@ -1241,49 +1240,6 @@ const PlayerDetails: React.FC = () => {
   );
   const hasFielding = fieldingStats.length > 0;
 
-  const isRelieverPlayer =
-    (player?.position || '').toUpperCase() === 'RP' ||
-    (cur?.position || '').toUpperCase() === 'RP';
-
-  const warFanPoints = useMemo<WarProjectionPoint[]>(() => {
-    if (!player || isHistorical || player.isProspectOnly) return [];
-    const byYear = new Map<number, WarProjectionPoint>();
-
-    // Last 3 historical MLB seasons for visual continuity
-    const histMap = new Map<number, number>();
-    for (const r of historicalHitting) {
-      histMap.set(r.year, (histMap.get(r.year) ?? 0) + (r.hitting?.war_bat ?? 0));
-    }
-    for (const r of historicalPitching) {
-      histMap.set(r.year, (histMap.get(r.year) ?? 0) + (r.pitching?.war_pit ?? 0));
-    }
-    const recentHistYears = Array.from(histMap.keys())
-      .filter((y) => y <= CURRENT_YEAR)
-      .sort((a, b) => a - b)
-      .slice(-3);
-    for (const y of recentHistYears) {
-      byYear.set(y, { year: y, war: histMap.get(y) ?? 0, isProjected: false });
-    }
-
-    // Future projected seasons (up to 7 years out, 2027-2033)
-    const futProjs = (player.projections || [])
-      .filter((p) => p.year > CURRENT_YEAR && p.year <= CURRENT_YEAR + 7)
-      .sort((a, b) => a.year - b.year);
-    for (const p of futProjs) {
-      const w = (p.hitting?.war_bat ?? 0) + (p.pitching?.war_pit ?? 0);
-      byYear.set(p.year, {
-        year: p.year,
-        war: w,
-        isProjected: true,
-        warP10: p.value?.war_p10 ?? null,
-        warP90: p.value?.war_p90 ?? null,
-        accuracyProb: p.value?.proj_accuracy_prob ?? null,
-      });
-    }
-
-    return Array.from(byYear.values()).sort((a, b) => a.year - b.year);
-  }, [player, isHistorical, historicalHitting, historicalPitching]);
-
   if (loading) {
     return <PlayerPageSkeleton />;
   }
@@ -1707,19 +1663,6 @@ const PlayerDetails: React.FC = () => {
             ? [pitchingSection, battingSection]
             : [battingSection, pitchingSection];
         })()}
-
-        {/* Projected WAR & 80% Confidence Fan Chart */}
-        {!isHistorical && !player.isProspectOnly && warFanPoints.filter((p) => p.isProjected && p.warP10 != null).length >= 2 && (
-          <div id="sec-war-fan" className="scroll-mt-28">
-            <CollapsibleSection
-              title="Projected WAR & Confidence Range"
-              subtitle="80% likely range widens further into the future"
-              defaultOpen
-            >
-              <WarProjectionChart points={warFanPoints} isReliever={isRelieverPlayer} />
-            </CollapsibleSection>
-          </div>
-        )}
 
         {/* Standalone Minor League Statistics (prospect-only players with no MLB table) */}
         {player.isProspectOnly && milbStats && (milbStats.hitting.length > 0 || milbStats.pitching.length > 0) && (
