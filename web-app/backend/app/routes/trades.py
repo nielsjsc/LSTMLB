@@ -1367,6 +1367,7 @@ def _link_prospect_ids(trades: List[Dict[str, Any]], db=None) -> None:
                             break
                 if hist_fv is not None:
                     trade_max_fv = hist_fv if trade_max_fv is None else max(trade_max_fv, hist_fv)
+                player["trade_prospect_fv"] = hist_fv
 
                 player["has_player_page"] = bool(mlb_id and int(mlb_id) in mlb_player_ids)
 
@@ -1400,6 +1401,11 @@ def _link_prospect_ids(trades: List[Dict[str, Any]], db=None) -> None:
                             player["salary_with_team"] = 0
                             player["war_value"] = 0
                             player["surplus"] = player["prospect_value"]
+                            player["trade_prospect_fv"] = (
+                                fv_int
+                                if player.get("trade_prospect_fv") is None
+                                else max(int(player["trade_prospect_fv"]), fv_int)
+                            )
                             trade_max_fv = fv_int if trade_max_fv is None else max(trade_max_fv, fv_int)
                             enriched += 1
                         except (ValueError, TypeError):

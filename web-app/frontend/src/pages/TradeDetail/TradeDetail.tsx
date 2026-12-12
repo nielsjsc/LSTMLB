@@ -603,9 +603,9 @@ function PlayerRow({
           ) : (
             <span className="text-[13.5px] font-semibold text-ink truncate">{player.name}</span>
           )}
-          {player.prospect_fv && (
+          {(player.trade_prospect_fv ?? player.prospect_fv) && (
             <span className="text-[10px] font-mono px-1 py-px border border-slate-300 text-slate-600 shrink-0">
-              FV {player.prospect_fv}
+              FV {player.trade_prospect_fv ?? player.prospect_fv}
             </span>
           )}
           {player.prospect_top_100 && (

@@ -134,6 +134,7 @@ class PastTrade(Base):
                     "war_with_team": p.get("war_with_team", 0),
                     "surplus": p.get("surplus", 0),
                     "prospect_fv": p.get("prospect_fv"),
+                    "trade_prospect_fv": p.get("trade_prospect_fv"),
                     "from_team": p.get("from_team"),
                     "from_team_name": p.get("from_team_name"),
                     "projected_war": p.get("projected_war"),

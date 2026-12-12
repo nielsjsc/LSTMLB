@@ -1108,6 +1108,7 @@ export interface TradePlayerSummary {
   war_with_team: number;
   surplus: number;
   prospect_fv: number | null;
+  trade_prospect_fv?: number | null;
   from_team: string;
   from_team_name: string;
   // Prospect linking

@@ -32,8 +32,10 @@ const PAGE_SIZE = 25;
 
 function sortPlayersForPreview(players: TradePlayerSummary[]): TradePlayerSummary[] {
   return [...players].sort((a, b) => {
-    const aScore = Math.abs(a.surplus || 0) / 1e6 + Math.abs(a.war_with_team || 0) * 5 + (a.prospect_fv || 0) * 0.25;
-    const bScore = Math.abs(b.surplus || 0) / 1e6 + Math.abs(b.war_with_team || 0) * 5 + (b.prospect_fv || 0) * 0.25;
+    const aFv = a.trade_prospect_fv ?? a.prospect_fv ?? 0;
+    const bFv = b.trade_prospect_fv ?? b.prospect_fv ?? 0;
+    const aScore = Math.abs(a.surplus || 0) / 1e6 + Math.abs(a.war_with_team || 0) * 5 + aFv * 0.25;
+    const bScore = Math.abs(b.surplus || 0) / 1e6 + Math.abs(b.war_with_team || 0) * 5 + bFv * 0.25;
     return bScore - aScore;
   });
 }
@@ -124,6 +126,7 @@ function TradeCard({ trade }: { trade: PastTradeSummary }) {
               <div className="space-y-1">
                 {shown.map((p, idx) => {
                   const pWar = p.war_with_team;
+                  const fvBadge = p.trade_prospect_fv ?? p.prospect_fv;
                   return (
                     <div
                       key={`${p.mlb_id ?? idx}-${p.name}`}
@@ -131,9 +134,9 @@ function TradeCard({ trade }: { trade: PastTradeSummary }) {
                     >
                       <div className="flex items-center gap-1.5 min-w-0">
                         <span className="text-gray-800 font-medium truncate">{p.name}</span>
-                        {p.prospect_fv && (
+                        {fvBadge && (
                           <span className="text-[10px] font-mono font-medium px-1 py-px border border-slate-300 text-slate-600 shrink-0">
-                            FV {p.prospect_fv}
+                            FV {fvBadge}
                           </span>
                         )}
                       </div>
