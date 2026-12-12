@@ -1446,6 +1446,7 @@ const PlayerDetails: React.FC = () => {
                     {!player.isProspectOnly && (
                       <button
                         onClick={() => setCompareOpen(true)}
+                        data-umami-event="player-compare"
                         className="px-3 py-1.5 rounded-sm border border-slate-300 bg-white hover:bg-slate-100 text-xs font-semibold text-slate-700 transition-colors"
                       >
                         Compare
@@ -1454,6 +1455,7 @@ const PlayerDetails: React.FC = () => {
                     {simHref && (
                       <Link
                         to={simHref}
+                        data-umami-event="simulate-trade-from-player"
                         className="px-3.5 py-1.5 rounded-sm bg-navy-700 hover:bg-navy-800 text-xs font-semibold text-white transition-colors"
                       >
                         Simulate Trade &rarr;
