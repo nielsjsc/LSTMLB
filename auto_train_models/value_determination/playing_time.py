@@ -504,12 +504,26 @@ def _estimate_ip_ceiling(
     if age > 28:
         ip_per_g *= max(0.70, 1.0 - RP_IP_PER_G_DECLINE * (age - 28))
 
-    # High-leverage / proven relievers earn ~60-64 appearances; middle-relief / low-sample
+    # High-leverage / proven relievers earn ~62-74 appearances; middle-relief / low-sample
     # shuttle arms (FIP > 3.60 with <35 recent IP or low leverage) earn ~38-52 appearances
+    trailing_rp_g = 0.0
+    if not pitcher_all.empty:
+        rec_g = pitcher_all.head(2).copy()
+        rec_g["G"] = rec_g["G"] * rec_g["season"].map(_get_season_pace_mult)
+        if len(rec_g) >= 2:
+            trailing_rp_g = float(0.65 * rec_g.iloc[0]["G"] + 0.35 * rec_g.iloc[1]["G"])
+        else:
+            trailing_rp_g = float(rec_g.iloc[0]["G"])
+
     is_elite_or_leveraged = (proj_fip <= 3.55 and (trailing_rp_ip >= 28.0 or has_pedigree)) or proj_gmli >= 1.25
     is_proven_workhorse = (proj_fip <= 3.85) and (trailing_rp_ip >= 45.0) and (recent_min_rp_ip >= 35.0)
     if is_elite_or_leveraged or is_proven_workhorse:
-        target_apps = FULL_SEASON_APPEARANCES_RP
+        # Credit durable high-appearance relievers (e.g. 70-76 G) up to 74 appearances
+        # (regressed 55% toward 64 G so 1-year spikes don't over-extrapolate).
+        if trailing_rp_g > FULL_SEASON_APPEARANCES_RP:
+            target_apps = float(np.clip(0.55 * trailing_rp_g + 0.45 * FULL_SEASON_APPEARANCES_RP, FULL_SEASON_APPEARANCES_RP, 74.0))
+        else:
+            target_apps = float(FULL_SEASON_APPEARANCES_RP)
     else:
         skill_factor = float(np.clip(1.0 - max(0.0, proj_fip - 3.55) * 0.55, 0.45, 0.92))
         usage_factor = float(np.clip(trailing_rp_ip / 52.0, 0.40, 0.95))
@@ -698,18 +712,31 @@ def _history_injury_discount(
     return float(expected_days_lost)
 
 
-def _estimate_gs_rate(mlbam_id: int, role: str, anchor_year: int) -> float:
+def _estimate_gs_rate(
+    mlbam_id: int,
+    role: str,
+    anchor_year: int,
+    projection_year: Optional[int] = None,
+    include_anchor_season: bool = False,
+) -> float:
     p_hist = _get_pitcher_hist(mlbam_id)
     if p_hist is None or p_hist.empty:
         return 1.0 if role == "SP" else 0.0
 
+    proj_yr = int(projection_year) if projection_year is not None else int(anchor_year)
+    max_hist_yr = int(anchor_year) if (include_anchor_season and proj_yr > int(anchor_year)) else int(anchor_year) - 1
     recent = p_hist[
-        (p_hist["season"] < anchor_year)
+        (p_hist["season"] <= max_hist_yr)
         & (p_hist["IP"] >= MIN_IP_THRESHOLD)
     ].head(2)
 
     if recent.empty:
         return 1.0 if role == "SP" else 0.0
+
+    # Pure converted reliever: if most recent full RP season had >= 40 G and <= 1 GS,
+    # treat as 0% starter rather than dragging starts from 2+ years ago.
+    if role == "RP" and float(recent.iloc[0]["G"]) >= 40.0 and float(recent.iloc[0]["GS"]) <= 1.0:
+        return 0.0
 
     gs_rate = (
         recent.iloc[0]["gs_rate"] * 0.65 + recent.iloc[1]["gs_rate"] * 0.35
@@ -720,7 +747,50 @@ def _estimate_gs_rate(mlbam_id: int, role: str, anchor_year: int) -> float:
     return float(np.clip(gs_rate * 0.80 + archetype * 0.20, 0.0, 1.0))
 
 
-def _ip_to_gs_g(ip: float, gs_rate: float, age: float) -> tuple[int, int]:
+def _estimate_rp_ip_per_g(
+    mlbam_id: int,
+    age: float,
+    anchor_year: int,
+    projection_year: int,
+    include_anchor_season: bool = False,
+) -> float:
+    """Estimate individualized RP innings per appearance (regressed toward LG_IP_PER_G_RP=1.05)."""
+    p_hist = _get_pitcher_hist(mlbam_id)
+    max_hist_yr = int(anchor_year) if (include_anchor_season and int(projection_year) > int(anchor_year)) else int(anchor_year) - 1
+    if p_hist is None or p_hist.empty:
+        ip_per_g = LG_IP_PER_G_RP
+    else:
+        recent = p_hist[
+            (p_hist["season"] <= max_hist_yr)
+            & (p_hist["IP"] >= MIN_IP_THRESHOLD)
+        ].head(TRAILING_YEARS)
+        rates, weights = [], []
+        w_idx = 0
+        for _, row in recent.iterrows():
+            g, gs = float(row["G"]), float(row["GS"])
+            if g < MIN_GAMES_FOR_RATE or (g > 0 and gs / g >= 0.5):
+                continue
+            rates.append(float(row["IP"]) / g)
+            weights.append(TRAILING_WEIGHTS[w_idx] if w_idx < len(TRAILING_WEIGHTS) else 0.10)
+            w_idx += 1
+        if not rates:
+            ip_per_g = LG_IP_PER_G_RP
+        else:
+            total_w = sum(weights)
+            ip_per_g = sum(r * (w / total_w) for r, w in zip(rates, weights))
+            reg = 0.45 if len(rates) == 1 else (0.25 if len(rates) == 2 else 0.05)
+            ip_per_g = ip_per_g * (1.0 - reg) + LG_IP_PER_G_RP * reg
+    if age > 28:
+        ip_per_g *= max(0.82, 1.0 - 0.010 * (age - 28))
+    return float(np.clip(ip_per_g, 0.85, 2.20))
+
+
+def _ip_to_gs_g(
+    ip: float,
+    gs_rate: float,
+    age: float,
+    ip_per_g_rp: Optional[float] = None,
+) -> tuple[int, int]:
     if ip <= 0:
         return 0, 0
     if gs_rate >= 0.5:
@@ -728,7 +798,7 @@ def _ip_to_gs_g(ip: float, gs_rate: float, age: float) -> tuple[int, int]:
         relief_g = round(ip / LG_IP_PER_GS * (1.0 - gs_rate)) if gs_rate < 1.0 else 0
         g = gs + relief_g
     else:
-        ip_per_g = max(0.7, RP_IP_PER_G_BASE - RP_IP_PER_G_DECLINE * max(0.0, age - 22))
+        ip_per_g = ip_per_g_rp if (ip_per_g_rp is not None and ip_per_g_rp > 0) else LG_IP_PER_G_RP
         g = round(ip / ip_per_g)
         gs = round(g * gs_rate)
     return max(0, int(gs)), max(1, int(g))
@@ -846,8 +916,20 @@ def estimate_playing_time(
             sp_age_pen = max(0.75, 1.0 - SP_AGE_AVAIL_SLOPE * (age - SP_AGE_AVAIL_PIVOT))
             ip_final *= sp_age_pen
 
-        gs_rate = _estimate_gs_rate(mlbam_id, role, int(anchor_year))
-        gs, g = _ip_to_gs_g(ip_final, gs_rate, age)
+        gs_rate = _estimate_gs_rate(
+            mlbam_id, role, int(anchor_year),
+            projection_year=int(projection_year),
+            include_anchor_season=include_anchor_season,
+        )
+        ip_per_g_rp = (
+            _estimate_rp_ip_per_g(
+                mlbam_id, age, int(anchor_year), int(projection_year),
+                include_anchor_season=include_anchor_season,
+            )
+            if role == "RP"
+            else None
+        )
+        gs, g = _ip_to_gs_g(ip_final, gs_rate, age, ip_per_g_rp=ip_per_g_rp)
 
         ips[i] = _to_baseball_ip(ip_final)
         gss[i] = gs

@@ -41,6 +41,103 @@ from .config import CURRENT_YEAR, Config, logger
 _FA_KEYWORDS = ("UFA", "RFA", "FA", "FREE AGENT")
 _DOLLAR_TOKEN_RE = re.compile(r"\$\s*([\d,]+(?:\.\d+)?)")
 
+# Canonical nickname groups for Spotrac <-> MLB Stats API first-name matching
+# (only used when last name + team already match uniquely).
+_NICKNAME_GROUPS: tuple[frozenset[str], ...] = (
+    frozenset({"louis", "louie"}),
+    frozenset({"michael", "mike", "mikey"}),
+    frozenset({"richard", "richie", "rick", "ricky"}),
+    frozenset({"donovan", "donnie", "donny"}),
+    frozenset({"nicholas", "nick", "nicky"}),
+    frozenset({"zachary", "zach", "zack"}),
+    frozenset({"matthew", "matt", "matty"}),
+    frozenset({"joshua", "josh"}),
+    frozenset({"jacob", "jake"}),
+    frozenset({"benjamin", "ben", "benny"}),
+    frozenset({"daniel", "dan", "danny"}),
+    frozenset({"anthony", "tony"}),
+    frozenset({"alexander", "alex"}),
+    frozenset({"christopher", "chris"}),
+    frozenset({"joseph", "joe", "joey"}),
+    frozenset({"william", "will", "willie", "billy", "bill"}),
+    frozenset({"robert", "rob", "robbie", "bob", "bobby"}),
+    frozenset({"thomas", "tom", "tommy"}),
+    frozenset({"james", "jim", "jimmy", "jamie"}),
+    frozenset({"charles", "charlie", "chuck"}),
+    frozenset({"edward", "eduardo", "ed", "eddie"}),
+    frozenset({"nathan", "nathaniel", "nate"}),
+    frozenset({"andrew", "drew", "andy"}),
+    frozenset({"peter", "pete"}),
+    frozenset({"patrick", "pat"}),
+    frozenset({"gregory", "greg"}),
+    frozenset({"jeffrey", "jeff"}),
+    frozenset({"jonathan", "jon", "johnny", "john"}),
+    frozenset({"timothy", "tim", "timmy"}),
+    frozenset({"steven", "stephen", "steve"}),
+    frozenset({"david", "dave"}),
+    frozenset({"frederick", "freddy", "freddie"}),
+    frozenset({"franklin", "frankie", "frank"}),
+    frozenset({"manuel", "manny"}),
+    frozenset({"enrique", "kike"}),
+    frozenset({"giovanny", "giovanni", "gio"}),
+    frozenset({"samuel", "sam", "sammy"}),
+    frozenset({"leonardo", "leo"}),
+    frozenset({"cameron", "cam"}),
+    frozenset({"daxton", "dax"}),
+)
+_NICKNAME_LOOKUP: dict[str, frozenset[str]] = {}
+for _grp in _NICKNAME_GROUPS:
+    for _tok in _grp:
+        _NICKNAME_LOOKUP[_tok] = _grp
+
+
+def _damerau_levenshtein_le_1(a: str, b: str) -> bool:
+    """Return True if strings *a* and *b* are within 1 edit (insert/delete/sub/adjacent swap)."""
+    if a == b:
+        return True
+    la, lb = len(a), len(b)
+    if abs(la - lb) > 1:
+        return False
+    if la == lb:
+        diffs = [i for i in range(la) if a[i] != b[i]]
+        if len(diffs) == 1:
+            return True
+        if len(diffs) == 2 and diffs[1] == diffs[0] + 1:
+            i, j = diffs
+            return a[i] == b[j] and a[j] == b[i]
+        return False
+    short, long_ = (a, b) if la < lb else (b, a)
+    i = j = 0
+    skipped = False
+    while i < len(short) and j < len(long_):
+        if short[i] == long_[j]:
+            i += 1
+            j += 1
+        elif not skipped:
+            skipped = True
+            j += 1
+        else:
+            return False
+    return True
+
+
+def _first_names_compatible(fn1: str, fn2: str) -> bool:
+    """Return True if two normalized first names are nicknames, prefixes, or 1-edit spelling variants."""
+    if not fn1 or not fn2:
+        return False
+    if fn1 == fn2:
+        return True
+    grp = _NICKNAME_LOOKUP.get(fn1)
+    if grp is not None and fn2 in grp:
+        return True
+    # Short prefix (e.g. 'cam'/'cameron', 'leo'/'leonardo', 'dax'/'daxton')
+    if min(len(fn1), len(fn2)) >= 3 and (fn1.startswith(fn2) or fn2.startswith(fn1)):
+        return True
+    # 1-edit spelling variant / adjacent swap with same initial (e.g. 'tayron'/'tyron', 'khalil'/'kahlil')
+    if min(len(fn1), len(fn2)) >= 5 and fn1[0] == fn2[0] and _damerau_levenshtein_le_1(fn1, fn2):
+        return True
+    return False
+
 
 def _normalize_name_no_suffix(name: str) -> str:
     normalized = normalize_name(name)
@@ -538,6 +635,7 @@ def _resolve_spotrac_to_fg_id(
 
     pred_players = player_ref[["mlbam_id", "Name", "player_role"]].drop_duplicates("mlbam_id")
     name_to_candidates: dict[str, list[tuple[int, str, str, str]]] = {}
+    last_team_to_candidates: dict[tuple[str, str], list[tuple[int, str, str, str, str]]] = {}
 
     for _, prow in pred_players.iterrows():
         fg = int(prow["mlbam_id"])
@@ -554,6 +652,13 @@ def _resolve_spotrac_to_fg_id(
         for k in all_keys:
             name_to_candidates.setdefault(k, []).append((fg, pname, prole, pteam))
 
+        # Index by (last_name, team) for safe nickname/spelling fallback
+        parts = n3.split() if n3 else []
+        if len(parts) >= 2 and pteam != "FA":
+            last_team_to_candidates.setdefault((parts[-1], pteam), []).append(
+                (fg, pname, prole, pteam, parts[0])
+            )
+
     # Also allow roster-only players (not in predictions) as fallback
     roster_only_lookup: dict[str, list[tuple[int, str, str]]] = {}
     for fg, variants in roster_variants_by_fg.items():
@@ -567,7 +672,7 @@ def _resolve_spotrac_to_fg_id(
     spotrac_players = (
         salary_df.sort_values("Year")
         .groupby("spotrac_id", as_index=False)
-        .first()[["spotrac_id", "Player Name", "Team"]]
+        .last()[["spotrac_id", "Player Name", "Team"]]
     )
 
     for _, srow in spotrac_players.iterrows():
@@ -605,14 +710,27 @@ def _resolve_spotrac_to_fg_id(
                 chosen = active_matches[0] if len(active_matches) == 1 else cands[0]
                 mapping[sp_id] = (chosen[0], chosen[1], chosen[2])
         else:
-            # Roster-only fallback
-            for k in (k1, k2, k3, k4):
-                if k and k in roster_only_lookup:
-                    rcands = roster_only_lookup[k]
-                    tmatch = [c for c in rcands if sp_team != "FA" and c[2] == sp_team]
-                    chosen = tmatch[0] if tmatch else rcands[0]
-                    mapping[sp_id] = (chosen[0], raw_name, "Batter")
-                    break
+            # 1) Safe nickname / 1-edit spelling fallback (requires exact last name + same team + unique match)
+            matched_nick = False
+            sp_parts = k4.split() if k4 else []
+            if len(sp_parts) >= 2 and sp_team != "FA":
+                sp_first, sp_last = sp_parts[0], sp_parts[-1]
+                lt_cands = last_team_to_candidates.get((sp_last, sp_team), [])
+                compat = [c for c in lt_cands if _first_names_compatible(sp_first, c[4])]
+                if len(compat) == 1:
+                    fg, pname, prole, _, _ = compat[0]
+                    mapping[sp_id] = (fg, pname, prole)
+                    matched_nick = True
+
+            # 2) Roster-only fallback
+            if not matched_nick:
+                for k in (k1, k2, k3, k4):
+                    if k and k in roster_only_lookup:
+                        rcands = roster_only_lookup[k]
+                        tmatch = [c for c in rcands if sp_team != "FA" and c[2] == sp_team]
+                        chosen = tmatch[0] if tmatch else rcands[0]
+                        mapping[sp_id] = (chosen[0], raw_name, "Batter")
+                        break
 
     return mapping
 

@@ -478,6 +478,15 @@ def _run_kalman_panel(
     vols = pd.to_numeric(sub[vol_col], errors="coerce").fillna(1.0).to_numpy(dtype=float)
     val_mat = np.column_stack([pd.to_numeric(sub[c], errors="coerce").to_numpy(dtype=float) for c in active_cols])
 
+    has_role_cols = ("GS" in sub.columns) and ("G" in sub.columns)
+    if has_role_cols:
+        _gs = pd.to_numeric(sub["GS"], errors="coerce").fillna(0.0).to_numpy(dtype=float)
+        _g = np.maximum(pd.to_numeric(sub["G"], errors="coerce").fillna(1.0).to_numpy(dtype=float), 1.0)
+        is_sp_arr = (_gs / _g) >= 0.5
+    else:
+        is_sp_arr = None
+    vfa_idx = active_cols.index("vFA_eff") if "vFA_eff" in active_cols else None
+
     split_idx = np.flatnonzero(np.diff(ids) != 0) + 1
     starts = np.concatenate(([0], split_idx))
     ends = np.concatenate((split_idx, [len(ids)]))
@@ -523,6 +532,7 @@ def _run_kalman_panel(
 
         prev_yr = None
         prev_age = None
+        prev_is_sp = None
         for row_k in range(s_i, e_i):
             yr = int(seasons[row_k])
             age_k = float(ages[row_k])
@@ -534,18 +544,48 @@ def _run_kalman_panel(
                 for step in range(1, dt + 1):
                     a_step = int(round((prev_age or age_k) + step))
                     m = m + age_table.get(a_step, zero_age)
-            prev_yr = yr
-            prev_age = age_k
 
             obs = val_mat[row_k]
             valid = ~np.isnan(obs)
+
+            # Physical / role regime-shift detection for pitchers:
+            # 1) SP <-> RP conversion (e.g. Louis Varland moving to bullpen): inflate prior
+            #    variance so old starter stats don't anchor the reliever state.
+            # 2) Verified fastball velocity jump (>= +1.5 mph, e.g. Adrian Morejon 97.5 -> 99.4):
+            #    inflate variance & skip Student-t outlier damping so a genuine stuff breakout
+            #    isn't suppressed as 1-year statistical noise.
+            cur_is_sp = bool(is_sp_arr[row_k]) if is_sp_arr is not None else None
+            role_switched = (
+                is_established_step
+                and cur_is_sp is not None
+                and prev_is_sp is not None
+                and cur_is_sp != prev_is_sp
+            )
+            velo_jumped = (
+                is_established_step
+                and vfa_idx is not None
+                and not np.isnan(obs[vfa_idx])
+                and (obs[vfa_idx] - m[vfa_idx]) >= 1.5
+            )
+            if role_switched:
+                P = np.minimum(tau2_vec, P + 0.70 * tau2_vec)
+                if prev_is_sp and not cur_is_sp:
+                    m = m * 0.65
+            elif velo_jumped:
+                P = np.minimum(tau2_vec, P + 0.50 * tau2_vec)
+            is_regime_shift = role_switched or velo_jumped
+
+            prev_yr = yr
+            prev_age = age_k
+            prev_is_sp = cur_is_sp
+
             if valid.any():
                 # Season-level transitory noise floor + PA-scaled sampling noise
                 R_base = season_var_vec[valid] + sigma_obs2_vec[valid] / n_k
-                if is_established_step:
+                if is_established_step and not is_regime_shift:
                     # Student-t robust update (Masreliez 1975 / Roth et al. 2013):
                     # downweights 1-year outlier slumps/surges ONLY against an established MLB
-                    # state, never censoring a rookie's debut breakout against a generic prior.
+                    # state, never censoring a rookie's debut breakout or verified regime shift.
                     z2 = ((obs[valid] - m[valid]) ** 2) / np.maximum(P[valid] + R_base, 1e-12)
                     R = R_base * (robust_nu + z2) / (robust_nu + 1.0)
                 else:
