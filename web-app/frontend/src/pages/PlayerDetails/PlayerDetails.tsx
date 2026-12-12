@@ -388,15 +388,10 @@ const ContractValuationSection: React.FC<{
         {/* Right: Compact Trade Value Waterfall */}
         {primaryRows.length > 0 && totals.hasBreakdown && tradeValue != null && (
           <div className="lg:col-span-5 border border-slate-200 rounded-sm bg-slate-50/50 px-3 py-2.5 text-[11px] tabular-nums">
-            <div className="flex items-baseline justify-between gap-2 pb-1.5 mb-1.5 border-b border-slate-200">
+            <div className="pb-1.5 mb-1.5 border-b border-slate-200">
               <span className="text-[10px] font-bold uppercase tracking-wider text-slate-700">
                 Trade Value Build
               </span>
-              {tradeValueP10 != null && tradeValueP90 != null && (
-                <span className="text-[10px] text-slate-500 font-mono">
-                  {fmt.dollar(tradeValueP10, true)} – {fmt.dollar(tradeValueP90, true)}
-                </span>
-              )}
             </div>
 
             <div className="space-y-0.5">
@@ -745,9 +740,7 @@ const GradeBar: React.FC<{ label: string; grade: string | null | undefined }> = 
 // ─── Compact Top Scouting Profile (for Prospect-Influenced Players) ──
 const MiniScoutingProfile: React.FC<{
   prospectData: NonNullable<PlayerStats['prospectData']>;
-  milbStats: MiLBStatsResponse | null;
-  prospectAdj?: number | null;
-}> = ({ prospectData, milbStats, prospectAdj }) => {
+}> = ({ prospectData }) => {
   const { tools, history, fv, is_pitcher } = prospectData;
   // History is newest-first; pick the most recent scouting list entry (e.g. 2026)
   const latest = history[0];
@@ -769,49 +762,23 @@ const MiniScoutingProfile: React.FC<{
       ];
   const activeTools = toolItems.filter((t) => t.val != null && String(t.val).trim() !== '');
 
-  // Pick the most recent MiLB stat line (preferring rows from the latest scouting list year)
-  const recentHitRows = useMemo(() => {
-    const rows = milbStats?.hitting ?? [];
-    if (!rows.length) return [];
-    const maxSeason = latestYear && rows.some((r) => r.season === latestYear)
-      ? latestYear
-      : Math.max(...rows.map((r) => r.season));
-    return rows.filter((r) => r.season === maxSeason && (r.pa ?? 0) > 0);
-  }, [milbStats, latestYear]);
-
-  const recentPitRows = useMemo(() => {
-    const rows = milbStats?.pitching ?? [];
-    if (!rows.length) return [];
-    const maxSeason = latestYear && rows.some((r) => r.season === latestYear)
-      ? latestYear
-      : Math.max(...rows.map((r) => r.season));
-    return rows.filter((r) => r.season === maxSeason && (r.ip ?? 0) > 0);
-  }, [milbStats, latestYear]);
-
-  const hasBlend = prospectAdj != null && Math.abs(prospectAdj) >= 50_000;
-
   return (
-    <div className="border border-slate-200 rounded-sm bg-slate-50/60 px-3 py-2 text-[11px] tabular-nums space-y-1">
-      {/* Row 1: Scouting Ranks + Compact Inline Tool Grades */}
+    <div className="border border-slate-200 rounded-sm bg-slate-50/60 px-3 py-2 text-[11px] tabular-nums">
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
         <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-slate-700">
           <span className="text-[10px] font-bold uppercase tracking-wider text-navy-700">
             {latestYear ? `${latestYear} ` : ''}Prospect
           </span>
           <span className="font-mono font-bold text-slate-900">FV {latest?.fv ?? fv}</span>
-          {latest?.top_100 != null && (
+          {latest?.top_100 != null ? (
             <span className="font-mono font-semibold text-slate-900">#{latest.top_100} OVR</span>
-          )}
-          {latest?.org_rank != null && (
-            <span className="font-mono text-slate-600">#{latest.org_rank} Org</span>
+          ) : (
+            latest?.org_rank != null && (
+              <span className="font-mono font-semibold text-slate-700">#{latest.org_rank} Org</span>
+            )
           )}
           {latest?.trade_value != null && (
             <span className="font-mono text-slate-600">List {fmt.dollar(latest.trade_value)}</span>
-          )}
-          {hasBlend && (
-            <span className="font-mono text-slate-500">
-              (Blend {fmt.dollar(prospectAdj, true)})
-            </span>
           )}
         </div>
 
@@ -837,41 +804,6 @@ const MiniScoutingProfile: React.FC<{
           )}
         </div>
       </div>
-
-      {/* Row 2: Most Recent MiLB Stat Line(s) */}
-      {!is_pitcher && recentHitRows.length > 0 && (
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-0.5 pt-1 border-t border-slate-200/70 text-slate-700">
-          {recentHitRows.map((r, i) => (
-            <span key={`${r.season}-${r.level}-${i}`} className="inline-flex items-center gap-1.5">
-              <strong className="font-mono text-slate-900">{r.season} {r.level}</strong>
-              <span>{r.pa} PA</span>
-              {r.avg != null && r.obp != null && r.slg != null && (
-                <span className="font-mono text-slate-900">
-                  {r.avg.toFixed(3).replace(/^0/, '')}/{r.obp.toFixed(3).replace(/^0/, '')}/
-                  {r.slg.toFixed(3).replace(/^0/, '')}
-                </span>
-              )}
-              {r.hr != null && <span>{r.hr} HR</span>}
-              {r.wrc_plus != null && <strong className="text-slate-900">{Math.round(r.wrc_plus)} wRC+</strong>}
-            </span>
-          ))}
-        </div>
-      )}
-
-      {is_pitcher && recentPitRows.length > 0 && (
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-0.5 pt-1 border-t border-slate-200/70 text-slate-700">
-          {recentPitRows.map((r, i) => (
-            <span key={`${r.season}-${r.level}-${i}`} className="inline-flex items-center gap-1.5">
-              <strong className="font-mono text-slate-900">{r.season} {r.level}</strong>
-              {r.ip != null && <span>{r.ip.toFixed(1)} IP</span>}
-              {r.era != null && <strong className="font-mono text-slate-900">{r.era.toFixed(2)} ERA</strong>}
-              {r.fip != null && <span className="font-mono">{r.fip.toFixed(2)} FIP</span>}
-              {r.k_9 != null && <span>{r.k_9.toFixed(1)} K/9</span>}
-              {r.bb_9 != null && <span>{r.bb_9.toFixed(1)} BB/9</span>}
-            </span>
-          ))}
-        </div>
-      )}
     </div>
   );
 };
@@ -1642,11 +1574,7 @@ const PlayerDetails: React.FC = () => {
       <div className="max-w-7xl mx-auto px-4 sm:px-6 py-4 space-y-5">
         {/* Mini Scouting Profile at Top for Prospect-Influenced Players */}
         {showMiniScoutingTop && player.prospectData && (
-          <MiniScoutingProfile
-            prospectData={player.prospectData}
-            milbStats={milbStats}
-            prospectAdj={v?.tv_prospect_adj}
-          />
+          <MiniScoutingProfile prospectData={player.prospectData} />
         )}
 
         {/* Contract & Year-by-Year Valuation Breakdown */}
