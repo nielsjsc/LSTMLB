@@ -164,15 +164,12 @@ function TradeCard({ trade }: { trade: PastTradeSummary }) {
 export default function PastTrades() {
   const [searchParams, setSearchParams] = useSearchParams();
 
-  // Default to All Trades sorted by Most Recent; Notable also defaults to Most Recent
-  const viewMode: 'all' | 'notable' = searchParams.get('view') === 'notable' ? 'notable' : 'all';
   const defaultSort = 'date';
   const sortBy = searchParams.get('sort') || defaultSort;
   const sortDir: 'asc' | 'desc' = searchParams.get('dir') === 'asc' ? 'asc' : 'desc';
   const teamFilter = searchParams.get('team') || '';
   const yearRaw = searchParams.get('year');
   const yearFilter: number | '' = yearRaw && !isNaN(Number(yearRaw)) ? Number(yearRaw) : '';
-  const confidenceFilter = searchParams.get('stage') || '';
   const search = searchParams.get('q') || '';
   const page = Math.max(1, parseInt(searchParams.get('page') || '1', 10) || 1);
 
@@ -205,10 +202,8 @@ export default function PastTrades() {
   };
 
   const hasFilters = Boolean(
-    viewMode !== 'all' ||
-      teamFilter ||
+    teamFilter ||
       yearFilter !== '' ||
-      confidenceFilter ||
       search ||
       sortBy !== defaultSort ||
       sortDir !== 'desc'
@@ -226,9 +221,7 @@ export default function PastTrades() {
     sortDir,
     team: teamFilter,
     year: yearFilter,
-    confidence: confidenceFilter || undefined,
     search,
-    ...(viewMode === 'notable' ? { featured: true } : {}),
   });
 
   const trades = res?.trades ?? [];
@@ -250,33 +243,6 @@ export default function PastTrades() {
       {/* Filter Toolbar — flat architectural strip */}
       <div className="bg-paper border border-hairline px-3.5 py-2.5 mb-5">
         <div className="flex flex-wrap items-center gap-2.5">
-          <div className="inline-flex border border-slate-300 bg-white">
-            <button
-              onClick={() =>
-                updateParams({ view: undefined, sort: undefined, dir: undefined, page: undefined })
-              }
-              className={`px-3 py-1 text-xs font-semibold transition-colors ${
-                viewMode === 'all'
-                  ? 'bg-navy-700 text-white'
-                  : 'text-slate-600 hover:text-ink'
-              }`}
-            >
-              All Trades
-            </button>
-            <button
-              onClick={() =>
-                updateParams({ view: 'notable', sort: undefined, dir: undefined, page: undefined })
-              }
-              className={`px-3 py-1 text-xs font-semibold border-l border-slate-300 transition-colors ${
-                viewMode === 'notable'
-                  ? 'bg-navy-700 text-white'
-                  : 'text-slate-600 hover:text-ink'
-              }`}
-            >
-              Notable
-            </button>
-          </div>
-
           <div className="relative w-full sm:w-56">
             <svg
               className="w-3.5 h-3.5 text-gray-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
@@ -320,18 +286,6 @@ export default function PastTrades() {
                 {y}
               </option>
             ))}
-          </select>
-
-          <select
-            value={confidenceFilter}
-            onChange={(e) => updateParams({ stage: e.target.value || undefined, page: undefined })}
-            className="px-2.5 py-1.5 rounded bg-white border border-gray-200 text-xs text-gray-700 focus:outline-none focus:border-gray-400"
-          >
-            <option value="">All Stages</option>
-            <option value="definitive">Final</option>
-            <option value="maturing">Developing</option>
-            <option value="early">Early</option>
-            <option value="projected">Projected</option>
           </select>
 
           <select

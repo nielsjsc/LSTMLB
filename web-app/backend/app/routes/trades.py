@@ -1326,11 +1326,47 @@ def _link_prospect_ids(trades: List[Dict[str, Any]], db=None) -> None:
     enriched = 0
     milb_enriched = 0
 
+    # Load ALL historical prospects (2014-present) for trade-year `max_prospect_fv`
+    hist_fv_by_id: Dict[tuple, int] = {}
+    hist_fv_by_name: Dict[tuple, int] = {}
+    for p_yr, p_mid, p_name, p_fv in (
+        db.query(Prospect.year, Prospect.mlbam_id, Prospect.name, Prospect.fv)
+        .filter(Prospect.fv.isnot(None))
+        .all()
+    ):
+        try:
+            fv_val = int(p_fv)
+        except (ValueError, TypeError):
+            continue
+        if p_mid:
+            k_id = (int(p_yr), int(p_mid))
+            if fv_val > hist_fv_by_id.get(k_id, 0):
+                hist_fv_by_id[k_id] = fv_val
+        if p_name:
+            k_nm = (int(p_yr), p_name.strip().lower())
+            if fv_val > hist_fv_by_name.get(k_nm, 0):
+                hist_fv_by_name[k_nm] = fv_val
+
     for trade in trades:
+        trade_yr = int(trade.get("year") or 0)
+        trade_max_fv: Optional[int] = None
         for side in trade.get("sides", []):
             for player in side.get("players_received", []):
                 name_lower = player.get("name", "").strip().lower()
                 mlb_id = player.get("mlb_id")
+
+                # Historical prospect FV at time of trade (for all-time top-FV sorting)
+                hist_fv: Optional[int] = None
+                if trade_yr > 0:
+                    for y_try in (trade_yr, trade_yr + 1):
+                        if mlb_id and (y_try, int(mlb_id)) in hist_fv_by_id:
+                            hist_fv = hist_fv_by_id[(y_try, int(mlb_id))]
+                            break
+                        if name_lower and (y_try, name_lower) in hist_fv_by_name:
+                            hist_fv = hist_fv_by_name[(y_try, name_lower)]
+                            break
+                if hist_fv is not None:
+                    trade_max_fv = hist_fv if trade_max_fv is None else max(trade_max_fv, hist_fv)
 
                 player["has_player_page"] = bool(mlb_id and int(mlb_id) in mlb_player_ids)
 
@@ -1364,6 +1400,7 @@ def _link_prospect_ids(trades: List[Dict[str, Any]], db=None) -> None:
                             player["salary_with_team"] = 0
                             player["war_value"] = 0
                             player["surplus"] = player["prospect_value"]
+                            trade_max_fv = fv_int if trade_max_fv is None else max(trade_max_fv, fv_int)
                             enriched += 1
                         except (ValueError, TypeError):
                             pass
@@ -1399,6 +1436,8 @@ def _link_prospect_ids(trades: List[Dict[str, Any]], db=None) -> None:
                                 if milb_info:
                                     player["milb_summary"] = milb_info
                                     milb_enriched += 1
+
+        trade["max_prospect_fv"] = trade_max_fv
 
     # Recalculate side totals after prospect enrichment
     if enriched > 0:
@@ -1517,7 +1556,14 @@ def get_past_trades(
     # ── Sorting ──────────────────────────────────────────────────────────
     col = _SORT_COLUMN_MAP.get(sort_by, PastTrade.date)
     order_fn = desc if sort_dir == "desc" else asc
-    query = query.order_by(order_fn(col))
+    if sort_by == "max_prospect_fv":
+        query = query.order_by(
+            order_fn(col).nullslast(),
+            desc(PastTrade.total_trade_war),
+            desc(PastTrade.date),
+        )
+    else:
+        query = query.order_by(order_fn(col), desc(PastTrade.date))
 
     # ── Pagination ───────────────────────────────────────────────────────
     total = query.count()
