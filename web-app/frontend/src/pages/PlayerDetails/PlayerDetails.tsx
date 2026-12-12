@@ -340,7 +340,7 @@ const ContractValuationSection: React.FC<{
                       isFaProbable && isOption ? ' (Probable FA)' : ''
                     }${
                       showSalary
-                        ? ` · ${isOption ? 'Option' : 'Nominal'} Salary ${fmt.dollar(nominalSalary)}`
+                        ? ` · ${isOption ? 'Option' : 'Est.'} Salary ${fmt.dollar(nominalSalary)}`
                         : ''
                     }`}
                   >
@@ -370,23 +370,23 @@ const ContractValuationSection: React.FC<{
                 How Trade Value Is Built
               </h3>
               <p className="text-[11px] text-slate-500 mt-0.5">
-                Step-by-step bridge from {yrsCtrl}y projected WAR value &amp; nominal salary to Trade Surplus.
+                Step-by-step bridge from {yrsCtrl}y projected on-field value &amp; contract cost to Trade Value.
               </p>
             </div>
             {tradeValueP10 != null && tradeValueP90 != null && (
               <div className="flex items-center gap-3 text-[11px] text-slate-600 tabular-nums">
                 <span>
-                  <span className="text-slate-400 uppercase text-[10px] font-semibold mr-1">P10</span>
+                  <span className="text-slate-400 uppercase text-[10px] font-semibold mr-1">Floor</span>
                   <strong className="font-mono text-slate-700">{fmt.dollar(tradeValueP10, true)}</strong>
                 </span>
                 {tradeValueP50 != null && (
                   <span>
-                    <span className="text-slate-400 uppercase text-[10px] font-semibold mr-1">P50</span>
+                    <span className="text-slate-400 uppercase text-[10px] font-semibold mr-1">Median</span>
                     <strong className="font-mono text-slate-700">{fmt.dollar(tradeValueP50, true)}</strong>
                   </span>
                 )}
                 <span>
-                  <span className="text-slate-400 uppercase text-[10px] font-semibold mr-1">P90</span>
+                  <span className="text-slate-400 uppercase text-[10px] font-semibold mr-1">Ceiling</span>
                   <strong className="font-mono text-slate-700">{fmt.dollar(tradeValueP90, true)}</strong>
                 </span>
               </div>
@@ -397,14 +397,14 @@ const ContractValuationSection: React.FC<{
             <div className="flex justify-between items-baseline py-0.5">
               <span className="text-slate-700">
                 <InfoTooltip term="raw_production_value">
-                  Projected Production Value ({yrsCtrl}y · {totals.war.toFixed(1)} WAR)
+                  Projected On-Field Value ({yrsCtrl}y · {totals.war.toFixed(1)} WAR)
                 </InfoTooltip>
               </span>
               <span className="font-mono font-medium text-slate-900">{fmt.dollar(totals.rawProd)}</span>
             </div>
             <div className="flex justify-between items-baseline py-0.5">
               <span className="text-slate-700">
-                <InfoTooltip term="raw_salary_cost">Contract / Arb Cost (Nominal)</InfoTooltip>
+                <InfoTooltip term="raw_salary_cost">Scheduled Salary / Arb Cost</InfoTooltip>
               </span>
               <span className="font-mono font-medium text-slate-700">
                 {totals.rawSal > 0 ? `-${fmt.dollar(totals.rawSal)}` : fmt.dollar(0)}
@@ -415,18 +415,10 @@ const ContractValuationSection: React.FC<{
               <span className="font-mono">{fmt.dollar(totals.rawSurplus, true)}</span>
             </div>
 
-            {totals.hasDurability && (
-              <div className="flex justify-between items-baseline py-0.5">
-                <span className="text-slate-600">
-                  <InfoTooltip term="tv_durability_adj">Durability &amp; Injury Attrition</InfoTooltip>
-                </span>
-                <span className="font-mono text-slate-700">{fmt.dollar(totals.durAdj, true)}</span>
-              </div>
-            )}
             {Math.abs(totals.netPvAdj) >= 50_000 && (
               <div className="flex justify-between items-baseline py-0.5">
                 <span className="text-slate-600">
-                  <InfoTooltip term="tv_discount_adj">Time-Value Discounting (Net PV)</InfoTooltip>
+                  <InfoTooltip term="tv_discount_adj">Future-Year Discounting</InfoTooltip>
                 </span>
                 <span className="font-mono text-slate-700">{fmt.dollar(totals.netPvAdj, true)}</span>
               </div>
@@ -434,7 +426,7 @@ const ContractValuationSection: React.FC<{
             {Math.abs(totals.riskAndOptAdj) >= 50_000 && (
               <div className="flex justify-between items-baseline py-0.5">
                 <span className="text-slate-600">
-                  <InfoTooltip term="tv_variance_opt_adj">Risk, Variance &amp; Contract Options</InfoTooltip>
+                  <InfoTooltip term="tv_risk_adj">Risk &amp; Contract Options</InfoTooltip>
                 </span>
                 <span className="font-mono text-slate-700">{fmt.dollar(totals.riskAndOptAdj, true)}</span>
               </div>
@@ -442,7 +434,7 @@ const ContractValuationSection: React.FC<{
             {hasProspectBlend && (
               <div className="flex justify-between items-baseline py-0.5">
                 <span className="text-slate-600">
-                  <InfoTooltip term="tv_prospect_adj">Prospect Pedigree Influence</InfoTooltip>
+                  <InfoTooltip term="tv_prospect_adj">Prospect Value Blend</InfoTooltip>
                 </span>
                 <span className="font-mono text-slate-700">{fmt.dollar(prosAdjVal, true)}</span>
               </div>
@@ -501,23 +493,18 @@ const ContractValuationSection: React.FC<{
                     {totals.hasBreakdown && (
                       <>
                         <th className="px-2.5 py-2 text-right font-semibold">
-                          <InfoTooltip term="raw_production_value">Base Val</InfoTooltip>
+                          <InfoTooltip term="raw_production_value">Proj Value</InfoTooltip>
                         </th>
-                        {totals.hasDurability && (
-                          <th className="px-2.5 py-2 text-right font-semibold">
-                            <InfoTooltip term="tv_durability_adj">Durab.</InfoTooltip>
-                          </th>
-                        )}
                         <th className="px-2.5 py-2 text-right font-semibold">
-                          <InfoTooltip term="tv_discount_adj">PV &amp; Risk</InfoTooltip>
+                          <InfoTooltip term="tv_discount_adj">Disc &amp; Risk</InfoTooltip>
                         </th>
                       </>
                     )}
                     <th className="px-2.5 py-2 text-right font-semibold">
-                      <InfoTooltip term="production_value">Eff. Prod</InfoTooltip>
+                      <InfoTooltip term="production_value">Adj Value</InfoTooltip>
                     </th>
                     <th className="px-2.5 py-2 text-right font-semibold">
-                      <InfoTooltip term="salary_cost">Eff. Cost</InfoTooltip>
+                      <InfoTooltip term="salary_cost">Adj Cost</InfoTooltip>
                     </th>
                     <th className="px-2.5 py-2 text-right font-semibold">
                       <InfoTooltip term="annual_surplus">Net Value</InfoTooltip>
@@ -568,16 +555,9 @@ const ContractValuationSection: React.FC<{
                             <td className="px-2.5 py-1.5 text-right text-slate-600">
                               {fmt.dollar(v?.raw_production_value ?? v?.production_value)}
                             </td>
-                            {totals.hasDurability && (
-                              <td className="px-2.5 py-1.5 text-right text-slate-500">
-                                {v?.tv_durability_adj != null && Math.abs(v.tv_durability_adj) >= 50_000
-                                  ? fmt.dollar(v.tv_durability_adj, true)
-                                  : '—'}
-                              </td>
-                            )}
                             <td
                               className="px-2.5 py-1.5 text-right text-slate-500"
-                              title={`PV Discount: ${fmt.dollar(v?.tv_discount_adj ?? 0, true)} · Variance/Options: ${fmt.dollar(v?.tv_variance_opt_adj ?? 0, true)} · Downside Risk: ${fmt.dollar(v?.tv_risk_adj ?? 0, true)}`}
+                              title={`Future-Year Discounting: ${fmt.dollar(v?.tv_discount_adj ?? 0, true)} · Risk & Options: ${fmt.dollar((v?.tv_risk_adj ?? 0) + (v?.tv_variance_opt_adj ?? 0), true)}`}
                             >
                               {Math.abs(pvAndRisk) >= 50_000 ? fmt.dollar(pvAndRisk, true) : '—'}
                             </td>
@@ -590,7 +570,7 @@ const ContractValuationSection: React.FC<{
                           className="px-2.5 py-1.5 text-right text-slate-600"
                           title={
                             nomSal != null && Math.abs(nomSal - (v?.salary_cost ?? 0)) >= 50_000
-                              ? `Nominal salary: ${fmt.dollar(nomSal)}`
+                              ? `Scheduled salary: ${fmt.dollar(nomSal)}`
                               : undefined
                           }
                         >
@@ -616,7 +596,6 @@ const ContractValuationSection: React.FC<{
                       {totals.hasBreakdown && (
                         <>
                           <td className="px-2.5 py-1.5 text-right">—</td>
-                          {totals.hasDurability && <td className="px-2.5 py-1.5 text-right">—</td>}
                           <td className="px-2.5 py-1.5 text-right">—</td>
                         </>
                       )}
@@ -641,11 +620,6 @@ const ContractValuationSection: React.FC<{
                     {totals.hasBreakdown && (
                       <>
                         <td className="px-2.5 py-2 text-right">{fmt.dollar(totals.rawProd)}</td>
-                        {totals.hasDurability && (
-                          <td className="px-2.5 py-2 text-right text-slate-600">
-                            {fmt.dollar(totals.durAdj, true)}
-                          </td>
-                        )}
                         <td className="px-2.5 py-2 text-right text-slate-600">
                           {fmt.dollar(totals.varOptAdj + totals.discAdj + totals.riskAdj, true)}
                         </td>
@@ -656,7 +630,7 @@ const ContractValuationSection: React.FC<{
                       className="px-2.5 py-2 text-right"
                       title={
                         Math.abs(totals.rawSal - totals.totalEffSal) >= 50_000
-                          ? `Nominal salary (${yrsCtrl}y): ${fmt.dollar(totals.rawSal)}`
+                          ? `Scheduled salary (${yrsCtrl}y): ${fmt.dollar(totals.rawSal)}`
                           : undefined
                       }
                     >
@@ -674,10 +648,10 @@ const ContractValuationSection: React.FC<{
                     <>
                       <tr className="bg-white border-t border-slate-200 text-slate-600 tabular-nums">
                         <td
-                          colSpan={totals.hasBreakdown ? (totals.hasDurability ? 9 : 8) : 6}
+                          colSpan={totals.hasBreakdown ? 8 : 6}
                           className="px-2.5 py-1.5 text-[11px] font-medium"
                         >
-                          <InfoTooltip term="tv_prospect_adj">Prospect Pedigree Influence</InfoTooltip>
+                          <InfoTooltip term="tv_prospect_adj">Prospect Value Blend</InfoTooltip>
                         </td>
                         <td className="px-2.5 py-1.5 text-right font-semibold text-slate-800">
                           {fmt.dollar(prosAdjVal, true)}
@@ -685,7 +659,7 @@ const ContractValuationSection: React.FC<{
                       </tr>
                       <tr className="bg-slate-100 border-t border-slate-300 font-bold text-slate-900 tabular-nums">
                         <td
-                          colSpan={totals.hasBreakdown ? (totals.hasDurability ? 9 : 8) : 6}
+                          colSpan={totals.hasBreakdown ? 8 : 6}
                           className="px-2.5 py-2 text-[11px] uppercase tracking-wider"
                         >
                           Total Trade Value

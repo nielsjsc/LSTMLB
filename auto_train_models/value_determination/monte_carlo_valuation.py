@@ -1246,8 +1246,11 @@ def calculate_trade_values(
     eff_prod = e_pv_prod + risk_adj
     eff_sal = e_pv_sal
     eff_surp = eff_prod - eff_sal
-    durability_adj = e_nom_prod - e_nom_pre_haz
-    variance_opt_adj = e_nom_pre_haz - raw_prod_arr
+    # Fold expected star upside & blended two-way pricing directly into Projected On-Field Value
+    # (e_nom_prod) so the breakdown reads cleanly: Projected Value -> Discounting -> Risk = Adj Value.
+    proj_nom_prod = e_nom_prod
+    durability_adj = np.zeros_like(e_nom_prod)
+    variance_opt_adj = np.zeros_like(e_nom_prod)
     discount_adj = e_pv_prod - e_nom_prod
 
     tv_p10 = np.percentile(npv_surplus, 10, axis=1)
@@ -1307,7 +1310,7 @@ def calculate_trade_values(
         "_eff_prod": np.round(eff_prod.ravel(), 2),
         "_eff_sal": np.round(eff_sal.ravel(), 2),
         "_eff_surp": np.round(eff_surp.ravel(), 2),
-        "_raw_prod": np.round(raw_prod_arr.ravel(), 2),
+        "_raw_prod": np.round(proj_nom_prod.ravel(), 2),
         "_raw_sal": np.round(fixed_sal.ravel(), 2),
         "_dur_adj": np.round(durability_adj.ravel(), 2),
         "_var_opt_adj": np.round(variance_opt_adj.ravel(), 2),
@@ -1333,7 +1336,7 @@ def calculate_trade_values(
 
     # Overwrite production_value, salary_cost, annual_surplus on future controlled/option
     # rows (alive_prob > 0 or option buyout > 0) so per-year & total numbers reconcile 100% with trade_value
-    for _c in (prod_col, sal_col, surp_col):
+    for _c in (prod_col, sal_col, surp_col, "raw_production_value", "raw_salary_cost"):
         if _c in result.columns:
             result[_c] = pd.to_numeric(result[_c], errors="coerce").astype(float)
     active_mc_mask = fut_mask & (
