@@ -183,7 +183,7 @@ def get_historical_player(player_id: int, db: Optional[Session] = None) -> Optio
 # ═══════════════════════════════════════════════════════════════════════════
 
 @router.get("/search")
-async def search_historical_players(
+def search_historical_players(
     q: str = Query("", description="Search query (name)"),
     team: Optional[str] = Query(None, description="Filter by team abbreviation"),
     min_war: Optional[float] = Query(None, description="Minimum career WAR"),
@@ -226,7 +226,7 @@ async def search_historical_players(
 
 
 @router.get("/{player_id}")
-async def get_historical_player_detail(
+def get_historical_player_detail(
     player_id: int,
     db: Session = Depends(get_db),
 ):

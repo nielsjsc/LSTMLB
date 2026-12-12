@@ -3,7 +3,7 @@ import sys
 import time
 import threading
 from pathlib import Path
-from sqlalchemy import create_engine, text
+from sqlalchemy import create_engine, event, text
 from sqlalchemy.ext.declarative import declarative_base
 from sqlalchemy.orm import sessionmaker
 from dotenv import load_dotenv
@@ -49,11 +49,35 @@ def _resolve_sqlite_path() -> Path:
 
 
 def _make_sqlite_engine(db_path: Path):
-    return create_engine(
+    eng = create_engine(
         f"sqlite:///{db_path.as_posix()}",
         connect_args={"check_same_thread": False},
         echo=False,
     )
+
+    @event.listens_for(eng, "connect")
+    def _set_sqlite_pragmas(dbapi_conn, _connection_record):
+        cur = dbapi_conn.cursor()
+        try:
+            # Map the ~175 MB read-heavy DB into RAM for sub-ms concurrent reads
+            cur.execute("PRAGMA temp_store = MEMORY")
+            cur.execute("PRAGMA cache_size = -64000")
+            cur.execute("PRAGMA mmap_size = 268435456")
+            cur.execute("PRAGMA synchronous = NORMAL")
+        except Exception:
+            pass
+        finally:
+            cur.close()
+
+    return eng
+
+
+def get_active_db_version() -> str:
+    """Return active SQLite snapshot filename (changes on Blue-Green hot-swap)."""
+    if _IS_SQLITE:
+        check_and_reload_sqlite()
+        return _active_db_name
+    return "postgres"
 
 
 def _cleanup_old_versioned_dbs(keep_names: set[str]) -> None:

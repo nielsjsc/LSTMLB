@@ -329,7 +329,7 @@ def _build_prospect_data(db: Session, *, mlbam_id: int = None, name: str = None)
 
 
 @router.get("/")
-async def get_players(
+def get_players(
     year: int = 2026,
     team: Optional[str] = None,
     position: Optional[str] = None,
@@ -665,7 +665,7 @@ def _build_historical_response(hist: dict, db: Session) -> dict:
 
 
 @router.get("/{player_id}/details")
-async def get_player_details(player_id: int, db: Session = Depends(get_db)):
+def get_player_details(player_id: int, db: Session = Depends(get_db)):
     logger.debug(f"Received request for player_id: {player_id}")
 
     try:
@@ -924,7 +924,7 @@ def _aggregate_tvh(points: list[dict], granularity: str, current_year: int) -> l
 
 # ── Trade-value history endpoint ──────────────────────────────────────────
 @router.get("/{player_id}/trade-value-history")
-async def get_trade_value_history(
+def get_trade_value_history(
     player_id: str,
     db: Session = Depends(get_db),
     granularity: str = Query("auto", pattern="^(auto|daily|weekly|monthly|yearly)$"),
@@ -1046,7 +1046,7 @@ async def get_trade_value_history(
 
 
 @router.get("/{player_id}/fielding-stats")
-async def get_player_fielding_stats(player_id: int, db: Session = Depends(get_db)):
+def get_player_fielding_stats(player_id: int, db: Session = Depends(get_db)):
     from app.models.fielding_stats import FieldingStats
 
     try:
@@ -1418,7 +1418,7 @@ async def _fetch_transactions(mlb_id: int) -> List[Dict[str, Any]]:
 
 
 @router.get("/{player_id}/milb-stats")
-async def get_player_milb_stats(player_id: str, db: Session = Depends(get_db)):
+def get_player_milb_stats(player_id: str, db: Session = Depends(get_db)):
     """Return all MiLB hitting & pitching stats for a player natively by mlbam_id."""
     from app.models.milb_stats import MiLBHittingStats, MiLBPitchingStats
 

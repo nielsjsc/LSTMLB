@@ -18,7 +18,7 @@ router = APIRouter()
 
 
 @router.get("/")
-async def get_projections(
+def get_projections(
     year: int,
     player_type: Literal["hitter", "pitcher"],
     team: Optional[str] = None,

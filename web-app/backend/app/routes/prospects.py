@@ -29,7 +29,7 @@ def is_pitcher(position: str) -> bool:
 
 
 @router.get("/")
-async def get_prospects(
+def get_prospects(
     player_type: str = Query("all", description="'all', 'hitter', or 'pitcher'"),
     year: int = Query(PROSPECT_DEFAULT_YEAR, ge=PROSPECT_YEAR_START, le=PROSPECT_YEAR_END),
     team: Optional[str] = None,
@@ -370,7 +370,7 @@ async def get_prospects(
 
 
 @router.get("/{prospect_id}")
-async def get_prospect_detail(
+def get_prospect_detail(
     prospect_id: int,
     db: Session = Depends(get_db)
 ) -> dict:
@@ -489,7 +489,7 @@ async def get_prospect_detail(
 
 
 @router.get("/{prospect_id}/milb-stats")
-async def get_prospect_milb_stats(
+def get_prospect_milb_stats(
     prospect_id: int,
     db: Session = Depends(get_db),
 ) -> dict:
@@ -574,7 +574,7 @@ async def get_prospect_milb_stats(
 
 
 @router.get("/by-mlbam/{mlbam_id}")
-async def get_prospect_by_mlbam(
+def get_prospect_by_mlbam(
     mlbam_id: int,
     db: Session = Depends(get_db),
 ) -> dict:
