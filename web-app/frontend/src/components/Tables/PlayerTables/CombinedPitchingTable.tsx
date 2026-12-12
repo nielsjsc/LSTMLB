@@ -85,12 +85,7 @@ const CombinedPitchingTable: React.FC<CombinedPitchingTableProps> = ({
     { key: 'gs', label: 'GS' },
     { key: 'ip', label: 'IP' },
     { key: 'war_pit', label: 'WAR' },
-    ...(hasConfidence
-      ? [
-          { key: 'proj_accuracy_prob', label: 'Conf.' },
-          { key: 'war_range_80', label: '80% Rng' },
-        ]
-      : []),
+    ...(hasConfidence ? [{ key: 'proj_accuracy_prob', label: 'Conf.' }] : []),
     { key: 'era', label: 'ERA' },
     { key: 'fip', label: 'FIP' },
     { key: 'k_pct_pit', label: 'K%' },
@@ -312,10 +307,24 @@ const CombinedPitchingTable: React.FC<CombinedPitchingTableProps> = ({
               {headers.map((header) => {
                 const left = isLeftCol(header.key);
                 const isYear = header.key === 'year';
+                const isRpRow = (row.gs ?? 0) === 0 && (row.g_pit ?? 0) > 0;
+                const warTip =
+                  !isMilb &&
+                  (header.key === 'war_pit' || header.key === 'proj_accuracy_prob') &&
+                  row.war_range_80
+                    ? `${
+                        row.proj_accuracy_prob != null
+                          ? `${Math.round(row.proj_accuracy_prob * 100)}% chance within ${isRpRow ? '±0.5' : '±1.0'} WAR · `
+                          : ''
+                      }80% likely range: ${row.war_range_80} WAR`
+                    : undefined;
                 return (
                   <td
                     key={header.key}
+                    title={warTip}
                     className={`px-1.5 py-1.5 whitespace-nowrap ${
+                      warTip ? 'cursor-help' : ''
+                    } ${
                       left ? 'text-left' : 'text-right tabular-nums'
                     } ${
                       isMilb

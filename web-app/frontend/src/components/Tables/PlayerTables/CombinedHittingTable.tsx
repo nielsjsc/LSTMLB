@@ -106,12 +106,7 @@ const CombinedHittingTable: React.FC<CombinedHittingTableProps> = ({
     { key: 'age', label: 'Age' },
     { key: 'g_bat', label: 'G' },
     { key: 'war_bat', label: 'WAR' },
-    ...(hasConfidence
-      ? [
-          { key: 'proj_accuracy_prob', label: 'Conf.' },
-          { key: 'war_range_80', label: '80% Rng' },
-        ]
-      : []),
+    ...(hasConfidence ? [{ key: 'proj_accuracy_prob', label: 'Conf.' }] : []),
     { key: 'avg', label: 'AVG' },
     { key: 'obp', label: 'OBP' },
     { key: 'slg', label: 'SLG' },
@@ -369,10 +364,23 @@ const CombinedHittingTable: React.FC<CombinedHittingTableProps> = ({
                 const left = isLeftCol(header.key);
                 const isYear = header.key === 'year';
                 const val = formatCell(header.key, row[header.key]);
+                const warTip =
+                  !isMilb &&
+                  (header.key === 'war_bat' || header.key === 'proj_accuracy_prob') &&
+                  row.war_range_80
+                    ? `${
+                        row.proj_accuracy_prob != null
+                          ? `${Math.round(row.proj_accuracy_prob * 100)}% chance within ±1.0 WAR · `
+                          : ''
+                      }80% likely range: ${row.war_range_80} WAR`
+                    : undefined;
                 return (
                   <td
                     key={header.key}
+                    title={warTip}
                     className={`px-1.5 py-1.5 whitespace-nowrap ${
+                      warTip ? 'cursor-help' : ''
+                    } ${
                       left ? 'text-left' : 'text-right tabular-nums'
                     } ${
                       isMilb
