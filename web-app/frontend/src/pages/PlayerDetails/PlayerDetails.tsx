@@ -106,8 +106,25 @@ const ContractValuationSection: React.FC<{
   faProbable?: number | null;
   faLatest?: number | null;
   yearsControl?: number | null;
+  tradeValue?: number | null;
+  tradeValueP10?: number | null;
+  tradeValueP50?: number | null;
+  tradeValueP90?: number | null;
+  prospectAdj?: number | null;
   projections: PlayerStats['projections'];
-}> = ({ currentYear, faEarliest, faProbable, faLatest, yearsControl, projections }) => {
+}> = ({
+  currentYear,
+  faEarliest,
+  faProbable,
+  faLatest,
+  yearsControl,
+  tradeValue,
+  tradeValueP10,
+  tradeValueP50,
+  tradeValueP90,
+  prospectAdj,
+  projections,
+}) => {
   const yrsCtrl = yearsControl ?? 0;
   const startYear =
     faProbable && yrsCtrl > 0
@@ -124,29 +141,77 @@ const ContractValuationSection: React.FC<{
     (_, i) => startYear + i
   );
 
-  // Build year-by-year control rows for the valuation breakdown table
+  // Build year-by-year valuation rows covering both the probable control window
+  // and any probability-weighted option / opt-out tail years (control_alive_prob > 0).
   const controlRows = useMemo(() => {
-    if (yrsCtrl <= 0) return [];
-    const lastCtrlYear = startYear + yrsCtrl - 1;
+    const lastCtrlYear = yrsCtrl > 0 ? startYear + yrsCtrl - 1 : currentYear - 1;
     return projections
-      .filter((p) => p.year >= startYear && p.year <= lastCtrlYear)
+      .filter((p) => {
+        if (p.year < currentYear) return false;
+        const alive = p.value?.control_alive_prob;
+        const inProbableWindow = yrsCtrl > 0 && p.year >= startYear && p.year <= lastCtrlYear;
+        const hasOptionTail = alive != null && alive > 0.0001 && p.year > lastCtrlYear;
+        const hasCurYearVal =
+          p.year === currentYear &&
+          (Math.abs(p.value?.production_value ?? 0) > 1000 ||
+            Math.abs(p.value?.salary_cost ?? 0) > 1000);
+        return inProbableWindow || hasOptionTail || hasCurYearVal;
+      })
       .sort((a, b) => a.year - b.year);
-  }, [projections, startYear, yrsCtrl]);
+  }, [projections, currentYear, startYear, yrsCtrl]);
 
   const totals = useMemo(() => {
     let war = 0;
-    let prod = 0;
-    let sal = 0;
+    let rawProd = 0;
+    let durAdj = 0;
+    let varOptAdj = 0;
+    let discAdj = 0;
+    let riskAdj = 0;
+    let effProd = 0;
+    let rawSal = 0;
+    let effSal = 0;
     let surp = 0;
-    for (const r of controlRows) {
-      war += (r.hitting?.war_bat ?? 0) + (r.pitching?.war_pit ?? 0);
-      prod += r.value?.production_value ?? 0;
-      sal += r.value?.salary_cost ?? 0;
-      surp += r.value?.annual_surplus ?? 0;
-    }
-    return { war, prod, sal, surp };
-  }, [controlRows]);
+    let hasBreakdown = false;
+    const lastCtrlYear = yrsCtrl > 0 ? startYear + yrsCtrl - 1 : currentYear - 1;
 
+    for (const r of controlRows) {
+      const isTail = r.year > lastCtrlYear;
+      if (!isTail) {
+        war += (r.hitting?.war_bat ?? 0) + (r.pitching?.war_pit ?? 0);
+      }
+      const v = r.value;
+      if (v) {
+        if (v.raw_production_value != null) hasBreakdown = true;
+        rawProd += v.raw_production_value ?? v.production_value ?? 0;
+        durAdj += v.tv_durability_adj ?? 0;
+        varOptAdj += v.tv_variance_opt_adj ?? 0;
+        discAdj += v.tv_discount_adj ?? 0;
+        riskAdj += v.tv_risk_adj ?? 0;
+        effProd += v.production_value ?? 0;
+        rawSal += v.raw_salary_cost ?? v.salary_cost ?? 0;
+        effSal += v.salary_cost ?? 0;
+        surp += v.annual_surplus ?? 0;
+      }
+    }
+    const salAdj = effSal - rawSal;
+    return {
+      war,
+      rawProd,
+      durAdj,
+      varOptAdj,
+      discAdj,
+      riskAdj,
+      effProd,
+      rawSal,
+      salAdj,
+      effSal,
+      surp,
+      hasBreakdown,
+    };
+  }, [controlRows, currentYear, startYear, yrsCtrl]);
+
+  const prosAdjVal = prospectAdj ?? 0;
+  const hasProspectBlend = Math.abs(prosAdjVal) >= 50_000;
   const [tableOpen, setTableOpen] = useState(false);
 
   const faProbableProj = faProbable ? projections.find((p) => p.year === faProbable) : undefined;
@@ -163,8 +228,10 @@ const ContractValuationSection: React.FC<{
     !hasEarlyOptOut &&
     faProbableStatus.includes('option');
 
+  const lastCtrlYear = yrsCtrl > 0 ? startYear + yrsCtrl - 1 : currentYear - 1;
+
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
       {/* Visual Schedule Strip */}
       <div>
         <div className="flex flex-wrap justify-between items-baseline gap-2 mb-2.5">
@@ -213,10 +280,12 @@ const ContractValuationSection: React.FC<{
                 : isFaProbable && !isControlled
                 ? 'FA'
                 : shortStatusLabel(rawStatus);
+              // Display nominal contract/projected salary on the schedule strip
+              const nominalSalary = proj?.value?.raw_salary_cost ?? proj?.value?.salary_cost;
               const showSalary =
                 (isControlled || isOption) &&
-                proj?.value?.salary_cost != null &&
-                proj.value.salary_cost > 0;
+                nominalSalary != null &&
+                nominalSalary > 0;
 
               let barClass = 'bg-slate-100 border-slate-200 text-slate-400';
               if (isFaProbable && isOption) {
@@ -239,7 +308,7 @@ const ContractValuationSection: React.FC<{
                       isFaProbable && isOption ? ' (Probable FA)' : ''
                     }${
                       showSalary
-                        ? ` · ${isOption ? 'Option' : 'Est.'} Salary ${fmt.dollar(proj!.value!.salary_cost)}`
+                        ? ` · ${isOption ? 'Option' : 'Nominal'} Salary ${fmt.dollar(nominalSalary)}`
                         : ''
                     }`}
                   >
@@ -250,7 +319,7 @@ const ContractValuationSection: React.FC<{
                   </span>
                   {showSalary && (
                     <span className="text-[10px] text-slate-400 tabular-nums leading-none">
-                      {fmt.dollar(proj!.value!.salary_cost)}
+                      {fmt.dollar(nominalSalary)}
                     </span>
                   )}
                 </div>
@@ -259,6 +328,145 @@ const ContractValuationSection: React.FC<{
           </div>
         </div>
       </div>
+
+      {/* Trade Value Valuation Waterfall Breakdown */}
+      {controlRows.length > 0 && totals.hasBreakdown && tradeValue != null && (
+        <div className="border border-slate-200 rounded-sm bg-slate-50/50 p-4">
+          <div className="flex flex-wrap items-baseline justify-between gap-2 pb-3 mb-3 border-b border-slate-200">
+            <div>
+              <h3 className="text-xs font-bold uppercase tracking-wider text-slate-800">
+                How Trade Value Is Built
+              </h3>
+              <p className="text-[11px] text-slate-500 mt-0.5">
+                Every adjustment from nominal projected WAR value &amp; salary to present-value Trade Surplus.
+              </p>
+            </div>
+            {tradeValueP10 != null && tradeValueP90 != null && (
+              <div className="flex items-center gap-3 text-[11px] text-slate-600 tabular-nums">
+                <span>
+                  <span className="text-slate-400 uppercase text-[10px] font-semibold mr-1">P10</span>
+                  <strong className="font-mono text-slate-700">{fmt.dollar(tradeValueP10, true)}</strong>
+                </span>
+                {tradeValueP50 != null && (
+                  <span>
+                    <span className="text-slate-400 uppercase text-[10px] font-semibold mr-1">P50</span>
+                    <strong className="font-mono text-slate-700">{fmt.dollar(tradeValueP50, true)}</strong>
+                  </span>
+                )}
+                <span>
+                  <span className="text-slate-400 uppercase text-[10px] font-semibold mr-1">P90</span>
+                  <strong className="font-mono text-slate-700">{fmt.dollar(tradeValueP90, true)}</strong>
+                </span>
+              </div>
+            )}
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6 text-xs tabular-nums">
+            {/* Left: On-Field Production Build-Up */}
+            <div className="space-y-1.5">
+              <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500 pb-1 border-b border-slate-200/80">
+                On-Field Production Value
+              </div>
+              <div className="flex justify-between items-baseline py-0.5">
+                <span className="text-slate-700">
+                  <InfoTooltip term="raw_production_value">Base Market Value (Proj WAR)</InfoTooltip>
+                </span>
+                <span className="font-mono font-medium text-slate-900">{fmt.dollar(totals.rawProd)}</span>
+              </div>
+              {Math.abs(totals.durAdj) >= 50_000 && (
+                <div className="flex justify-between items-baseline py-0.5">
+                  <span className="text-slate-600">
+                    <InfoTooltip term="tv_durability_adj">Durability, Injury &amp; Attrition</InfoTooltip>
+                  </span>
+                  <span className="font-mono text-slate-700">{fmt.dollar(totals.durAdj, true)}</span>
+                </div>
+              )}
+              {Math.abs(totals.varOptAdj) >= 50_000 && (
+                <div className="flex justify-between items-baseline py-0.5">
+                  <span className="text-slate-600">
+                    <InfoTooltip term="tv_variance_opt_adj">Upside, Variance &amp; Options</InfoTooltip>
+                  </span>
+                  <span className="font-mono text-slate-700">{fmt.dollar(totals.varOptAdj, true)}</span>
+                </div>
+              )}
+              {Math.abs(totals.discAdj) >= 50_000 && (
+                <div className="flex justify-between items-baseline py-0.5">
+                  <span className="text-slate-600">
+                    <InfoTooltip term="tv_discount_adj">Time-Value Discounting (PV)</InfoTooltip>
+                  </span>
+                  <span className="font-mono text-slate-700">{fmt.dollar(totals.discAdj, true)}</span>
+                </div>
+              )}
+              {Math.abs(totals.riskAdj) >= 50_000 && (
+                <div className="flex justify-between items-baseline py-0.5">
+                  <span className="text-slate-600">
+                    <InfoTooltip term="tv_risk_adj">Downside Risk Adjustment</InfoTooltip>
+                  </span>
+                  <span className="font-mono text-slate-700">{fmt.dollar(totals.riskAdj, true)}</span>
+                </div>
+              )}
+              <div className="flex justify-between items-baseline pt-1.5 mt-1 border-t border-slate-300 font-bold text-slate-900">
+                <span>
+                  <InfoTooltip term="control_production_value">Effective Production Value</InfoTooltip>
+                </span>
+                <span className="font-mono">{fmt.dollar(totals.effProd)}</span>
+              </div>
+            </div>
+
+            {/* Right: Contract Cost & Trade Surplus Reconciliation */}
+            <div className="space-y-1.5">
+              <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500 pb-1 border-b border-slate-200/80">
+                Contract Cost &amp; Net Surplus
+              </div>
+              <div className="flex justify-between items-baseline py-0.5">
+                <span className="text-slate-700">
+                  <InfoTooltip term="raw_salary_cost">Nominal Contract / Arb Cost</InfoTooltip>
+                </span>
+                <span className="font-mono font-medium text-slate-900">{fmt.dollar(totals.rawSal)}</span>
+              </div>
+              {Math.abs(totals.salAdj) >= 50_000 && (
+                <div className="flex justify-between items-baseline py-0.5">
+                  <span className="text-slate-600">
+                    <InfoTooltip term="control_salary_cost">PV Discounting, Arb &amp; Options</InfoTooltip>
+                  </span>
+                  <span className="font-mono text-slate-700">{fmt.dollar(totals.salAdj, true)}</span>
+                </div>
+              )}
+              <div className="flex justify-between items-baseline pt-1 pb-1.5 border-t border-slate-200 font-semibold text-slate-900">
+                <span>
+                  <InfoTooltip term="control_salary_cost">Effective Contract Cost</InfoTooltip>
+                </span>
+                <span className="font-mono">{fmt.dollar(totals.effSal)}</span>
+              </div>
+
+              <div className="flex justify-between items-baseline py-0.5 text-slate-700">
+                <span>Control Net Surplus (Prod &minus; Cost)</span>
+                <span className="font-mono font-semibold">{fmt.dollar(totals.surp, true)}</span>
+              </div>
+              {hasProspectBlend && (
+                <div className="flex justify-between items-baseline py-0.5">
+                  <span className="text-slate-600">
+                    <InfoTooltip term="tv_prospect_adj">Prospect Pedigree Influence</InfoTooltip>
+                  </span>
+                  <span className="font-mono text-slate-700">{fmt.dollar(prosAdjVal, true)}</span>
+                </div>
+              )}
+              <div className="flex justify-between items-baseline pt-1.5 mt-1 border-t border-slate-300 font-bold">
+                <span className="text-slate-900">
+                  <InfoTooltip term="trade_value">Trade Value</InfoTooltip>
+                </span>
+                <span
+                  className={`font-mono text-sm ${
+                    tradeValue >= 0 ? 'text-emerald-700' : 'text-red-700'
+                  }`}
+                >
+                  {fmt.dollar(tradeValue, true)}
+                </span>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Expandable Year-by-Year Control Valuation Table */}
       {controlRows.length > 0 && (
@@ -290,50 +498,122 @@ const ContractValuationSection: React.FC<{
               <table className="min-w-full border-collapse text-xs">
                 <thead>
                   <tr className="bg-slate-50 border-b border-slate-200 text-[10px] uppercase tracking-wider text-slate-500">
-                    <th className="px-2.5 py-2 text-left font-semibold">Year</th>
-                    <th className="px-2.5 py-2 text-right font-semibold">Age</th>
-                    <th className="px-2.5 py-2 text-left font-semibold">Status</th>
-                    <th className="px-2.5 py-2 text-right font-semibold">Proj WAR</th>
-                    <th className="px-2.5 py-2 text-right font-semibold">
-                      <InfoTooltip term="production_value">Prod Value</InfoTooltip>
+                    <th className="px-2 py-2 text-left font-semibold">Year</th>
+                    <th className="px-2 py-2 text-right font-semibold">Age</th>
+                    <th className="px-2 py-2 text-left font-semibold">Status</th>
+                    <th className="px-2 py-2 text-right font-semibold">WAR</th>
+                    {totals.hasBreakdown && (
+                      <>
+                        <th className="px-2 py-2 text-right font-semibold">
+                          <InfoTooltip term="raw_production_value">Base Val</InfoTooltip>
+                        </th>
+                        <th className="px-2 py-2 text-right font-semibold">
+                          <InfoTooltip term="tv_durability_adj">Durab.</InfoTooltip>
+                        </th>
+                        <th className="px-2 py-2 text-right font-semibold">
+                          <InfoTooltip term="tv_variance_opt_adj">Var/Opt</InfoTooltip>
+                        </th>
+                        <th className="px-2 py-2 text-right font-semibold">
+                          <InfoTooltip term="tv_discount_adj">PV Disc</InfoTooltip>
+                        </th>
+                        <th className="px-2 py-2 text-right font-semibold">
+                          <InfoTooltip term="tv_risk_adj">Risk</InfoTooltip>
+                        </th>
+                      </>
+                    )}
+                    <th className="px-2 py-2 text-right font-semibold">
+                      <InfoTooltip term="production_value">Eff. Prod</InfoTooltip>
                     </th>
-                    <th className="px-2.5 py-2 text-right font-semibold">
-                      <InfoTooltip term="salary_cost">Salary</InfoTooltip>
+                    <th className="px-2 py-2 text-right font-semibold">
+                      <InfoTooltip term="salary_cost">Eff. Cost</InfoTooltip>
                     </th>
-                    <th className="px-2.5 py-2 text-right font-semibold">
-                      <InfoTooltip term="annual_surplus">Annual Surplus</InfoTooltip>
+                    <th className="px-2 py-2 text-right font-semibold">
+                      <InfoTooltip term="annual_surplus">Net Value</InfoTooltip>
                     </th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 tabular-nums">
                   {controlRows.map((row, idx) => {
                     const rowWar = (row.hitting?.war_bat ?? 0) + (row.pitching?.war_pit ?? 0);
-                    const surp = row.value?.annual_surplus ?? 0;
+                    const v = row.value;
+                    const surp = v?.annual_surplus ?? 0;
+                    const isTail = row.year > lastCtrlYear;
+                    const alivePct =
+                      v?.control_alive_prob != null && v.control_alive_prob < 0.995
+                        ? Math.round(v.control_alive_prob * 100)
+                        : null;
+                    const nomSal = v?.raw_salary_cost;
                     return (
                       <tr
                         key={row.year}
                         className={`hover:bg-slate-50 transition-colors ${
-                          idx % 2 === 1 ? 'bg-slate-50/40' : 'bg-white'
+                          isTail
+                            ? 'bg-amber-50/30 text-slate-500'
+                            : idx % 2 === 1
+                            ? 'bg-slate-50/40'
+                            : 'bg-white'
                         }`}
                       >
-                        <td className="px-2.5 py-1.5 font-semibold text-slate-900">{row.year}</td>
-                        <td className="px-2.5 py-1.5 text-right text-slate-600">
+                        <td className="px-2 py-1.5 font-semibold text-slate-900">{row.year}</td>
+                        <td className="px-2 py-1.5 text-right text-slate-600">
                           {row.age ? Math.round(row.age) : '—'}
                         </td>
-                        <td className="px-2.5 py-1.5 text-slate-600 font-mono text-[11px]">
+                        <td className="px-2 py-1.5 text-slate-600 font-mono text-[11px] whitespace-nowrap">
                           {row.status || '—'}
+                          {alivePct != null && (
+                            <span
+                              className="ml-1 text-[10px] text-slate-400"
+                              title={`Club control probability in ${row.year}: ${alivePct}%`}
+                            >
+                              ({alivePct}%)
+                            </span>
+                          )}
                         </td>
-                        <td className="px-2.5 py-1.5 text-right font-semibold text-slate-900">
+                        <td className="px-2 py-1.5 text-right font-semibold text-slate-900">
                           {rowWar.toFixed(1)}
                         </td>
-                        <td className="px-2.5 py-1.5 text-right text-slate-700">
-                          {fmt.dollar(row.value?.production_value)}
-                        </td>
-                        <td className="px-2.5 py-1.5 text-right text-slate-600">
-                          {fmt.dollar(row.value?.salary_cost)}
+                        {totals.hasBreakdown && (
+                          <>
+                            <td className="px-2 py-1.5 text-right text-slate-600">
+                              {fmt.dollar(v?.raw_production_value ?? v?.production_value)}
+                            </td>
+                            <td className="px-2 py-1.5 text-right text-slate-500">
+                              {v?.tv_durability_adj != null && Math.abs(v.tv_durability_adj) >= 50_000
+                                ? fmt.dollar(v.tv_durability_adj, true)
+                                : '—'}
+                            </td>
+                            <td className="px-2 py-1.5 text-right text-slate-500">
+                              {v?.tv_variance_opt_adj != null && Math.abs(v.tv_variance_opt_adj) >= 50_000
+                                ? fmt.dollar(v.tv_variance_opt_adj, true)
+                                : '—'}
+                            </td>
+                            <td className="px-2 py-1.5 text-right text-slate-500">
+                              {v?.tv_discount_adj != null && Math.abs(v.tv_discount_adj) >= 50_000
+                                ? fmt.dollar(v.tv_discount_adj, true)
+                                : '—'}
+                            </td>
+                            <td className="px-2 py-1.5 text-right text-slate-500">
+                              {v?.tv_risk_adj != null && Math.abs(v.tv_risk_adj) >= 50_000
+                                ? fmt.dollar(v.tv_risk_adj, true)
+                                : '—'}
+                            </td>
+                          </>
+                        )}
+                        <td className="px-2 py-1.5 text-right font-medium text-slate-800">
+                          {fmt.dollar(v?.production_value)}
                         </td>
                         <td
-                          className={`px-2.5 py-1.5 text-right font-semibold ${
+                          className="px-2 py-1.5 text-right text-slate-600"
+                          title={
+                            nomSal != null && Math.abs(nomSal - (v?.salary_cost ?? 0)) >= 50_000
+                              ? `Nominal salary: ${fmt.dollar(nomSal)}`
+                              : undefined
+                          }
+                        >
+                          {fmt.dollar(v?.salary_cost)}
+                        </td>
+                        <td
+                          className={`px-2 py-1.5 text-right font-semibold ${
                             surp >= 0 ? 'text-emerald-700' : 'text-red-700'
                           }`}
                         >
@@ -345,20 +625,76 @@ const ContractValuationSection: React.FC<{
                 </tbody>
                 <tfoot>
                   <tr className="bg-slate-50 border-t border-slate-300 font-bold text-slate-900 tabular-nums">
-                    <td colSpan={3} className="px-2.5 py-2 text-[11px] uppercase tracking-wider text-slate-600">
-                      Control Window Total ({controlRows.length}y)
+                    <td colSpan={3} className="px-2 py-2 text-[11px] uppercase tracking-wider text-slate-600">
+                      Control Total ({yrsCtrl}y)
                     </td>
-                    <td className="px-2.5 py-2 text-right">{totals.war.toFixed(1)}</td>
-                    <td className="px-2.5 py-2 text-right">{fmt.dollar(totals.prod)}</td>
-                    <td className="px-2.5 py-2 text-right">{fmt.dollar(totals.sal)}</td>
+                    <td className="px-2 py-2 text-right">{totals.war.toFixed(1)}</td>
+                    {totals.hasBreakdown && (
+                      <>
+                        <td className="px-2 py-2 text-right">{fmt.dollar(totals.rawProd)}</td>
+                        <td className="px-2 py-2 text-right text-slate-600">
+                          {Math.abs(totals.durAdj) >= 50_000 ? fmt.dollar(totals.durAdj, true) : '—'}
+                        </td>
+                        <td className="px-2 py-2 text-right text-slate-600">
+                          {Math.abs(totals.varOptAdj) >= 50_000 ? fmt.dollar(totals.varOptAdj, true) : '—'}
+                        </td>
+                        <td className="px-2 py-2 text-right text-slate-600">
+                          {Math.abs(totals.discAdj) >= 50_000 ? fmt.dollar(totals.discAdj, true) : '—'}
+                        </td>
+                        <td className="px-2 py-2 text-right text-slate-600">
+                          {Math.abs(totals.riskAdj) >= 50_000 ? fmt.dollar(totals.riskAdj, true) : '—'}
+                        </td>
+                      </>
+                    )}
+                    <td className="px-2 py-2 text-right">{fmt.dollar(totals.effProd)}</td>
                     <td
-                      className={`px-2.5 py-2 text-right ${
+                      className="px-2 py-2 text-right"
+                      title={
+                        Math.abs(totals.rawSal - totals.effSal) >= 50_000
+                          ? `Nominal total: ${fmt.dollar(totals.rawSal)}`
+                          : undefined
+                      }
+                    >
+                      {fmt.dollar(totals.effSal)}
+                    </td>
+                    <td
+                      className={`px-2 py-2 text-right ${
                         totals.surp >= 0 ? 'text-emerald-700' : 'text-red-700'
                       }`}
                     >
                       {fmt.dollar(totals.surp, true)}
                     </td>
                   </tr>
+                  {hasProspectBlend && tradeValue != null && (
+                    <>
+                      <tr className="bg-white border-t border-slate-200 text-slate-600 tabular-nums">
+                        <td
+                          colSpan={totals.hasBreakdown ? 11 : 6}
+                          className="px-2 py-1.5 text-[11px] font-medium"
+                        >
+                          <InfoTooltip term="tv_prospect_adj">Prospect Pedigree Influence</InfoTooltip>
+                        </td>
+                        <td className="px-2 py-1.5 text-right font-semibold text-slate-800">
+                          {fmt.dollar(prosAdjVal, true)}
+                        </td>
+                      </tr>
+                      <tr className="bg-slate-100 border-t border-slate-300 font-bold text-slate-900 tabular-nums">
+                        <td
+                          colSpan={totals.hasBreakdown ? 11 : 6}
+                          className="px-2 py-2 text-[11px] uppercase tracking-wider"
+                        >
+                          Total Trade Value
+                        </td>
+                        <td
+                          className={`px-2 py-2 text-right ${
+                            tradeValue >= 0 ? 'text-emerald-700' : 'text-red-700'
+                          }`}
+                        >
+                          {fmt.dollar(tradeValue, true)}
+                        </td>
+                      </tr>
+                    </>
+                  )}
                 </tfoot>
               </table>
             </div>
@@ -1218,6 +1554,11 @@ const PlayerDetails: React.FC = () => {
                 faProbable={faProbable}
                 faLatest={faLatest}
                 yearsControl={v?.years_control}
+                tradeValue={displayTradeValue}
+                tradeValueP10={v?.trade_value_p10}
+                tradeValueP50={v?.trade_value_p50}
+                tradeValueP90={v?.trade_value_p90}
+                prospectAdj={v?.tv_prospect_adj}
                 projections={player.projections}
               />
             </CollapsibleSection>

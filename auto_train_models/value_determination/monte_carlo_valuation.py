@@ -477,10 +477,12 @@ def calculate_trade_values(
     age_list = []
     status_list = []
     fixed_sal_list = []
+    raw_prod_list = []
     pt_share_list = []
     econ_delta_list = []
     fip_gap_list = []
     pit_share_list = []
+    prod_col = "production_value" if "production_value" in result.columns else "Base_Value"
     # Track recent 3-yr peak WAR for empirical heteroscedastic dispersion
     peak3_wars: list[float] = []
     sigma_boost_list = []
@@ -527,6 +529,7 @@ def calculate_trade_values(
         ages = np.zeros(T, dtype=float)
         st_codes = np.zeros(T, dtype=int)  # default _ST_FA = 0
         f_sal = np.zeros(T, dtype=float)
+        raw_p = np.zeros(T, dtype=float)
         pt_sh = np.ones(T, dtype=float)
         econ_d = np.zeros(T, dtype=float)
         fip_g = np.zeros(T, dtype=float)
@@ -590,6 +593,9 @@ def calculate_trade_values(
 
             s_val = r.get(sal_col, np.nan)
             f_sal[t_idx] = 0.0 if pd.isna(s_val) else float(s_val)
+
+            p_val = r.get(prod_col, np.nan)
+            raw_p[t_idx] = 0.0 if pd.isna(p_val) else float(p_val)
 
             # Extract empirical decomposition deltas (Batter Off/Pos/Fld; Pitcher FIP)
             if role == "Batter":
@@ -672,6 +678,7 @@ def calculate_trade_values(
         age_list.append(ages)
         status_list.append(st_codes)
         fixed_sal_list.append(f_sal)
+        raw_prod_list.append(raw_p)
         pt_share_list.append(pt_sh)
         econ_delta_list.append(econ_d)
         fip_gap_list.append(fip_g)
@@ -693,6 +700,7 @@ def calculate_trade_values(
     ages = np.vstack(age_list)               # (N, T)
     st_codes = np.vstack(status_list)        # (N, T)
     fixed_sal = np.vstack(fixed_sal_list)    # (N, T)
+    raw_prod_arr = np.vstack(raw_prod_list)  # (N, T)
     pt_share = np.vstack(pt_share_list)      # (N, T)
     econ_delta = np.vstack(econ_delta_list)  # (N, T)
     fip_gap_0 = np.vstack(fip_gap_list)      # (N, T)
@@ -914,6 +922,7 @@ def calculate_trade_values(
     z_rem_0 = s_rem_0[:, None] * eps[:, :, 0]
     sim_war[:, :, 0] = np.where(rem_frac_arr[:, None] <= 1e-6, 0.0, m_loc_0[:, None] + z_rem_0)
     eff_war = np.maximum(sim_war, 0.0)
+    eff_war_pre_hazard = eff_war.copy()
 
     # Endogenous pathwise playing-time / opportunity washout on non-guaranteed years (t >= 1):
     # unproven or sub-regular non-guaranteed paths that realize below starter WAR lose playing time
@@ -961,6 +970,18 @@ def calculate_trade_values(
     # Vectorized decomposed production value (sf = rem_frac in Year 0, 1.0 in Years 1..T-1)
     sf_mat = np.ones((N, 1, T), dtype=float)
     sf_mat[:, 0, 0] = rem_frac_arr
+    prod_val_pre_hazard = _hedonic_prod_val(
+        eff_war=eff_war_pre_hazard,
+        ref_war=ref_war[:, None, :],
+        role_code=role_codes[:, None, None],
+        econ_delta=econ_delta[:, None, :],
+        fip_gap_0=fip_gap_0[:, None, :],
+        w_slot_full=w_slot_full[:, None, :],
+        s_min_full=s_min_vec[None, None, :],
+        inflation=inflation_vec[None, None, :],
+        mkt_cfg=mkt_cfg,
+        sf=sf_mat,
+    )  # (N, M, T)
     prod_val = _hedonic_prod_val(
         eff_war=eff_war,
         ref_war=ref_war[:, None, :],
@@ -991,6 +1012,13 @@ def calculate_trade_values(
     npv_surplus = np.zeros((N, M), dtype=float)
     prev_arb_sal = np.zeros((N, M), dtype=float)
     prev_prod_val = np.zeros((N, M), dtype=float)
+
+    # Per-year (N, T) decomposition accumulators for exact Trade Value reconciliation
+    alive_prob = np.zeros((N, T), dtype=float)
+    e_nom_pre_haz = np.zeros((N, T), dtype=float)
+    e_nom_prod = np.zeros((N, T), dtype=float)
+    e_pv_prod = np.zeros((N, T), dtype=float)
+    e_pv_sal = np.zeros((N, T), dtype=float)
 
     for t in range(T):
         st_t = st_codes[:, t]                       # (N,)
@@ -1155,12 +1183,23 @@ def calculate_trade_values(
         pv_prod_t = prod_disc_t * prod_val[:, :, t]
         pv_sal_t = sal_disc_t * sal_t
         pv_net = pv_prod_t - pv_sal_t
-        pv_net = np.where(
+        pv_net_clipped = np.where(
             sub_hurdle_prearb[:, None],
             np.maximum(0.0, pv_net),
             np.where(renewable_prearb[:, None], np.maximum(-0.25 * pv_sal_t, pv_net), pv_net),
         )
-        npv_surplus += np.where(control_alive, pv_net, 0.0) - sal_discount_mat[:, t][:, None] * buyout_cost_t
+        floor_lift_t = pv_net_clipped - pv_net
+        npv_surplus += np.where(control_alive, pv_net_clipped, 0.0) - sal_discount_mat[:, t][:, None] * buyout_cost_t
+
+        # Record exact per-year expected components (reconciles 100% with raw_mean)
+        alive_prob[:, t] = control_alive.mean(axis=1)
+        e_nom_pre_haz[:, t] = np.where(control_alive, prod_val_pre_hazard[:, :, t], 0.0).mean(axis=1)
+        e_nom_prod[:, t] = np.where(control_alive, prod_val[:, :, t], 0.0).mean(axis=1)
+        e_pv_prod[:, t] = np.where(control_alive, pv_prod_t, 0.0).mean(axis=1)
+        e_pv_sal[:, t] = (
+            np.where(control_alive, pv_sal_t - floor_lift_t, 0.0)
+            + sal_discount_mat[:, t][:, None] * buyout_cost_t
+        ).mean(axis=1)
 
         if t == 0:
             rf_col = rem_frac_arr[:, None]
@@ -1179,10 +1218,28 @@ def calculate_trade_values(
     downside = np.maximum(raw_mean[:, None] - npv_surplus, 0.0)
     downside_semidev = np.sqrt(np.mean(downside * downside, axis=1))
     risk_lambda = float(mc_cfg.BASE_RISK_AVERSION) + float(mc_cfg.EPISTEMIC_RISK_AVERSION) * unproven_w
-    tv_mean = raw_mean - risk_lambda * downside_semidev
+    tv_mean_pre_blend = raw_mean - risk_lambda * downside_semidev
     # Preserve exact 0.0 floor on sub-hurdle renewable players whose simulated surplus is >= 0
     all_nonneg = (npv_surplus >= -1.0).all(axis=1)
-    tv_mean = np.where(all_nonneg, np.maximum(0.0, tv_mean), tv_mean)
+    tv_mean_pre_blend = np.where(all_nonneg, np.maximum(0.0, tv_mean_pre_blend), tv_mean_pre_blend)
+    tv_mean = tv_mean_pre_blend.copy()
+
+    # Allocate player-level downside risk penalty across simulated control years in
+    # proportion to each year's PV production (fallback: alive_prob) so per-year
+    # effective production & salary values reconcile 100% with trade_value.
+    risk_pen = tv_mean_pre_blend - raw_mean  # (N,)
+    prod_weights = np.maximum(e_pv_prod, 0.0)
+    pw_sum = prod_weights.sum(axis=1, keepdims=True)
+    alive_weights = np.where(pw_sum > 1.0, prod_weights, alive_prob)
+    aw_sum = np.maximum(alive_weights.sum(axis=1, keepdims=True), 1e-9)
+    risk_adj = np.where(np.abs(risk_pen[:, None]) > 1e-6, risk_pen[:, None] * (alive_weights / aw_sum), 0.0)
+
+    eff_prod = e_pv_prod + risk_adj
+    eff_sal = e_pv_sal
+    eff_surp = eff_prod - eff_sal
+    durability_adj = e_nom_prod - e_nom_pre_haz
+    variance_opt_adj = e_nom_pre_haz - raw_prod_arr
+    discount_adj = e_pv_prod - e_nom_prod
 
     tv_p10 = np.percentile(npv_surplus, 10, axis=1)
     tv_p50 = np.percentile(npv_surplus, 50, axis=1)
@@ -1221,21 +1278,76 @@ def calculate_trade_values(
             tv_p50[i] = w_mlb * tv_p50[i] + (1.0 - w_mlb) * pval["trade_value_p50"]
             tv_p90[i] = w_mlb * tv_p90[i] + (1.0 - w_mlb) * pval["trade_value_p90"]
 
+    prospect_adj = tv_mean - tv_mean_pre_blend
+
     summary_df = pd.DataFrame({
         "mlbam_id": player_ids,
         "_tv": np.round(tv_mean),
         "_p10": np.round(tv_p10),
         "_p50": np.round(tv_p50),
         "_p90": np.round(tv_p90),
+        "_prospect_adj": np.round(prospect_adj),
     })
 
+    # Per-(mlbam_id, Year) effective valuation & exact breakdown columns
+    pid_grid = np.repeat(np.array(player_ids, dtype=int), T)
+    yr_grid_flat = np.tile(years_grid, N)
+    yr_breakdown_df = pd.DataFrame({
+        "mlbam_id": pid_grid,
+        "Year": yr_grid_flat,
+        "_eff_prod": np.round(eff_prod.ravel(), 2),
+        "_eff_sal": np.round(eff_sal.ravel(), 2),
+        "_eff_surp": np.round(eff_surp.ravel(), 2),
+        "_raw_prod": np.round(raw_prod_arr.ravel(), 2),
+        "_raw_sal": np.round(fixed_sal.ravel(), 2),
+        "_dur_adj": np.round(durability_adj.ravel(), 2),
+        "_var_opt_adj": np.round(variance_opt_adj.ravel(), 2),
+        "_disc_adj": np.round(discount_adj.ravel(), 2),
+        "_risk_adj": np.round(risk_adj.ravel(), 2),
+        "_alive_prob": np.round(alive_prob.ravel(), 4),
+    })
+
+    # Preserve nominal values on all rows before overwriting future controlled years
+    surp_col = "annual_surplus" if "annual_surplus" in result.columns else "surplus_value"
+    result["raw_production_value"] = result[prod_col] if prod_col in result.columns else np.nan
+    result["raw_salary_cost"] = result[sal_col] if sal_col in result.columns else np.nan
+
     result = result.merge(summary_df, on="mlbam_id", how="left")
+    result = result.merge(yr_breakdown_df, on=["mlbam_id", "Year"], how="left")
+
     fut_mask = result["Year"] >= current_year
     result.loc[fut_mask, "trade_value"] = result.loc[fut_mask, "_tv"]
     result.loc[fut_mask, "trade_value_p10"] = result.loc[fut_mask, "_p10"]
     result.loc[fut_mask, "trade_value_p50"] = result.loc[fut_mask, "_p50"]
     result.loc[fut_mask, "trade_value_p90"] = result.loc[fut_mask, "_p90"]
-    result = result.drop(columns=["_tv", "_p10", "_p50", "_p90"])
+    result.loc[fut_mask, "tv_prospect_adj"] = result.loc[fut_mask, "_prospect_adj"]
+
+    # Overwrite production_value, salary_cost, annual_surplus on future controlled/option
+    # rows (alive_prob > 0 or option buyout > 0) so per-year & total numbers reconcile 100% with trade_value
+    for _c in (prod_col, sal_col, surp_col):
+        if _c in result.columns:
+            result[_c] = pd.to_numeric(result[_c], errors="coerce").astype(float)
+    active_mc_mask = fut_mask & (
+        (result["_alive_prob"].fillna(0.0) > 1e-6)
+        | (result["_eff_sal"].fillna(0.0).abs() > 1.0)
+    )
+    result.loc[active_mc_mask, prod_col] = result.loc[active_mc_mask, "_eff_prod"]
+    result.loc[active_mc_mask, sal_col] = result.loc[active_mc_mask, "_eff_sal"]
+    if surp_col in result.columns:
+        result.loc[active_mc_mask, surp_col] = result.loc[active_mc_mask, "_eff_surp"]
+    result.loc[active_mc_mask, "raw_production_value"] = result.loc[active_mc_mask, "_raw_prod"]
+    result.loc[active_mc_mask, "raw_salary_cost"] = result.loc[active_mc_mask, "_raw_sal"]
+    result.loc[active_mc_mask, "tv_durability_adj"] = result.loc[active_mc_mask, "_dur_adj"]
+    result.loc[active_mc_mask, "tv_variance_opt_adj"] = result.loc[active_mc_mask, "_var_opt_adj"]
+    result.loc[active_mc_mask, "tv_discount_adj"] = result.loc[active_mc_mask, "_disc_adj"]
+    result.loc[active_mc_mask, "tv_risk_adj"] = result.loc[active_mc_mask, "_risk_adj"]
+    result.loc[fut_mask, "control_alive_prob"] = result.loc[fut_mask, "_alive_prob"]
+
+    result = result.drop(columns=[
+        "_tv", "_p10", "_p50", "_p90", "_prospect_adj",
+        "_eff_prod", "_eff_sal", "_eff_surp", "_raw_prod", "_raw_sal",
+        "_dur_adj", "_var_opt_adj", "_disc_adj", "_risk_adj", "_alive_prob",
+    ])
 
     cur_slice = result[(result["Year"] == current_year) & result["trade_value"].notna()]
     logger.info(
@@ -1348,9 +1460,17 @@ def add_control_horizon_metrics(
             n_fractional = float(n)
 
         ctrl_war = float(control["WAR"].fillna(0.0).sum())
-        ctrl_prod = float(control[prod_col].fillna(0.0).sum())
-        ctrl_sal = float(control[sal_col].fillna(0.0).sum())
-        ctrl_surp = float(control[surp_col].fillna(0.0).sum())
+        if (not is_fa_player) and ("control_alive_prob" in p.columns):
+            mc_active = future[
+                (future["control_alive_prob"].fillna(0.0) > 1e-6)
+                | (future["control_alive_prob"].notna() & (future[sal_col].fillna(0.0).abs() > 1.0))
+            ]
+            val_slice = mc_active if not mc_active.empty else control
+        else:
+            val_slice = control
+        ctrl_prod = float(val_slice[prod_col].fillna(0.0).sum())
+        ctrl_sal = float(val_slice[sal_col].fillna(0.0).sum())
+        ctrl_surp = float(val_slice[surp_col].fillna(0.0).sum())
         fut_war = float(future["WAR"].fillna(0.0).clip(lower=0.0).sum())
         fut_prod = float(future[prod_col].fillna(0.0).sum())
         past_war = float(past["WAR"].fillna(0.0).sum())

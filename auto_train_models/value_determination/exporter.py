@@ -90,8 +90,11 @@ CANONICAL_COLUMN_ORDER = [
     "year", "age", "status", "years_of_service", "spotrac_salary",
     # Control & FA Horizon
     "fa_year", "probable_fa_year", "earliest_fa_year", "years_control", "control_through",
-    # Single-Season Production & Surplus
+    # Single-Season Production & Surplus (Effective PV matching Trade Value + Nominal Breakdown)
     "war", "production_value", "salary_cost", "annual_surplus",
+    "raw_production_value", "raw_salary_cost",
+    "tv_durability_adj", "tv_variance_opt_adj", "tv_discount_adj",
+    "tv_risk_adj", "tv_prospect_adj", "control_alive_prob",
     # Monte Carlo Trade Valuation & Horizon Aggregates
     "trade_value", "trade_value_p10", "trade_value_p50", "trade_value_p90",
     "control_war", "avg_war",

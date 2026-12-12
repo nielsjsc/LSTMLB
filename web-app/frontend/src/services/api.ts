@@ -341,6 +341,14 @@ export interface PlayerStats {
       production_value: number;
       salary_cost: number;
       annual_surplus: number;
+      raw_production_value?: number | null;
+      raw_salary_cost?: number | null;
+      tv_durability_adj?: number | null;
+      tv_variance_opt_adj?: number | null;
+      tv_discount_adj?: number | null;
+      tv_risk_adj?: number | null;
+      tv_prospect_adj?: number | null;
+      control_alive_prob?: number | null;
       trade_value: number | null;
       trade_value_p10?: number | null;
       trade_value_p50?: number | null;
