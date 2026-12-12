@@ -1669,7 +1669,7 @@ const PlayerDetails: React.FC = () => {
           <div className="space-y-2">
             <CollapsibleSection title="Minor League Statistics" defaultOpen>
               <div className="pt-2">
-                <MiLBStatsTable stats={milbStats} expandLatest />
+                <MiLBStatsTable stats={milbStats} />
               </div>
             </CollapsibleSection>
           </div>

@@ -1,10 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import InfoTooltip from '../../InfoTooltip';
 import type { MiLBHittingSeason } from '../../../services/api';
-
-const MILB_LEVEL_ORDER: Record<string, number> = {
-  DSL: 0, FCL: 1, CPX: 2, R: 3, Rk: 3, 'A-': 4, 'A (Short)': 5, A: 6, 'A+': 7, AA: 8, AAA: 9, MLB: 10,
-};
+import { groupMiLBHittingBySeason, MILB_LEVEL_ORDER } from '../../../utils/milbRollup';
 
 interface CombinedHittingTableProps {
   data: Array<{
@@ -93,6 +90,16 @@ const CombinedHittingTable: React.FC<CombinedHittingTableProps> = ({
   hideXStats = false,
 }) => {
   const [showMinors, setShowMinors] = useState(false);
+  const [expandedMilbYears, setExpandedMilbYears] = useState<Set<number>>(() => new Set());
+
+  const toggleMilbYear = (season: number) => {
+    setExpandedMilbYears((prev) => {
+      const next = new Set(prev);
+      if (next.has(season)) next.delete(season);
+      else next.add(season);
+      return next;
+    });
+  };
 
 
   const hasConfidence = useMemo(
@@ -259,42 +266,65 @@ const CombinedHittingTable: React.FC<CombinedHittingTableProps> = ({
     };
   }, [formattedData]);
 
-  const milbRows = useMemo((): FormattedRow[] => {
+  const toMilbRow = (
+    m: MiLBHittingSeason,
+    opts?: { multiLevel?: boolean; isSplit?: boolean; splitCount?: number },
+  ): FormattedRow => ({
+    year: m.season,
+    age: m.age ? Math.round(m.age) : (null as any),
+    team: m.team ? `${m.team} · ${m.level}` : m.level,
+    status: null as any,
+    production_value: null as any,
+    salary_cost: null as any,
+    annual_surplus: null as any,
+    g_bat: (m.g ?? null) as any,
+    war_bat: null as any,
+    bb_pct_bat: m.bb_pct != null ? (m.bb_pct > 1 ? m.bb_pct / 100 : m.bb_pct) : (null as any),
+    k_pct_bat: m.k_pct != null ? (m.k_pct > 1 ? m.k_pct / 100 : m.k_pct) : (null as any),
+    avg: m.avg as any,
+    obp: m.obp as any,
+    slg: m.slg as any,
+    ops: m.ops as any,
+    woba: m.woba as any,
+    wrc_plus: m.wrc_plus as any,
+    off: null as any,
+    bat: null as any,
+    bsr: null as any,
+    def_value: null as any,
+    hr: (m.hr ?? null) as any,
+    doubles: null as any,
+    triples: null as any,
+    r: (m.r ?? null) as any,
+    rbi: (m.rbi ?? null) as any,
+    sb: (m.sb ?? null) as any,
+    cs: null as any,
+    _isMilb: true,
+    _isMilbMulti: Boolean(opts?.multiLevel),
+    _isMilbSplit: Boolean(opts?.isSplit),
+    _splitCount: opts?.splitCount ?? 1,
+    _levelOrder: opts?.isSplit ? (MILB_LEVEL_ORDER[m.level] ?? 5) : -1,
+    _pa: m.pa,
+  });
+
+  const milbGroups = useMemo(() => {
     if (!milbData || milbData.length === 0) return [];
-    return milbData.map((m) => ({
-      year: m.season,
-      age: m.age ? Math.round(m.age) : (null as any),
-      team: m.team ? `${m.team} · ${m.level}` : m.level,
-      status: null as any,
-      production_value: null as any,
-      salary_cost: null as any,
-      annual_surplus: null as any,
-      g_bat: (m.g ?? null) as any,
-      war_bat: null as any,
-      bb_pct_bat: m.bb_pct != null ? (m.bb_pct > 1 ? m.bb_pct / 100 : m.bb_pct) : (null as any),
-      k_pct_bat: m.k_pct != null ? (m.k_pct > 1 ? m.k_pct / 100 : m.k_pct) : (null as any),
-      avg: m.avg as any,
-      obp: m.obp as any,
-      slg: m.slg as any,
-      ops: m.ops as any,
-      woba: m.woba as any,
-      wrc_plus: m.wrc_plus as any,
-      off: null as any,
-      bat: null as any,
-      bsr: null as any,
-      def_value: null as any,
-      hr: (m.hr ?? null) as any,
-      doubles: null as any,
-      triples: null as any,
-      r: (m.r ?? null) as any,
-      rbi: (m.rbi ?? null) as any,
-      sb: (m.sb ?? null) as any,
-      cs: null as any,
-      _isMilb: true,
-      _levelOrder: MILB_LEVEL_ORDER[m.level] ?? 5,
-      _pa: m.pa,
-    }));
+    return groupMiLBHittingBySeason(milbData);
   }, [milbData]);
+
+  const milbRows = useMemo((): FormattedRow[] => {
+    if (milbGroups.length === 0) return [];
+    const out: FormattedRow[] = [];
+    for (const grp of milbGroups) {
+      const multi = grp.rows.length > 1;
+      out.push(toMilbRow(grp.combined, { multiLevel: multi, splitCount: grp.rows.length }));
+      if (multi && expandedMilbYears.has(grp.season)) {
+        for (const split of grp.rows) {
+          out.push(toMilbRow(split, { isSplit: true }));
+        }
+      }
+    }
+    return out;
+  }, [milbGroups, expandedMilbYears]);
 
   const sortedData = useMemo((): FormattedRow[] => {
     const mlbTagged: FormattedRow[] = formattedData.map((r) => ({ ...r, _isMilb: false, _levelOrder: 10 }));
@@ -345,12 +375,19 @@ const CombinedHittingTable: React.FC<CombinedHittingTableProps> = ({
         <tbody className="divide-y divide-gray-100">
           {sortedData.map((row, i) => {
             const isMilb = Boolean(row._isMilb);
+            const isMilbMulti = Boolean(row._isMilbMulti);
+            const isMilbSplit = Boolean(row._isMilbSplit);
+            const isExpanded = isMilbMulti && expandedMilbYears.has(row.year);
             return (
             <tr
               key={i}
+              onClick={isMilbMulti ? () => toggleMilbYear(row.year) : undefined}
+              title={isMilbMulti ? `Click to ${isExpanded ? 'collapse' : 'expand'} ${row._splitCount} level splits` : undefined}
               className={`group text-xs transition-colors ${
-                isMilb
-                  ? 'bg-slate-50/90 text-slate-500 hover:bg-slate-100/70'
+                isMilbSplit
+                  ? 'bg-slate-100/70 text-slate-500 hover:bg-slate-100'
+                  : isMilb
+                  ? `bg-slate-50/90 text-slate-500 hover:bg-slate-100/70 ${isMilbMulti ? 'cursor-pointer select-none' : ''}`
                   : i % 2 === 0
                   ? 'bg-white hover:bg-slate-50'
                   : 'bg-slate-50/40 hover:bg-slate-50'
@@ -373,7 +410,7 @@ const CombinedHittingTable: React.FC<CombinedHittingTableProps> = ({
                 return (
                   <td
                     key={header.key}
-                    className={`px-1.5 py-1.5 whitespace-nowrap ${
+                    className={`px-1.5 ${isMilbSplit ? 'py-1' : 'py-1.5'} whitespace-nowrap ${
                       left ? 'text-left' : 'text-right tabular-nums'
                     } ${
                       isMilb
@@ -386,12 +423,19 @@ const CombinedHittingTable: React.FC<CombinedHittingTableProps> = ({
                     } ${
                       isYear
                         ? `sticky left-0 z-[1] shadow-[1px_0_0_rgba(15,23,42,0.06)] ${
-                            isMilb ? 'bg-slate-50' : i % 2 === 0 ? 'bg-white' : 'bg-[#FBFDFE]'
+                            isMilbSplit ? 'bg-slate-100/70' : isMilb ? 'bg-slate-50' : i % 2 === 0 ? 'bg-white' : 'bg-[#FBFDFE]'
                           } group-hover:bg-slate-50`
                         : ''
                     }`}
                   >
-                    {warTip ? (
+                    {isYear && isMilbMulti ? (
+                      <span className="inline-flex items-center gap-1">
+                        <span className="text-[10px] text-slate-400">{isExpanded ? '▾' : '▸'}</span>
+                        <span>{val}</span>
+                      </span>
+                    ) : isYear && isMilbSplit ? (
+                      <span className="pl-3 text-slate-400">↳</span>
+                    ) : warTip ? (
                       <InfoTooltip text={warTip} underline={false}>
                         {val}
                       </InfoTooltip>

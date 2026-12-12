@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { PastTradeSummary, TradePlayerSummary, EvaluationConfidence } from '../../services/api';
+import { PastTradeSummary, TradePlayerSummary } from '../../services/api';
 import { usePastTrades } from '../../hooks/useApi';
 import { CURRENT_YEAR } from '../../config';
 import TeamLogo from '../../components/TeamLogo';
@@ -21,13 +21,6 @@ const fmtDollars = (n: number | null | undefined, signed = false) => {
   return `${sign}$${Math.round(abs)}`;
 };
 
-const STAGE_META: Record<EvaluationConfidence, { label: string; cls: string }> = {
-  definitive: { label: 'Final', cls: 'text-slate-600 border-slate-300 bg-white' },
-  maturing: { label: 'Developing', cls: 'text-slate-600 border-slate-300 bg-white' },
-  early: { label: 'Early', cls: 'text-slate-600 border-slate-300 bg-white' },
-  projected: { label: 'Projected', cls: 'text-slate-600 border-slate-300 border-dashed bg-paper' },
-};
-
 const MLB_TEAMS = [
   'ARI', 'ATL', 'ATH', 'BAL', 'BOS', 'CHC', 'CHW', 'CIN', 'CLE', 'COL',
   'DET', 'HOU', 'KC', 'LAA', 'LAD', 'MIA', 'MIL', 'MIN', 'NYM', 'NYY',
@@ -46,23 +39,11 @@ function sortPlayersForPreview(players: TradePlayerSummary[]): TradePlayerSummar
 }
 
 function TradeCard({ trade }: { trade: PastTradeSummary }) {
-  const isProjected = trade.evaluation_type === 'projected';
-  const stage = STAGE_META[trade.evaluation_confidence || 'definitive'] || STAGE_META.definitive;
   const sides = trade.sides || [];
 
   const sortedSides = [...sides].sort((a, b) => {
-    if (a.team === trade.winner) return -1;
-    if (b.team === trade.winner) return 1;
-    const aSurp = isProjected ? (a.projected_total_surplus ?? a.total_surplus) : a.total_surplus;
-    const bSurp = isProjected ? (b.projected_total_surplus ?? b.total_surplus) : b.total_surplus;
-    return (bSurp || 0) - (aSurp || 0);
+    return (b.total_surplus || 0) - (a.total_surplus || 0);
   });
-
-  const surplusGap = isProjected
-    ? (trade.projected_surplus_diff ?? trade.surplus_diff ?? 0)
-    : (trade.surplus_diff ?? 0);
-  const absSurplusGap = Math.abs(surplusGap);
-  const isClose = absSurplusGap < 2_500_000;
 
   return (
     <Link
@@ -74,9 +55,6 @@ function TradeCard({ trade }: { trade: PastTradeSummary }) {
         <div className="flex items-center gap-2 flex-wrap">
           <span className="text-xs font-semibold text-ink tabular-nums">
             {fmtDate(trade.date)}
-          </span>
-          <span className={`text-[10px] font-mono uppercase tracking-wider px-1.5 py-px border ${stage.cls}`}>
-            {stage.label}
           </span>
           {trade.n_teams > 2 && (
             <span className="text-[10px] font-mono uppercase tracking-wider px-1.5 py-px border border-slate-300 text-slate-600 bg-white">
@@ -95,21 +73,9 @@ function TradeCard({ trade }: { trade: PastTradeSummary }) {
           )}
         </div>
 
-        <div className="flex items-center gap-3 text-xs tabular-nums">
-          {!isClose && trade.winner ? (
-            <span className="inline-flex items-center gap-1.5">
-              <span className="font-semibold text-ink">{trade.winner}</span>
-              <span className="font-mono font-semibold text-gain">
-                +{fmtDollars(absSurplusGap)}
-              </span>
-            </span>
-          ) : (
-            <span className="text-slate-500 font-medium">Even value</span>
-          )}
-          <span className="text-slate-300">|</span>
+        <div className="flex items-center gap-2.5 text-xs tabular-nums">
           <span className="text-slate-500 font-mono text-[11px]">
-            {fmtWar(isProjected ? (trade.projected_total_war ?? trade.total_trade_war) : trade.total_trade_war)}{' '}
-            {isProjected ? 'proj WAR' : 'WAR'}
+            {fmtWar(trade.total_trade_war)} WAR
           </span>
           <span className="text-slate-300 group-hover:text-ink transition-colors">&rarr;</span>
         </div>
@@ -122,9 +88,8 @@ function TradeCard({ trade }: { trade: PastTradeSummary }) {
         }`}
       >
         {sortedSides.map((side) => {
-          const sideWar = isProjected ? (side.projected_total_war ?? side.total_war) : side.total_war;
-          const sideSurplus = isProjected ? (side.projected_total_surplus ?? side.total_surplus) : side.total_surplus;
-          const isLeader = !isClose && side.team === trade.winner;
+          const sideWar = side.total_war;
+          const sideSurplus = side.total_surplus;
           const preview = sortPlayersForPreview(side.players_received || []);
           const shown = preview.slice(0, 4);
           const extraCount = preview.length - shown.length;
@@ -137,12 +102,6 @@ function TradeCard({ trade }: { trade: PastTradeSummary }) {
                   <span className="text-xs font-bold text-slate-900 tracking-wide">
                     {side.team}
                   </span>
-                  <span className="text-[11px] text-slate-400">acquired</span>
-                  {isLeader && (
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-700">
-                      Edge
-                    </span>
-                  )}
                 </div>
                 <div className="flex items-center gap-2 text-xs tabular-nums shrink-0">
                   <span
@@ -164,8 +123,7 @@ function TradeCard({ trade }: { trade: PastTradeSummary }) {
 
               <div className="space-y-1">
                 {shown.map((p, idx) => {
-                  const isPureProspect = !!p.prospect_fv && (p.war_with_team === 0 || p.war_with_team == null) && !p.has_projection;
-                  const pWar = isProjected ? (p.projected_war ?? p.war_with_team) : p.war_with_team;
+                  const pWar = p.war_with_team;
                   return (
                     <div
                       key={`${p.mlb_id ?? idx}-${p.name}`}
@@ -180,9 +138,7 @@ function TradeCard({ trade }: { trade: PastTradeSummary }) {
                         )}
                       </div>
                       <span className="text-[11px] text-gray-500 tabular-nums shrink-0">
-                        {isPureProspect && p.prospect_value ? (
-                          <span>{fmtDollars(p.prospect_value)}</span>
-                        ) : p.has_data === false ? (
+                        {p.has_data === false || pWar == null ? (
                           <span className="text-gray-400">—</span>
                         ) : (
                           <span>{fmtWar(pWar)} WAR</span>
