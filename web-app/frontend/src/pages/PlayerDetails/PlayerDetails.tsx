@@ -80,7 +80,7 @@ const PlayerHeadshot: React.FC<{ mlbId: number | null; name: string }> = ({
   const [imgError, setImgError] = useState(false);
 
   return (
-    <div className="relative w-20 sm:w-24 aspect-[79/119] rounded-sm overflow-hidden shrink-0 border border-slate-200 bg-white">
+    <div className="relative w-16 sm:w-20 aspect-[79/119] rounded-sm overflow-hidden shrink-0 border border-slate-200 bg-white">
       {mlbId && !imgError ? (
         <img
           src={MLB_HEADSHOT_URL(mlbId)}
@@ -263,226 +263,203 @@ const ContractValuationSection: React.FC<{
     faProbableStatus.includes('option');
 
   return (
-    <div className="space-y-5">
-      {/* Visual Schedule Strip */}
-      <div>
-        <div className="flex flex-wrap justify-between items-baseline gap-2 mb-2.5">
-          <span className="text-xs font-semibold text-slate-700 tabular-nums">
-            {yrsCtrl > 0
-              ? hasEarlyOptOut
-                ? `${yrsCtrl} ${yrsCtrl === 1 ? 'season' : 'seasons'} guaranteed · Opt-Out ${faProbable} (Deal through ${faLatest! - 1})`
-                : hasEarlyOption
-                ? `${yrsCtrl} ${yrsCtrl === 1 ? 'season' : 'seasons'} guaranteed · Option ${faProbable} (Deal through ${faLatest! - 1})`
-                : `${yrsCtrl} ${yrsCtrl === 1 ? 'season' : 'seasons'} remaining${
-                    faProbable ? ` · Projected FA ${faProbable}` : ''
-                  }`
-              : 'Free Agent'}
-          </span>
-          <div className="flex items-center gap-3 text-[11px] text-slate-500">
-            <span className="inline-flex items-center gap-1.5">
-              <span className="w-2.5 h-2.5 rounded-sm bg-navy-700 inline-block" />
-              Controlled
+    <div className="space-y-3">
+      {/* Side-by-side Contract Schedule + Compact Trade Value Waterfall */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+        {/* Left: Visual Schedule Strip */}
+        <div className={primaryRows.length > 0 && totals.hasBreakdown && tradeValue != null ? 'lg:col-span-7' : 'lg:col-span-12'}>
+          <div className="flex flex-wrap justify-between items-baseline gap-2 mb-1.5">
+            <span className="text-xs font-semibold text-slate-700 tabular-nums">
+              {yrsCtrl > 0
+                ? hasEarlyOptOut
+                  ? `${yrsCtrl} ${yrsCtrl === 1 ? 'season' : 'seasons'} guaranteed · Opt-Out ${faProbable} (Deal through ${faLatest! - 1})`
+                  : hasEarlyOption
+                  ? `${yrsCtrl} ${yrsCtrl === 1 ? 'season' : 'seasons'} guaranteed · Option ${faProbable} (Deal through ${faLatest! - 1})`
+                  : `${yrsCtrl} ${yrsCtrl === 1 ? 'season' : 'seasons'} remaining${
+                      faProbable ? ` · Projected FA ${faProbable}` : ''
+                    }`
+                : 'Free Agent'}
             </span>
-            <span className="inline-flex items-center gap-1.5">
-              <span className="w-2.5 h-2.5 rounded-sm bg-slate-100 border border-dashed border-slate-500 inline-block" />
-              Option / Opt-Out
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <span className="w-2.5 h-2.5 rounded-sm bg-amber-100 border border-amber-400 inline-block" />
-              Probable FA
-            </span>
+            <div className="flex items-center gap-2.5 text-[10px] text-slate-500">
+              <span className="inline-flex items-center gap-1">
+                <span className="w-2 h-2 rounded-xs bg-navy-700 inline-block" />
+                Controlled
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <span className="w-2 h-2 rounded-xs bg-slate-100 border border-dashed border-slate-500 inline-block" />
+                Option
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <span className="w-2 h-2 rounded-xs bg-amber-100 border border-amber-400 inline-block" />
+                FA
+              </span>
+            </div>
           </div>
-        </div>
 
-        <div className="overflow-x-auto pb-1">
-          <div
-            className="grid gap-1.5 min-w-[420px]"
-            style={{ gridTemplateColumns: `repeat(${years.length}, minmax(0, 1fr))` }}
-          >
-            {years.map((yr) => {
-              const isControlled = yr < startYear + yrsCtrl;
-              const isFaProbable = yr === faProbable;
-              const proj = projections.find((p) => p.year === yr);
-              const rawStatus = proj?.status || '';
-              const rawLower = rawStatus.toLowerCase();
-              const isOptOut = rawLower.includes('opt-out') || rawLower.includes('opt out');
-              const isOption = isOptOut || rawLower.includes('option');
-              const shortLabel = isOption
-                ? shortStatusLabel(rawStatus)
-                : isFaProbable && !isControlled
-                ? 'FA'
-                : shortStatusLabel(rawStatus);
-              // Display nominal contract/projected salary on the schedule strip
-              const nominalSalary = proj?.value?.raw_salary_cost ?? proj?.value?.salary_cost;
-              const showSalary =
-                (isControlled || isOption) &&
-                nominalSalary != null &&
-                nominalSalary > 0;
+          <div className="overflow-x-auto pb-0.5">
+            <div
+              className="grid gap-1 min-w-[380px]"
+              style={{ gridTemplateColumns: `repeat(${years.length}, minmax(0, 1fr))` }}
+            >
+              {years.map((yr) => {
+                const isControlled = yr < startYear + yrsCtrl;
+                const isFaProbable = yr === faProbable;
+                const proj = projections.find((p) => p.year === yr);
+                const rawStatus = proj?.status || '';
+                const rawLower = rawStatus.toLowerCase();
+                const isOptOut = rawLower.includes('opt-out') || rawLower.includes('opt out');
+                const isOption = isOptOut || rawLower.includes('option');
+                const shortLabel = isOption
+                  ? shortStatusLabel(rawStatus)
+                  : isFaProbable && !isControlled
+                  ? 'FA'
+                  : shortStatusLabel(rawStatus);
+                // Display nominal contract/projected salary on the schedule strip
+                const nominalSalary = proj?.value?.raw_salary_cost ?? proj?.value?.salary_cost;
+                const showSalary =
+                  (isControlled || isOption) &&
+                  nominalSalary != null &&
+                  nominalSalary > 0;
 
-              let barClass = 'bg-slate-100 border-slate-200 text-slate-400';
-              if (isFaProbable && isOption) {
-                barClass = 'bg-amber-100 border-amber-500 border-dashed text-amber-900';
-              } else if (isControlled && isOption && yr > startYear) {
-                barClass = 'bg-slate-100 border-slate-500 border-dashed text-slate-700';
-              } else if (isControlled) {
-                barClass = 'bg-navy-700 border-navy-700 text-white';
-              } else if (isFaProbable) {
-                barClass = 'bg-amber-100 border-amber-400 text-amber-900';
-              } else if (isOption) {
-                barClass = 'bg-slate-50 border-slate-400 border-dashed text-slate-600';
-              }
+                let barClass = 'bg-slate-100 border-slate-200 text-slate-400';
+                if (isFaProbable && isOption) {
+                  barClass = 'bg-amber-100 border-amber-500 border-dashed text-amber-900';
+                } else if (isControlled && isOption && yr > startYear) {
+                  barClass = 'bg-slate-100 border-slate-500 border-dashed text-slate-700';
+                } else if (isControlled) {
+                  barClass = 'bg-navy-700 border-navy-700 text-white';
+                } else if (isFaProbable) {
+                  barClass = 'bg-amber-100 border-amber-400 text-amber-900';
+                } else if (isOption) {
+                  barClass = 'bg-slate-50 border-slate-400 border-dashed text-slate-600';
+                }
 
-              return (
-                <div key={yr} className="flex flex-col items-center gap-1 min-w-0">
-                  <div
-                    className={`w-full h-6 rounded-sm border flex items-center justify-center text-[10px] font-semibold px-1 truncate ${barClass}`}
-                    title={`${yr}${rawStatus ? ` · ${rawStatus}` : ''}${
-                      isFaProbable && isOption ? ' (Probable FA)' : ''
-                    }${
-                      showSalary
-                        ? ` · ${isOption ? 'Option' : 'Est.'} Salary ${fmt.dollar(nominalSalary)}`
-                        : ''
-                    }`}
-                  >
-                    {shortLabel || (isControlled ? 'Ctrl' : '')}
-                  </div>
-                  <span className="text-[11px] font-mono text-slate-600 tabular-nums">
-                    {yr}
-                  </span>
-                  {showSalary && (
-                    <span className="text-[10px] text-slate-400 tabular-nums leading-none">
-                      {fmt.dollar(nominalSalary)}
+                return (
+                  <div key={yr} className="flex flex-col items-center gap-0.5 min-w-0">
+                    <div
+                      className={`w-full h-5 rounded-xs border flex items-center justify-center text-[10px] font-semibold px-0.5 truncate ${barClass}`}
+                      title={`${yr}${rawStatus ? ` · ${rawStatus}` : ''}${
+                        isFaProbable && isOption ? ' (Probable FA)' : ''
+                      }${
+                        showSalary
+                          ? ` · ${isOption ? 'Option' : 'Est.'} Salary ${fmt.dollar(nominalSalary)}`
+                          : ''
+                      }`}
+                    >
+                      {shortLabel || (isControlled ? 'Ctrl' : '')}
+                    </div>
+                    <span className="text-[10px] font-mono text-slate-600 tabular-nums">
+                      {yr}
                     </span>
-                  )}
-                </div>
-              );
-            })}
+                    {showSalary && (
+                      <span className="text-[10px] text-slate-400 tabular-nums leading-none">
+                        {fmt.dollar(nominalSalary)}
+                      </span>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
           </div>
+
+          {primaryRows.length > 0 && (
+            <button
+              onClick={() => setTableOpen(!tableOpen)}
+              className="mt-2 inline-flex items-center gap-1 text-[11px] font-semibold text-accent-blue hover:text-navy-700 transition-colors"
+            >
+              <span>
+                {tableOpen
+                  ? 'Hide year-by-year table'
+                  : `Year-by-year breakdown (${primaryRows.length}y)`}
+              </span>
+              <svg
+                className={`w-3 h-3 transition-transform duration-150 ${tableOpen ? 'rotate-180' : ''}`}
+                fill="none"
+                viewBox="0 0 24 24"
+                stroke="currentColor"
+                strokeWidth={2}
+              >
+                <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
+              </svg>
+            </button>
+          )}
         </div>
+
+        {/* Right: Compact Trade Value Waterfall */}
+        {primaryRows.length > 0 && totals.hasBreakdown && tradeValue != null && (
+          <div className="lg:col-span-5 border border-slate-200 rounded-sm bg-slate-50/50 px-3 py-2.5 text-[11px] tabular-nums">
+            <div className="flex items-baseline justify-between gap-2 pb-1.5 mb-1.5 border-b border-slate-200">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-slate-700">
+                Trade Value Build
+              </span>
+              {tradeValueP10 != null && tradeValueP90 != null && (
+                <span className="text-[10px] text-slate-500 font-mono">
+                  {fmt.dollar(tradeValueP10, true)} – {fmt.dollar(tradeValueP90, true)}
+                </span>
+              )}
+            </div>
+
+            <div className="space-y-0.5">
+              <div className="flex justify-between items-baseline">
+                <span className="text-slate-700">
+                  <InfoTooltip term="raw_production_value">
+                    On-Field Value ({yrsCtrl}y · {totals.war.toFixed(1)} WAR)
+                  </InfoTooltip>
+                </span>
+                <span className="font-mono font-medium text-slate-900">{fmt.dollar(totals.rawProd)}</span>
+              </div>
+              <div className="flex justify-between items-baseline">
+                <span className="text-slate-700">
+                  <InfoTooltip term="raw_salary_cost">Scheduled Salary / Arb</InfoTooltip>
+                </span>
+                <span className="font-mono text-slate-700">
+                  {totals.rawSal > 0 ? `-${fmt.dollar(totals.rawSal)}` : fmt.dollar(0)}
+                </span>
+              </div>
+              {Math.abs(totals.netPvAdj) >= 50_000 && (
+                <div className="flex justify-between items-baseline">
+                  <span className="text-slate-500">
+                    <InfoTooltip term="tv_discount_adj">Future-Year Discounting</InfoTooltip>
+                  </span>
+                  <span className="font-mono text-slate-600">{fmt.dollar(totals.netPvAdj, true)}</span>
+                </div>
+              )}
+              {Math.abs(totals.riskAndOptAdj) >= 50_000 && (
+                <div className="flex justify-between items-baseline">
+                  <span className="text-slate-500">
+                    <InfoTooltip term="tv_risk_adj">Risk &amp; Contract Options</InfoTooltip>
+                  </span>
+                  <span className="font-mono text-slate-600">{fmt.dollar(totals.riskAndOptAdj, true)}</span>
+                </div>
+              )}
+              {hasProspectBlend && (
+                <div className="flex justify-between items-baseline">
+                  <span className="text-slate-500">
+                    <InfoTooltip term="tv_prospect_adj">Prospect Value Blend</InfoTooltip>
+                  </span>
+                  <span className="font-mono text-slate-600">{fmt.dollar(prosAdjVal, true)}</span>
+                </div>
+              )}
+              <div className="flex justify-between items-baseline pt-1 mt-1 border-t border-slate-300 font-bold">
+                <span className="text-slate-900">
+                  <InfoTooltip term="trade_value">Trade Value</InfoTooltip>
+                </span>
+                <span
+                  className={`font-mono text-xs ${
+                    tradeValue >= 0 ? 'text-emerald-700' : 'text-red-700'
+                  }`}
+                >
+                  {fmt.dollar(tradeValue, true)}
+                </span>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
 
-      {/* Single Clean Trade Value Waterfall Breakdown */}
-      {primaryRows.length > 0 && totals.hasBreakdown && tradeValue != null && (
-        <div className="border border-slate-200 rounded-sm bg-slate-50/50 p-4">
-          <div className="flex flex-wrap items-baseline justify-between gap-2 pb-2.5 mb-3 border-b border-slate-200">
-            <div>
-              <h3 className="text-xs font-bold uppercase tracking-wider text-slate-800">
-                How Trade Value Is Built
-              </h3>
-              <p className="text-[11px] text-slate-500 mt-0.5">
-                Step-by-step bridge from {yrsCtrl}y projected on-field value &amp; contract cost to Trade Value.
-              </p>
-            </div>
-            {tradeValueP10 != null && tradeValueP90 != null && (
-              <div className="flex items-center gap-3 text-[11px] text-slate-600 tabular-nums">
-                <span>
-                  <span className="text-slate-400 uppercase text-[10px] font-semibold mr-1">Floor</span>
-                  <strong className="font-mono text-slate-700">{fmt.dollar(tradeValueP10, true)}</strong>
-                </span>
-                {tradeValueP50 != null && (
-                  <span>
-                    <span className="text-slate-400 uppercase text-[10px] font-semibold mr-1">Median</span>
-                    <strong className="font-mono text-slate-700">{fmt.dollar(tradeValueP50, true)}</strong>
-                  </span>
-                )}
-                <span>
-                  <span className="text-slate-400 uppercase text-[10px] font-semibold mr-1">Ceiling</span>
-                  <strong className="font-mono text-slate-700">{fmt.dollar(tradeValueP90, true)}</strong>
-                </span>
-              </div>
-            )}
-          </div>
-
-          <div className="max-w-lg space-y-1.5 text-xs tabular-nums">
-            <div className="flex justify-between items-baseline py-0.5">
-              <span className="text-slate-700">
-                <InfoTooltip term="raw_production_value">
-                  Projected On-Field Value ({yrsCtrl}y · {totals.war.toFixed(1)} WAR)
-                </InfoTooltip>
-              </span>
-              <span className="font-mono font-medium text-slate-900">{fmt.dollar(totals.rawProd)}</span>
-            </div>
-            <div className="flex justify-between items-baseline py-0.5">
-              <span className="text-slate-700">
-                <InfoTooltip term="raw_salary_cost">Scheduled Salary / Arb Cost</InfoTooltip>
-              </span>
-              <span className="font-mono font-medium text-slate-700">
-                {totals.rawSal > 0 ? `-${fmt.dollar(totals.rawSal)}` : fmt.dollar(0)}
-              </span>
-            </div>
-            <div className="flex justify-between items-baseline py-1 border-t border-slate-200 font-semibold text-slate-900">
-              <span>Raw Control Surplus</span>
-              <span className="font-mono">{fmt.dollar(totals.rawSurplus, true)}</span>
-            </div>
-
-            {Math.abs(totals.netPvAdj) >= 50_000 && (
-              <div className="flex justify-between items-baseline py-0.5">
-                <span className="text-slate-600">
-                  <InfoTooltip term="tv_discount_adj">Future-Year Discounting</InfoTooltip>
-                </span>
-                <span className="font-mono text-slate-700">{fmt.dollar(totals.netPvAdj, true)}</span>
-              </div>
-            )}
-            {Math.abs(totals.riskAndOptAdj) >= 50_000 && (
-              <div className="flex justify-between items-baseline py-0.5">
-                <span className="text-slate-600">
-                  <InfoTooltip term="tv_risk_adj">Risk &amp; Contract Options</InfoTooltip>
-                </span>
-                <span className="font-mono text-slate-700">{fmt.dollar(totals.riskAndOptAdj, true)}</span>
-              </div>
-            )}
-            {hasProspectBlend && (
-              <div className="flex justify-between items-baseline py-0.5">
-                <span className="text-slate-600">
-                  <InfoTooltip term="tv_prospect_adj">Prospect Value Blend</InfoTooltip>
-                </span>
-                <span className="font-mono text-slate-700">{fmt.dollar(prosAdjVal, true)}</span>
-              </div>
-            )}
-
-            <div className="flex justify-between items-baseline pt-2 mt-1 border-t border-slate-300 font-bold">
-              <span className="text-slate-900">
-                <InfoTooltip term="trade_value">Trade Value</InfoTooltip>
-              </span>
-              <span
-                className={`font-mono text-sm ${
-                  tradeValue >= 0 ? 'text-emerald-700' : 'text-red-700'
-                }`}
-              >
-                {fmt.dollar(tradeValue, true)}
-              </span>
-            </div>
-          </div>
-        </div>
-      )}
-
       {/* Expandable Year-by-Year Control Valuation Table */}
-      {primaryRows.length > 0 && (
-        <div>
-          <button
-            onClick={() => setTableOpen(!tableOpen)}
-            className="inline-flex items-center gap-1.5 text-xs font-semibold text-accent-blue hover:text-navy-700 transition-colors"
-          >
-            <span>
-              {tableOpen
-                ? 'Hide year-by-year valuation breakdown'
-                : `Show year-by-year valuation breakdown (${primaryRows.length} ${
-                    primaryRows.length === 1 ? 'year' : 'years'
-                  })`}
-            </span>
-            <svg
-              className={`w-3.5 h-3.5 transition-transform duration-150 ${tableOpen ? 'rotate-180' : ''}`}
-              fill="none"
-              viewBox="0 0 24 24"
-              stroke="currentColor"
-              strokeWidth={2}
-            >
-              <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
-            </svg>
-          </button>
-
-          {tableOpen && (
-            <div className="overflow-x-auto border-t border-slate-200 mt-3">
+      {primaryRows.length > 0 && tableOpen && (
+        <div className="overflow-x-auto border-t border-slate-200 pt-2">
               <table className="min-w-full border-collapse text-xs">
                 <thead>
                   <tr className="bg-slate-50 border-b border-slate-200 text-[10px] uppercase tracking-wider text-slate-500">
@@ -676,8 +653,6 @@ const ContractValuationSection: React.FC<{
                   )}
                 </tfoot>
               </table>
-            </div>
-          )}
         </div>
       )}
     </div>
@@ -696,7 +671,7 @@ const CollapsibleSection: React.FC<{
     <section>
       <button
         onClick={() => setOpen(!open)}
-        className="w-full py-2.5 flex items-center justify-between border-t-2 border-navy-700 hover:bg-slate-50/70 transition-colors text-left"
+        className="w-full py-1.5 flex items-center justify-between border-t-2 border-navy-700 hover:bg-slate-50/70 transition-colors text-left"
       >
         <div className="flex items-baseline gap-2.5">
           <h2 className="text-sm font-bold uppercase tracking-wide text-slate-900 font-display">
@@ -816,96 +791,59 @@ const MiniScoutingProfile: React.FC<{
   const hasBlend = prospectAdj != null && Math.abs(prospectAdj) >= 50_000;
 
   return (
-    <div className="border border-slate-200 rounded-sm bg-slate-50/60 px-4 py-3.5 space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-200/80">
-        <div className="flex flex-wrap items-baseline gap-2">
-          <h2 className="text-xs font-bold uppercase tracking-wider text-slate-900">
-            {latestYear ? `${latestYear} ` : ''}Prospect Scouting Profile
-          </h2>
-          {hasBlend && (
-            <span className="text-[11px] font-mono text-slate-600 tabular-nums">
-              · Prospect Value Blend {fmt.dollar(prospectAdj, true)}
-            </span>
-          )}
-        </div>
-        {history.length > 1 && (
-          <a
-            href="#sec-milb"
-            className="text-[11px] font-semibold text-accent-blue hover:text-navy-700 transition-colors"
-          >
-            Full scouting history &darr;
-          </a>
-        )}
-      </div>
-
-      {/* Headline Ranks + Tool Grades */}
-      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2.5">
-        <div className="flex items-center gap-5 flex-wrap tabular-nums">
-          <div>
-            <span className="text-[10px] uppercase tracking-wider text-slate-500 font-semibold block">
-              FV
-            </span>
-            <span className={`text-base font-mono ${fvColor(latest?.fv ?? fv)}`}>
-              {latest?.fv ?? fv}
-            </span>
-          </div>
+    <div className="border border-slate-200 rounded-sm bg-slate-50/60 px-3 py-2 text-[11px] tabular-nums space-y-1">
+      {/* Row 1: Scouting Ranks + Compact Inline Tool Grades */}
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-slate-700">
+          <span className="text-[10px] font-bold uppercase tracking-wider text-navy-700">
+            {latestYear ? `${latestYear} ` : ''}Prospect
+          </span>
+          <span className="font-mono font-bold text-slate-900">FV {latest?.fv ?? fv}</span>
           {latest?.top_100 != null && (
-            <div>
-              <span className="text-[10px] uppercase tracking-wider text-slate-500 font-semibold block">
-                Top 100
-              </span>
-              <span className="text-base font-bold font-mono text-slate-900">
-                #{latest.top_100}
-              </span>
-            </div>
+            <span className="font-mono font-semibold text-slate-900">#{latest.top_100} OVR</span>
           )}
           {latest?.org_rank != null && (
-            <div>
-              <span className="text-[10px] uppercase tracking-wider text-slate-500 font-semibold block">
-                Org Rank
-              </span>
-              <span className="text-base font-bold font-mono text-slate-900">
-                #{latest.org_rank}
-              </span>
-            </div>
+            <span className="font-mono text-slate-600">#{latest.org_rank} Org</span>
           )}
           {latest?.trade_value != null && (
-            <div>
-              <span className="text-[10px] uppercase tracking-wider text-slate-500 font-semibold block">
-                List Value
-              </span>
-              <span className="text-base font-bold font-mono text-slate-900">
-                {fmt.dollar(latest.trade_value)}
-              </span>
-            </div>
+            <span className="font-mono text-slate-600">List {fmt.dollar(latest.trade_value)}</span>
+          )}
+          {hasBlend && (
+            <span className="font-mono text-slate-500">
+              (Blend {fmt.dollar(prospectAdj, true)})
+            </span>
           )}
         </div>
 
-        {activeTools.length > 0 && (
-          <div className="flex items-center gap-3 flex-wrap tabular-nums">
-            {activeTools.map((t) => (
-              <div
-                key={t.label}
-                className="px-2 py-1 rounded-xs bg-white border border-slate-200 flex items-baseline gap-1.5"
-              >
-                <span className="text-[10px] uppercase tracking-wider text-slate-500 font-semibold">
-                  {t.label}
-                </span>
-                <span className={`text-xs font-mono ${gradeColor(t.val)}`}>{t.val}</span>
-              </div>
-            ))}
-          </div>
-        )}
+        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
+          {activeTools.length > 0 && (
+            <span className="text-slate-600 font-mono">
+              {activeTools.map((t, i) => (
+                <React.Fragment key={t.label}>
+                  {i > 0 && <span className="text-slate-300 mx-1">·</span>}
+                  <span className="text-slate-400">{t.label}</span>{' '}
+                  <span className={gradeColor(t.val)}>{t.val}</span>
+                </React.Fragment>
+              ))}
+            </span>
+          )}
+          {history.length > 1 && (
+            <a
+              href="#sec-milb"
+              className="text-[10px] font-semibold text-accent-blue hover:text-navy-700"
+            >
+              History &darr;
+            </a>
+          )}
+        </div>
       </div>
 
-      {/* Most Recent MiLB Stat Line(s) */}
+      {/* Row 2: Most Recent MiLB Stat Line(s) */}
       {!is_pitcher && recentHitRows.length > 0 && (
-        <div className="pt-2 border-t border-slate-200/70 space-y-1 text-xs tabular-nums">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-0.5 pt-1 border-t border-slate-200/70 text-slate-700">
           {recentHitRows.map((r, i) => (
-            <div key={`${r.season}-${r.level}-${i}`} className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-slate-700">
-              <span className="font-semibold text-slate-900 font-mono text-[11px]">
-                {r.season} {r.level}
-              </span>
+            <span key={`${r.season}-${r.level}-${i}`} className="inline-flex items-center gap-1.5">
+              <strong className="font-mono text-slate-900">{r.season} {r.level}</strong>
               <span>{r.pa} PA</span>
               {r.avg != null && r.obp != null && r.slg != null && (
                 <span className="font-mono text-slate-900">
@@ -914,30 +852,23 @@ const MiniScoutingProfile: React.FC<{
                 </span>
               )}
               {r.hr != null && <span>{r.hr} HR</span>}
-              {r.sb != null && r.sb > 0 && <span>{r.sb} SB</span>}
-              {r.wrc_plus != null && (
-                <span className="font-semibold text-slate-900">{Math.round(r.wrc_plus)} wRC+</span>
-              )}
-            </div>
+              {r.wrc_plus != null && <strong className="text-slate-900">{Math.round(r.wrc_plus)} wRC+</strong>}
+            </span>
           ))}
         </div>
       )}
 
       {is_pitcher && recentPitRows.length > 0 && (
-        <div className="pt-2 border-t border-slate-200/70 space-y-1 text-xs tabular-nums">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-0.5 pt-1 border-t border-slate-200/70 text-slate-700">
           {recentPitRows.map((r, i) => (
-            <div key={`${r.season}-${r.level}-${i}`} className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-slate-700">
-              <span className="font-semibold text-slate-900 font-mono text-[11px]">
-                {r.season} {r.level}
-              </span>
+            <span key={`${r.season}-${r.level}-${i}`} className="inline-flex items-center gap-1.5">
+              <strong className="font-mono text-slate-900">{r.season} {r.level}</strong>
               {r.ip != null && <span>{r.ip.toFixed(1)} IP</span>}
-              {r.era != null && (
-                <span className="font-mono font-semibold text-slate-900">{r.era.toFixed(2)} ERA</span>
-              )}
+              {r.era != null && <strong className="font-mono text-slate-900">{r.era.toFixed(2)} ERA</strong>}
               {r.fip != null && <span className="font-mono">{r.fip.toFixed(2)} FIP</span>}
               {r.k_9 != null && <span>{r.k_9.toFixed(1)} K/9</span>}
               {r.bb_9 != null && <span>{r.bb_9.toFixed(1)} BB/9</span>}
-            </div>
+            </span>
           ))}
         </div>
       )}
@@ -1475,8 +1406,8 @@ const PlayerDetails: React.FC = () => {
        *  ════════════════════════════════════════════════════ */}
       <div className="bg-slate-50 border-b border-slate-200">
         <div className="h-1 w-full" style={{ backgroundColor: colors.primary }} />
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-5">
-          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-3">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
             {/* Left: Identity */}
             <div className="flex items-start gap-4 sm:gap-5 min-w-0">
               <PlayerHeadshot mlbId={player.mlbam_id} name={player.name} />
@@ -1708,7 +1639,7 @@ const PlayerDetails: React.FC = () => {
       {/* ════════════════════════════════════════════════════
        *  MAIN BODY SECTIONS (FLAT EDITORIAL LAYOUT)
        *  ════════════════════════════════════════════════════ */}
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 py-7 space-y-9">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 py-4 space-y-5">
         {/* Mini Scouting Profile at Top for Prospect-Influenced Players */}
         {showMiniScoutingTop && player.prospectData && (
           <MiniScoutingProfile
