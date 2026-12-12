@@ -1383,23 +1383,62 @@ def calculate_trade_values(
     result.loc[sim_unc_mask, "war_p90"] = result.loc[sim_unc_mask, "_war_p90"]
     result.loc[sim_unc_mask, "proj_accuracy_prob"] = result.loc[sim_unc_mask, "_proj_acc"]
 
-    # Analytical fallback for post-FA & Free Agent future projection years so every
-    # projected season (2027+) has a smooth, horizon-widening 80% range & accuracy prob
+    # Analytical continuation for post-FA & Free Agent future projection years:
+    # anchor post-FA years to each player's last simulated year's empirical spread
+    # so there is zero jump at the Free Agency boundary, then grow smoothly with horizon.
     rem_unc_mask = fut_proj_mask & result["WAR"].notna() & result["war_p10"].isna()
     if rem_unc_mask.any():
+        # Build per-player anchor from last simulated future year (year, half_width_sigma)
+        sim_rows = result.loc[sim_unc_mask, ["mlbam_id", "Year", "war_p10", "war_p90"]].sort_values("Year")
+        last_sim = sim_rows.groupby("mlbam_id", as_index=True).last()
+        anchor_yr_map = last_sim["Year"].to_dict()
+        anchor_sig_map = (
+            np.maximum(0.25, (last_sim["war_p90"] - last_sim["war_p10"]) / (2.0 * 1.28155))
+        ).to_dict()
+
         rem_slice = result.loc[rem_unc_mask]
-        h_arr = np.maximum(1.0, (rem_slice["Year"].astype(float) - float(current_year)).to_numpy())
-        h_mult = np.sqrt(1.0 + 0.16 * np.maximum(0.0, h_arr - 1.0))
-        r_series = rem_slice[role_col].fillna("Batter").astype(str) if role_col in rem_slice.columns else pd.Series("Batter", index=rem_slice.index)
-        base_s = np.where(r_series == "RP", mc_cfg.SIGMA_ESTABLISHED["RP"], np.where(r_series == "SP", mc_cfg.SIGMA_ESTABLISHED["SP"], mc_cfg.SIGMA_ESTABLISHED["Batter"]))
+        pids_rem = rem_slice["mlbam_id"].to_numpy()
+        yrs_rem = rem_slice["Year"].astype(float).to_numpy()
         w_arr = pd.to_numeric(rem_slice["WAR"], errors="coerce").fillna(0.0).to_numpy()
+        r_series = (
+            rem_slice[role_col].fillna("Batter").astype(str)
+            if role_col in rem_slice.columns
+            else pd.Series("Batter", index=rem_slice.index)
+        )
+        base_s = np.where(
+            r_series == "RP",
+            mc_cfg.SIGMA_ESTABLISHED["RP"],
+            np.where(r_series == "SP", mc_cfg.SIGMA_ESTABLISHED["SP"], mc_cfg.SIGMA_ESTABLISHED["Batter"]),
+        )
         scale_w = np.where(r_series == "RP", 1.4, 2.8)
         t_mod = 0.55 + 0.45 * np.clip(np.maximum(w_arr, 0.0) / scale_w, 0.0, 1.0)
-        s_eff = np.maximum(0.20, base_s * t_mod * h_mult)
         tol_arr = np.where(r_series == "RP", 0.5, 1.0)
+
+        s_eff = np.empty(len(rem_slice), dtype=float)
+        for k in range(len(rem_slice)):
+            pid_k = pids_rem[k]
+            yr_k = yrs_rem[k]
+            if pid_k in anchor_sig_map and yr_k > anchor_yr_map[pid_k]:
+                dt = max(1.0, yr_k - float(anchor_yr_map[pid_k]))
+                # Continue widening smoothly from the last simulated year's std
+                s_eff[k] = float(anchor_sig_map[pid_k]) * math.sqrt(1.0 + 0.14 * dt)
+            else:
+                h_k = max(1.0, yr_k - float(current_year))
+                s_eff[k] = max(0.20, float(base_s[k]) * float(t_mod[k]) * math.sqrt(1.0 + 0.16 * max(0.0, h_k - 1.0)))
+
         result.loc[rem_unc_mask, "war_p10"] = np.round(np.maximum(-1.5, w_arr - 1.28155 * s_eff), 2)
         result.loc[rem_unc_mask, "war_p90"] = np.round(w_arr + 1.28155 * s_eff, 2)
-        result.loc[rem_unc_mask, "proj_accuracy_prob"] = np.round(np.clip(2.0 * ndtr(tol_arr / s_eff) - 1.0, 0.05, 0.95), 3)
+        result.loc[rem_unc_mask, "proj_accuracy_prob"] = np.round(
+            np.clip(2.0 * ndtr(tol_arr / s_eff) - 1.0, 0.05, 0.95), 3
+        )
+
+    # Enforce monotonic non-increasing confidence across future years per player
+    # (further-out projections can never have higher confidence than nearer years)
+    fut_conf_mask = fut_proj_mask & result["proj_accuracy_prob"].notna()
+    if fut_conf_mask.any():
+        fc = result.loc[fut_conf_mask, ["mlbam_id", "Year", "proj_accuracy_prob"]].sort_values(["mlbam_id", "Year"])
+        mono_acc = fc.groupby("mlbam_id")["proj_accuracy_prob"].cummin()
+        result.loc[mono_acc.index, "proj_accuracy_prob"] = np.round(mono_acc, 3)
 
     result = result.drop(columns=[
         "_tv", "_p10", "_p50", "_p90", "_prospect_adj",
