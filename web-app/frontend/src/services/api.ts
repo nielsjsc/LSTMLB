@@ -800,6 +800,46 @@ export interface MiLBStatsResponse {
   pitching: MiLBPitchingSeason[];
 }
 
+export interface MlbTeamSplit {
+  season: number;
+  team: string;
+  split_order: number;
+  g: number | null;
+  gs: number | null;
+  pa: number | null;
+  ip: number | null;
+  avg: number | null;
+  obp: number | null;
+  slg: number | null;
+  ops: number | null;
+  hr: number | null;
+  r: number | null;
+  rbi: number | null;
+  sb: number | null;
+  woba: number | null;
+  wrc_plus: number | null;
+  bb_pct: number | null;
+  k_pct: number | null;
+  era: number | null;
+  fip: number | null;
+  hr_9: number | null;
+  war: number | null;
+}
+
+export interface MlbTeamSplitsResponse {
+  hitting: MlbTeamSplit[];
+  pitching: MlbTeamSplit[];
+}
+
+export const getPlayerTeamSplits = async (playerId: number): Promise<MlbTeamSplitsResponse> => {
+  const url = `${API_BASE}/players/${playerId}/team-splits`;
+  const response = await fetch(url, { headers: createApiHeaders() });
+  if (!response.ok) {
+    return { hitting: [], pitching: [] };
+  }
+  return response.json();
+};
+
 export const getProspectMiLBStats = async (prospectId: number): Promise<MiLBStatsResponse> => {
   const url = `${API_BASE}/prospects/${prospectId}/milb-stats`;
   const response = await fetch(url, { headers: createApiHeaders() });

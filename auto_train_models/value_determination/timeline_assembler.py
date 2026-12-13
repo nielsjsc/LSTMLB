@@ -15,7 +15,7 @@ from typing import Optional
 import numpy as np
 import pandas as pd
 
-from core.player_utils import normalize_team_code
+from core.player_utils import normalize_team_code, normalize_team_display
 from core.name_utils import name_key as _name_key_fn
 from .config import CURRENT_YEAR, Config, HITTER_COLUMNS, PITCHER_COLUMNS, logger
 from .dollar_valuation import calculate_production_value
@@ -135,7 +135,7 @@ def integrate_historical_stats(
     historical["Status"] = "NA"
     historical["Normalized_Status"] = "NA"
     historical["Payroll"] = np.nan
-    historical["Team"] = historical["Team"].map(normalize_team_code)
+    historical["Team"] = historical["Team"].map(normalize_team_display)
 
     historical["production_value"] = [
         calculate_production_value(w, int(y), player_role=r)
@@ -347,6 +347,6 @@ def assemble_player_timeline(
     if "OBP" in result.columns and "SLG" in result.columns:
         result["OPS"] = (result["OBP"] + result["SLG"]).round(3)
 
-    result["Team"] = result["Team"].map(normalize_team_code)
+    result["Team"] = result["Team"].map(normalize_team_display)
     
     return result

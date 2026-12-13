@@ -1420,6 +1420,27 @@ async def _fetch_transactions(mlb_id: int) -> List[Dict[str, Any]]:
     return raw
 
 
+@router.get("/{player_id}/team-splits")
+def get_player_team_splits(player_id: str, db: Session = Depends(get_db)):
+    """Return per-team MLB hitting & pitching splits for multi-team seasons."""
+    from app.models.mlb_team_split import MlbTeamSplit
+
+    try:
+        mid = int(player_id)
+    except (ValueError, TypeError):
+        return {"hitting": [], "pitching": []}
+
+    rows = (
+        db.query(MlbTeamSplit)
+        .filter(MlbTeamSplit.mlbam_id == mid)
+        .order_by(MlbTeamSplit.season.asc(), MlbTeamSplit.split_order.asc())
+        .all()
+    )
+    hitting = [r.to_dict() for r in rows if r.stat_type == "hitting"]
+    pitching = [r.to_dict() for r in rows if r.stat_type == "pitching"]
+    return {"hitting": hitting, "pitching": pitching}
+
+
 @router.get("/{player_id}/milb-stats")
 def get_player_milb_stats(player_id: str, db: Session = Depends(get_db)):
     """Return all MiLB hitting & pitching stats for a player natively by mlbam_id."""

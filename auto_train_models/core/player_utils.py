@@ -66,6 +66,22 @@ def normalize_team_code(team: object, default: str = "FA") -> str:
     return CANONICAL_TEAM_CODES.get(cleaned, cleaned[:3] if len(cleaned) >= 2 else default)
 
 
+def normalize_team_display(team: object, default: str = "FA") -> str:
+    """Normalize team code while preserving multi-team historical splits like ``'CHC/NYM'``."""
+    if team is None or (isinstance(team, float) and pd.isna(team)):
+        return default
+    cleaned = str(team).strip().upper()
+    if not cleaned or cleaned in ("NAN", "NONE"):
+        return default
+    if "/" in cleaned:
+        parts = [normalize_team_code(p, default="") for p in cleaned.split("/")]
+        parts = [p for p in parts if p]
+        # Deduplicate while preserving chronological order
+        dedup = list(dict.fromkeys(parts))
+        return "/".join(dedup) if dedup else default
+    return normalize_team_code(cleaned, default=default)
+
+
 def extract_mlbam_from_url(url: object) -> Optional[int]:
     """Extract integer ``mlbam_id`` from an MLB.com prospect URL."""
     if url is None or not isinstance(url, str) or pd.isna(url):

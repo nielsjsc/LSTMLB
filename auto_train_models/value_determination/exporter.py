@@ -14,7 +14,7 @@ from typing import Optional
 
 import pandas as pd
 
-from core.player_utils import normalize_team_code
+from core.player_utils import normalize_team_code, normalize_team_display
 from .config import logger
 
 # Map internal upstream stat/metadata columns to canonical snake_case CSV columns
@@ -151,7 +151,7 @@ def export_value_data(
     export_df = export_df.dropna(subset=["mlbam_id"]).copy()
     export_df["mlbam_id"] = export_df["mlbam_id"].astype(int)
 
-    export_df["team"] = export_df["team"].map(normalize_team_code)
+    export_df["team"] = export_df["team"].map(normalize_team_display)
 
     if "player_role" not in export_df.columns:
         export_df["player_role"] = export_df.get("position_group", "Batter")

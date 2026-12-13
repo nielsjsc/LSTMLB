@@ -7,6 +7,7 @@ import {
   getPlayerInfo,
   getPlayerPastTrades,
   getPlayerMiLBStats,
+  getPlayerTeamSplits,
   getPlayerFieldingStats,
   PlayerStats,
 } from '../../services/api';
@@ -16,6 +17,7 @@ import type {
   PlayerInfo,
   PastTradeDetail,
   MiLBStatsResponse,
+  MlbTeamSplitsResponse,
   ProspectDetailHistory,
   FieldingStat,
 } from '../../services/api';
@@ -992,6 +994,7 @@ const PlayerDetails: React.FC = () => {
   const [playerInfo, setPlayerInfo] = useState<PlayerInfo | null>(null);
   const [pastTrades, setPastTrades] = useState<PastTradeDetail[]>([]);
   const [milbStats, setMilbStats] = useState<MiLBStatsResponse | null>(null);
+  const [teamSplits, setTeamSplits] = useState<MlbTeamSplitsResponse | null>(null);
   const [fieldingStats, setFieldingStats] = useState<FieldingStat[]>([]);
   const [compareOpen, setCompareOpen] = useState(false);
 
@@ -1023,6 +1026,7 @@ const PlayerDetails: React.FC = () => {
     getPlayerInfo(id).then(setPlayerInfo).catch(() => setPlayerInfo(null));
     getPlayerPastTrades(id).then((r) => setPastTrades(r.trades)).catch(() => setPastTrades([]));
     getPlayerMiLBStats(id).then(setMilbStats).catch(() => setMilbStats(null));
+    getPlayerTeamSplits(id).then(setTeamSplits).catch(() => setTeamSplits(null));
     getPlayerFieldingStats(id).then(setFieldingStats).catch(() => setFieldingStats([]));
   }, [player?.mlbam_id, playerId]);
 
@@ -1610,6 +1614,7 @@ const PlayerDetails: React.FC = () => {
                   <CombinedHittingTable
                     data={historicalHitting}
                     milbData={milbStats?.hitting}
+                    teamSplits={teamSplits?.hitting}
                     showCareerTotals
                   />
                 </CollapsibleSection>
@@ -1637,6 +1642,7 @@ const PlayerDetails: React.FC = () => {
                   <CombinedPitchingTable
                     data={historicalPitching}
                     milbData={milbStats?.pitching}
+                    teamSplits={teamSplits?.pitching}
                     showCareerTotals
                     defaultSortDirection="desc"
                   />

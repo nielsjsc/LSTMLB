@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import InfoTooltip from '../../InfoTooltip';
-import type { MiLBPitchingSeason } from '../../../services/api';
+import type { MiLBPitchingSeason, MlbTeamSplit } from '../../../services/api';
 import { groupMiLBPitchingBySeason, MILB_LEVEL_ORDER } from '../../../utils/milbRollup';
 
 interface CombinedPitchingTableProps {
@@ -34,6 +34,7 @@ interface CombinedPitchingTableProps {
     };
   }>;
   milbData?: MiLBPitchingSeason[];
+  teamSplits?: MlbTeamSplit[];
   dividerYear?: number;
   showCareerTotals?: boolean;
   hideXStats?: boolean;
@@ -64,14 +65,25 @@ interface FormattedPitchingRow extends Record<string, any> {
 const CombinedPitchingTable: React.FC<CombinedPitchingTableProps> = ({
   data,
   milbData,
+  teamSplits,
   showCareerTotals = false,
   hideXStats = false,
 }) => {
   const [showMinors, setShowMinors] = useState(false);
   const [expandedMilbYears, setExpandedMilbYears] = useState<Set<number>>(() => new Set());
+  const [expandedMlbYears, setExpandedMlbYears] = useState<Set<number>>(() => new Set());
 
   const toggleMilbYear = (season: number) => {
     setExpandedMilbYears((prev) => {
+      const next = new Set(prev);
+      if (next.has(season)) next.delete(season);
+      else next.add(season);
+      return next;
+    });
+  };
+
+  const toggleMlbYear = (season: number) => {
+    setExpandedMlbYears((prev) => {
       const next = new Set(prev);
       if (next.has(season)) next.delete(season);
       else next.add(season);
@@ -270,11 +282,66 @@ const CombinedPitchingTable: React.FC<CombinedPitchingTableProps> = ({
     return out;
   }, [milbGroups, expandedMilbYears]);
 
+  const teamSplitsByYear = useMemo(() => {
+    const map = new Map<number, MlbTeamSplit[]>();
+    if (!teamSplits || teamSplits.length === 0) return map;
+    for (const sp of teamSplits) {
+      const arr = map.get(sp.season) ?? [];
+      arr.push(sp);
+      map.set(sp.season, arr);
+    }
+    for (const [yr, arr] of map.entries()) {
+      if (arr.length < 2) map.delete(yr);
+      else arr.sort((a, b) => a.split_order - b.split_order);
+    }
+    return map;
+  }, [teamSplits]);
+
   const sortedData = useMemo((): FormattedPitchingRow[] => {
-    const mlbTagged: FormattedPitchingRow[] = formattedData.map((r) => ({ ...r, _isMilb: false, _levelOrder: 10 }));
-    const combined: FormattedPitchingRow[] = showMinors ? [...mlbTagged, ...milbRows] : mlbTagged;
+    const mlbRows: FormattedPitchingRow[] = [];
+    for (const r of formattedData) {
+      const splits = teamSplitsByYear.get(r.year);
+      const hasMultiTeam = Boolean(splits && splits.length >= 2);
+      const multiLabel = hasMultiTeam
+        ? Array.from(new Set(splits!.map((s) => s.team))).join('/')
+        : r.team;
+      mlbRows.push({
+        ...r,
+        team: hasMultiTeam ? multiLabel : r.team,
+        _isMilb: false,
+        _isMlbMulti: hasMultiTeam,
+        _splitCount: splits?.length ?? 1,
+        _levelOrder: 10,
+      });
+      if (hasMultiTeam && expandedMlbYears.has(r.year)) {
+        splits!.forEach((sp, idx) => {
+          mlbRows.push({
+            year: sp.season,
+            age: r.age,
+            team: sp.team,
+            status: null as any,
+            production_value: null as any,
+            salary_cost: null as any,
+            annual_surplus: null as any,
+            g_pit: (sp.g ?? null) as any,
+            gs: (sp.gs ?? null) as any,
+            ip: (sp.ip ?? null) as any,
+            war_pit: (sp.war ?? null) as any,
+            era: (sp.era ?? null) as any,
+            fip: (sp.fip ?? null) as any,
+            k_pct_pit: (sp.k_pct ?? null) as any,
+            bb_pct_pit: (sp.bb_pct ?? null) as any,
+            hr_9: (sp.hr_9 ?? null) as any,
+            _isMilb: false,
+            _isMlbSplit: true,
+            _levelOrder: 11 + idx,
+          });
+        });
+      }
+    }
+    const combined: FormattedPitchingRow[] = showMinors ? [...mlbRows, ...milbRows] : mlbRows;
     return combined.sort((a, b) => a.year - b.year || (a._levelOrder ?? 10) - (b._levelOrder ?? 10));
-  }, [formattedData, milbRows, showMinors]);
+  }, [formattedData, milbRows, showMinors, teamSplitsByYear, expandedMlbYears]);
 
   const isLeftCol = (key: string) => key === 'year' || key === 'team' || key === 'status';
 
@@ -321,20 +388,33 @@ const CombinedPitchingTable: React.FC<CombinedPitchingTableProps> = ({
             const isMilb = Boolean(row._isMilb);
             const isMilbMulti = Boolean(row._isMilbMulti);
             const isMilbSplit = Boolean(row._isMilbSplit);
-            const isExpanded = isMilbMulti && expandedMilbYears.has(row.year);
+            const isMlbMulti = Boolean(row._isMlbMulti);
+            const isMlbSplit = Boolean(row._isMlbSplit);
+            const isMulti = isMilbMulti || isMlbMulti;
+            const isSplit = isMilbSplit || isMlbSplit;
+            const isExpanded =
+              (isMilbMulti && expandedMilbYears.has(row.year)) ||
+              (isMlbMulti && expandedMlbYears.has(row.year));
+            const handleRowClick = isMilbMulti
+              ? () => toggleMilbYear(row.year)
+              : isMlbMulti
+              ? () => toggleMlbYear(row.year)
+              : undefined;
             return (
             <tr
               key={i}
-              onClick={isMilbMulti ? () => toggleMilbYear(row.year) : undefined}
-              title={isMilbMulti ? `Click to ${isExpanded ? 'collapse' : 'expand'} ${row._splitCount} level splits` : undefined}
+              onClick={handleRowClick}
+              title={
+                isMulti
+                  ? `Click to ${isExpanded ? 'collapse' : 'expand'} ${row._splitCount} ${isMlbMulti ? 'team' : 'level'} splits`
+                  : undefined
+              }
               className={`group text-xs transition-colors ${
-                isMilbSplit
-                  ? 'bg-slate-100/70 text-slate-500 hover:bg-slate-100'
+                isSplit
+                  ? 'bg-slate-100/70 text-slate-600 hover:bg-slate-100'
                   : isMilb
-                  ? `bg-slate-50/90 text-slate-500 hover:bg-slate-100/70 ${isMilbMulti ? 'cursor-pointer select-none' : ''}`
-                  : i % 2 === 0
-                  ? 'bg-white hover:bg-slate-50'
-                  : 'bg-slate-50/40 hover:bg-slate-50'
+                  ? `bg-slate-50/90 text-slate-500 hover:bg-slate-100/70 ${isMulti ? 'cursor-pointer select-none' : ''}`
+                  : `${i % 2 === 0 ? 'bg-white' : 'bg-slate-50/40'} hover:bg-slate-50 ${isMulti ? 'cursor-pointer select-none' : ''}`
               }`}
             >
               {headers.map((header) => {
@@ -344,6 +424,7 @@ const CombinedPitchingTable: React.FC<CombinedPitchingTableProps> = ({
                 const isRpRow = (row.gs ?? 0) === 0 && (row.g_pit ?? 0) > 0;
                 const warTip =
                   !isMilb &&
+                  !isMlbSplit &&
                   (header.key === 'war_pit' || header.key === 'proj_accuracy_prob') &&
                   row.war_range_80
                     ? `${
@@ -355,30 +436,34 @@ const CombinedPitchingTable: React.FC<CombinedPitchingTableProps> = ({
                 return (
                   <td
                     key={header.key}
-                    className={`px-1.5 ${isMilbSplit ? 'py-1' : 'py-1.5'} whitespace-nowrap ${
+                    className={`px-1.5 ${isSplit ? 'py-1' : 'py-1.5'} whitespace-nowrap ${
                       left ? 'text-left' : 'text-right tabular-nums'
                     } ${
                       isMilb
                         ? header.key === 'year'
                           ? 'font-medium text-slate-500'
                           : 'text-slate-500'
+                        : isMlbSplit
+                        ? header.key === 'team'
+                          ? 'font-medium text-slate-700'
+                          : 'text-slate-600'
                         : header.key === 'year' || header.key === 'war_pit'
                         ? 'font-semibold text-slate-900'
                         : 'text-slate-700'
                     } ${
                       isYear
                         ? `sticky left-0 z-[1] shadow-[1px_0_0_rgba(15,23,42,0.06)] ${
-                            isMilbSplit ? 'bg-slate-100/70' : isMilb ? 'bg-slate-50' : i % 2 === 0 ? 'bg-white' : 'bg-[#FBFDFE]'
+                            isSplit ? 'bg-slate-100/70' : isMilb ? 'bg-slate-50' : i % 2 === 0 ? 'bg-white' : 'bg-[#FBFDFE]'
                           } group-hover:bg-slate-50`
                         : ''
                     }`}
                   >
-                    {isYear && isMilbMulti ? (
+                    {isYear && isMulti ? (
                       <span className="inline-flex items-center gap-1">
                         <span className="text-[10px] text-slate-400">{isExpanded ? '▾' : '▸'}</span>
                         <span>{val}</span>
                       </span>
-                    ) : isYear && isMilbSplit ? (
+                    ) : isYear && isSplit ? (
                       <span className="pl-3 text-slate-400">↳</span>
                     ) : warTip ? (
                       <InfoTooltip text={warTip} underline={false}>

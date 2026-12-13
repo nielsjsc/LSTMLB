@@ -59,6 +59,7 @@ from app.models.trade_value_history import TradeValueHistory
 from app.models.statcast_expected import StatcastExpected
 from app.models.spotrac_transaction import SpotracTransaction
 from app.models.fielding_stats import FieldingStats
+from app.models.mlb_team_split import MlbTeamSplit
 from app.config import PROSPECT_YEARS, PROSPECT_DEFAULT_YEAR
 from app.database import SessionLocal, engine, Base
 
@@ -107,6 +108,8 @@ DATA_PATHS: Dict[str, Path] = {
     # ── Fielding ───────────────────────────────────────────────────
     "fielding_historical": PROJECT_ROOT / "data" / "historic_mlb" / "mlb_fielding_data_2000_2025_with_statcast.csv",
     "fielding_projections": PROJECT_ROOT / "data" / "generated" / "value_by_year" / "fielding_projections_complete.csv",
+    # ── Multi-team MLB splits ──────────────────────────────────────
+    "mlb_team_splits": PROJECT_ROOT / "data" / "historic_mlb" / "mlb_team_split_stats.csv",
 }
 
 
@@ -1264,6 +1267,40 @@ class DataLoader:
 
     # ── Legacy shim ───────────────────────────────────────────────────────
 
+    def load_mlb_team_splits(self, csv_path: Path) -> None:
+        """Load per-team MLB split stats for multi-team seasons and update combined team labels."""
+        with _Timer("MLB multi-team splits"):
+            if not csv_path.exists():
+                logger.warning(f"  File not found: {csv_path}")
+                return
+
+            df = pd.read_csv(csv_path, low_memory=False)
+            if df.empty:
+                return
+
+            records = _clean_records(df)
+            n = _bulk_insert(self.db, MlbTeamSplit, records)
+            logger.info(f"    {n:,} multi-team split rows loaded")
+
+            # Ensure historical rows in `players` display all teams (e.g. 'CHC/NYM')
+            multi_label: dict[tuple[int, int], str] = {}
+            for (mid, yr), grp in df.groupby(["mlbam_id", "season"], sort=False):
+                teams = list(dict.fromkeys(str(t) for t in grp.sort_values("split_order")["team"].dropna()))
+                if len(teams) >= 2:
+                    multi_label[(int(mid), int(yr))] = "/".join(teams)
+
+            if multi_label:
+                updated = 0
+                for (mid, yr), lbl in multi_label.items():
+                    res = (
+                        self.db.query(Player)
+                        .filter(Player.mlbam_id == mid, Player.year == yr)
+                        .update({Player.team: lbl}, synchronize_session=False)
+                    )
+                    updated += int(res or 0)
+                self.db.commit()
+                logger.info(f"    Updated {updated:,} multi-team player-season labels (e.g. CHC/NYM)")
+
     def reset_and_load_data(self, players_csv: str, prospects_csv: str = None):
         """Backward-compat wrapper used by ``init_db``."""
         try:
@@ -1375,11 +1412,15 @@ def init_db():
         loader.load_spotrac_transactions(DATA_PATHS["spotrac_transactions"])
 
         # ── 11. Fielding stats (historical + projected) ───────────────────
-        logger.info("\n[11/11] Loading fielding statistics ...")
+        logger.info("\n[11/12] Loading fielding statistics ...")
         loader.load_fielding_stats(
             DATA_PATHS["fielding_historical"],
             DATA_PATHS["fielding_projections"],
         )
+
+        # ── 12. Multi-team MLB split stats ────────────────────────────────
+        logger.info("\n[12/12] Loading multi-team MLB split stats ...")
+        loader.load_mlb_team_splits(DATA_PATHS["mlb_team_splits"])
 
         elapsed = time.perf_counter() - t_total
         logger.info(
