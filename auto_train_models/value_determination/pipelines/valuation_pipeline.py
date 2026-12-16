@@ -275,10 +275,14 @@ def run_valuation_pipeline(
     hist_fielding = load_fielding_history()
     if is_ros and not actual_fielding.empty:
         hist_fielding = pd.concat([hist_fielding, actual_fielding], ignore_index=True)
+    if not hist_fielding.empty and {"mlbam_id", "Season", "Pos"}.issubset(hist_fielding.columns):
+        hist_fielding = hist_fielding.drop_duplicates(subset=["mlbam_id", "Season", "Pos"], keep="last")
 
     hist_batting = load_batting_for_games()
     if is_ros and not actual_batting.empty:
         hist_batting = pd.concat([hist_batting, actual_batting], ignore_index=True)
+    if not hist_batting.empty and {"mlbam_id", "Season"}.issubset(hist_batting.columns):
+        hist_batting = hist_batting.drop_duplicates(subset=["mlbam_id", "Season"], keep="last")
 
     # Once CURRENT_YEAR actuals exist (either mid-season ROS or completed postseason
     # offseason evaluation of CURRENT_YEAR+1+), include CURRENT_YEAR stats when
@@ -361,8 +365,23 @@ def run_valuation_pipeline(
     batter_data = _apply_park_factors_to_batter_predictions(batter_data)
 
     batter_ids = batter_data["mlbam_id"].unique().tolist()
+    # Extract current-year ages and names for injury-aware temporary DH guardrails
+    _bat_first = batter_data.sort_values("Year").drop_duplicates("mlbam_id", keep="first")
+    _bat_ages = {}
+    _bat_names = {}
+    for _, _r in _bat_first.iterrows():
+        _pid = int(_r["mlbam_id"])
+        if "Age" in _r.index and pd.notna(_r["Age"]) and "Year" in _r.index and pd.notna(_r["Year"]):
+            _bat_ages[_pid] = float(_r["Age"]) - (int(_r["Year"]) - CURRENT_YEAR)
+        if "Name" in _r.index and pd.notna(_r["Name"]):
+            _bat_names[_pid] = str(_r["Name"])
     position_profiles = build_position_profiles(
-        hist_fielding, hist_batting, batter_ids, cutoff_year=CURRENT_YEAR
+        hist_fielding,
+        hist_batting,
+        batter_ids,
+        cutoff_year=CURRENT_YEAR,
+        player_ages=_bat_ages,
+        player_names=_bat_names,
     )
     pos_counts = Counter(get_display_position(position_profiles.get(pid)) for pid in batter_ids)
     logger.info("Position distribution: %s", dict(pos_counts.most_common()))

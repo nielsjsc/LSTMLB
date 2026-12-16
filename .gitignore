@@ -17,7 +17,8 @@ auto_train_models/daily_ros/
 # Virtual Environment
 venv/
 env/
-docs/
+docs/*
+!docs/methodology.md
 # Environment files
 .env
 .env.local

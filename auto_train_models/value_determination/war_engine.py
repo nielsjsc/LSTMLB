@@ -330,6 +330,8 @@ def _compute_defensive_from_frv_map(
     predicted_frv: Dict[str, float],
     position_profile: Optional[Dict[str, float]],
     games: float,
+    age: Optional[float] = None,
+    year_offset: int = 0,
 ) -> Tuple[float, float]:
     """Internal helper computing `(fld_value, pos_adjustment)` from `{pos: frv_per_150}`."""
     if not position_profile:
@@ -417,7 +419,10 @@ def _compute_batter_war_from_lookups(
     else:
         bsr = -0.5 * (games / 150.0)
 
-    fld_value, pos_adjustment = _compute_defensive_from_frv_map(frv_map, profile, games)
+    yr_offset = max(0, year - int(Config.Pipeline.CURRENT_YEAR))
+    fld_value, pos_adjustment = _compute_defensive_from_frv_map(
+        frv_map, profile, games, age=age, year_offset=yr_offset
+    )
 
     # Post-age-28 defensive spectrum drift (-0.8 runs/150G per year past 28)
     spectrum_drift = 0.0

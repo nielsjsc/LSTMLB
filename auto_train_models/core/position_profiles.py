@@ -139,18 +139,80 @@ def estimate_missing_frv(
     return estimated
 
 
+import unicodedata
+import re
+
+
+def _normalize_player_name(name: str) -> str:
+    """Normalize player name for matching against injury CSVs."""
+    if not name or not isinstance(name, str):
+        return ""
+    s = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode("ascii")
+    s = re.sub(r"[^a-z0-9 ]", " ", s.lower())
+    s = re.sub(r"\b(jr|sr|ii|iii|iv)\b", "", s)
+    return " ".join(s.split())
+
+
+def load_il_days_by_name_season(data_dir: Optional[Path] = None) -> Dict[Tuple[str, int], int]:
+    """
+    Load total IL days per (normalized_name, season) from data/injury/fangraphs_injury_data.csv.
+    Returns an empty dict if the file is unavailable.
+    """
+    if data_dir is None:
+        path = Path(__file__).resolve().parents[2] / 'data' / 'injury' / 'fangraphs_injury_data.csv'
+    else:
+        path = Path(data_dir) / 'fangraphs_injury_data.csv'
+    if not path.exists():
+        return {}
+    try:
+        df = pd.read_csv(path, low_memory=False)
+    except Exception:
+        return {}
+    if df.empty or 'name' not in df.columns or 'season' not in df.columns:
+        return {}
+    il_map: Dict[Tuple[str, int], int] = {}
+    for _, row in df.iterrows():
+        norm_name = _normalize_player_name(str(row.get('name', '')))
+        if not norm_name:
+            continue
+        try:
+            season = int(row['season'])
+        except (ValueError, TypeError):
+            continue
+        start = pd.to_datetime(row.get('il_retro_date', row.get('injury_date')), errors='coerce')
+        end = pd.to_datetime(row.get('return_date', row.get('eligible_to_return')), errors='coerce')
+        if pd.notna(start) and pd.notna(end):
+            days = max(0, int((end - start).days))
+        elif pd.notna(start):
+            # Season-ending IL stint without explicit return date -> count as >= 30 days
+            days = 30
+        else:
+            days = 15
+        key = (norm_name, season)
+        il_map[key] = il_map.get(key, 0) + days
+    return il_map
+
+
 def build_position_profiles(
     fielding_df: pd.DataFrame,
     batting_df: pd.DataFrame,
     player_ids: list[int],
     cutoff_year: int = 2025,
     min_games: int = 10,
+    player_ages: Optional[Dict[int, float]] = None,
+    player_names: Optional[Dict[int, str]] = None,
+    il_days_lookup: Optional[Dict[Tuple[str, int], int]] = None,
 ) -> Dict[int, Dict[str, float]]:
     """
     Build position profiles for all players from historical fielding data.
     
-    For each player, finds their most recent season with sufficient playing time
-    and calculates the fraction of games started at each position (including DH).
+    For each player, finds their most recent 1-2 qualifying seasons and
+    calculates the fraction of games at each position (including DH).
+    Uses fielding G (not just GS) to avoid counting defensive replacements
+    as DH, while weighting defensive position splits by GS.
+    When `player_ages` is provided, applies an injury-aware temporary DH
+    adjustment for young primary defenders (`Age <= 26.5`, non-C/1B/DH)
+    whose elevated DH share came from an IL-shortened season.
     
     Args:
         fielding_df: Historical fielding data (mlb_fielding_data_2000_2025_with_statcast.csv)
@@ -158,26 +220,49 @@ def build_position_profiles(
         player_ids: List of mlbam_id values to build profiles for
         cutoff_year: Most recent year to consider
         min_games: Minimum total games in a season to use it for the profile
+        player_ages: Optional {mlbam_id: age_at_cutoff} for injury-DH guardrails
+        player_names: Optional {mlbam_id: name} for matching 2025 IL days
+        il_days_lookup: Optional preloaded {(norm_name, season): il_days} dict
         
     Returns:
         Dict mapping mlbam_id -> {position: fraction} e.g. {27815: {'3B': 0.75, '2B': 0.18, 'DH': 0.07}}
     """
-    # Filter to relevant players and years
+    # Filter to relevant players and years (defensively deduplicated so duplicate
+    # current-season rows can never double-count GS and erase DH shares)
     fld = fielding_df[
         (fielding_df['mlbam_id'].isin(player_ids)) &
         (fielding_df['Season'] <= cutoff_year) &
         (fielding_df['Pos'].isin(DEFENSIVE_POSITIONS))
     ].copy()
+    if not fld.empty:
+        fld = fld.drop_duplicates(subset=['mlbam_id', 'Season', 'Pos'], keep='last')
     
+    bat_cols = ['mlbam_id', 'Season', 'G']
+    if 'Age' in batting_df.columns:
+        bat_cols.append('Age')
+    if 'Name' in batting_df.columns:
+        bat_cols.append('Name')
     bat = batting_df[
         (batting_df['mlbam_id'].isin(player_ids)) &
         (batting_df['Season'] <= cutoff_year)
-    ][['mlbam_id', 'Season', 'G']].copy()
+    ][bat_cols].copy()
+    if not bat.empty:
+        bat = bat.drop_duplicates(subset=['mlbam_id', 'Season'], keep='last')
+    
+    if il_days_lookup is None and (player_ages is not None or 'Age' in bat.columns):
+        il_days_lookup = load_il_days_by_name_season()
     
     profiles = {}
     
     for pid in player_ids:
-        profile = _build_single_profile(fld, bat, pid, cutoff_year, min_games)
+        p_age = player_ages.get(pid) if player_ages is not None else None
+        p_name = player_names.get(pid) if player_names is not None else None
+        profile = _build_single_profile(
+            fld, bat, pid, cutoff_year, min_games,
+            player_age=p_age,
+            player_name=p_name,
+            il_days_lookup=il_days_lookup,
+        )
         if profile:
             profiles[pid] = profile
     
@@ -190,11 +275,14 @@ def _build_single_profile(
     player_id: int,
     cutoff_year: int,
     min_games: int,
+    player_age: Optional[float] = None,
+    player_name: Optional[str] = None,
+    il_days_lookup: Optional[Dict[Tuple[str, int], int]] = None,
 ) -> Optional[Dict[str, float]]:
     """
     Build position profile for a single player.
     
-    Looks at their most recent season with >= min_games total batting games.
+    Looks at their most recent 1-2 seasons with >= min_games total batting games.
     Falls back to earlier seasons if the most recent one is too small (injury year).
     """
     player_bat = bat[bat['mlbam_id'] == player_id].sort_values('Season', ascending=False)
@@ -203,7 +291,15 @@ def _build_single_profile(
     if player_bat.empty:
         return None
     
-    # Try the most recent season first, then fall back to earlier ones
+    norm_name = _normalize_player_name(player_name or "")
+    if not norm_name and 'Name' in player_bat.columns:
+        first_name = player_bat['Name'].dropna()
+        if not first_name.empty:
+            norm_name = _normalize_player_name(str(first_name.iloc[0]))
+    
+    # Blend trailing 1-2 qualifying seasons (0.65 / 0.35 recency weights) so C/DH
+    # and multi-position shares are stable and reflect actual defensive usage.
+    season_profiles: List[Dict[str, float]] = []
     for _, bat_row in player_bat.iterrows():
         season = int(bat_row['Season'])
         total_games = int(bat_row['G'])
@@ -213,30 +309,89 @@ def _build_single_profile(
         
         season_fld = player_fld[player_fld['Season'] == season]
         
-        # Build profile from this season's fielding GS
-        profile = {}
+        # Build defensive shares from GS (fallback to G if GS==0), while using
+        # total fielding G to infer DH games so defensive replacements are not
+        # misclassified as DH.
+        gs_by_pos: Dict[str, float] = {}
+        g_by_pos: Dict[str, float] = {}
         total_field_gs = 0
+        total_field_g = 0
         
         for _, fld_row in season_fld.iterrows():
             pos = fld_row['Pos']
-            gs = int(fld_row.get('GS', fld_row.get('G', 0)))
-            if gs > 0:
-                profile[pos] = gs
-                total_field_gs += gs
+            raw_g = fld_row.get('G', 0)
+            raw_gs = fld_row.get('GS', raw_g)
+            g_val = int(raw_g) if pd.notna(raw_g) else 0
+            gs_val = int(raw_gs) if pd.notna(raw_gs) else g_val
+            if gs_val > 0:
+                gs_by_pos[pos] = gs_by_pos.get(pos, 0.0) + gs_val
+                total_field_gs += gs_val
+            if g_val > 0:
+                g_by_pos[pos] = g_by_pos.get(pos, 0.0) + g_val
+                total_field_g += g_val
         
-        # Infer DH games
-        dh_games = max(0, total_games - total_field_gs)
+        # Infer DH games using total games fielded (G) rather than GS
+        dh_games = max(0, total_games - total_field_g)
+        def_games = max(0, total_games - dh_games)
+        
+        profile: Dict[str, float] = {}
+        if def_games > 0:
+            if total_field_gs > 0:
+                for pos, gs_val in gs_by_pos.items():
+                    profile[pos] = def_games * (gs_val / total_field_gs)
+            elif total_field_g > 0:
+                for pos, g_val in g_by_pos.items():
+                    profile[pos] = def_games * (g_val / total_field_g)
         if dh_games > 0:
-            profile['DH'] = dh_games
+            profile['DH'] = float(dh_games)
         
         if not profile:
             continue
         
         # Convert to fractions
         total = sum(profile.values())
-        profile = {pos: games / total for pos, games in profile.items()}
+        season_prof = {pos: games / total for pos, games in profile.items()}
         
-        return profile
+        # Injury-aware temporary DH adjustment for young primary defenders:
+        # Regress excess DH share (> 12%) from IL-shortened seasons back toward
+        # a healthy young-defender baseline (10% DH), preserving C/DH hybrids,
+        # 1B/DH players, and older/chronic DHs untouched.
+        eff_age = player_age
+        if eff_age is None and 'Age' in bat_row.index and pd.notna(bat_row['Age']):
+            eff_age = float(bat_row['Age']) + max(0, cutoff_year - season)
+        
+        dh_frac = season_prof.get('DH', 0.0)
+        def_frac = 1.0 - dh_frac
+        if (
+            eff_age is not None
+            and eff_age <= 26.5
+            and def_frac >= 0.45
+            and dh_frac > 0.12
+        ):
+            def_only = {p: f for p, f in season_prof.items() if p != 'DH'}
+            primary_def = max(def_only, key=def_only.get) if def_only else 'DH'
+            if primary_def not in {'C', '1B', 'DH'}:
+                il_days = il_days_lookup.get((norm_name, season), 0) if (il_days_lookup and norm_name) else 0
+                if il_days >= 20 or total_games <= 105:
+                    new_dh = 0.10 + 0.15 * (dh_frac - 0.10)
+                    scale = (1.0 - new_dh) / def_frac
+                    adjusted = {p: f * scale for p, f in def_only.items()}
+                    adjusted['DH'] = new_dh
+                    season_prof = adjusted
+        
+        season_profiles.append(season_prof)
+        if len(season_profiles) >= 2:
+            break
+    
+    if season_profiles:
+        if len(season_profiles) == 1:
+            return season_profiles[0]
+        blended: Dict[str, float] = {}
+        for prof, wt in zip(season_profiles, (0.65, 0.35)):
+            for pos, frac in prof.items():
+                blended[pos] = blended.get(pos, 0.0) + wt * frac
+        tot_b = sum(blended.values())
+        return {pos: frac / tot_b for pos, frac in blended.items()} if tot_b > 0 else season_profiles[0]
     
     # No usable season found — check if they have any fielding data at all
     # to at least get a position, even from a short stint

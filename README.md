@@ -1,123 +1,129 @@
-# LongBall Analytics
+# BaseballValues
 
-MLB player projection and valuation system. Forecasts performance up to 15 years out, calculates trade value from projected surplus, and powers a full-stack web app with a trade simulator, player projections, and value rankings.
+**Free, open-source, mathematically transparent MLB trade value and 15-year player projection system.**
 
-**Live at [longballhq.xyz](https://longballhq.xyz)**
+[![Live Site](https://img.shields.io/badge/Live-baseballvalues.com-0C2340?style=flat-square)](https://baseballvalues.com)
+[![Trade Simulator](https://img.shields.io/badge/Tool-Trade%20Simulator-E8384F?style=flat-square)](https://baseballvalues.com/tradesimulator)
+[![Technical Reference](https://img.shields.io/badge/Docs-Full%20Methodology-1E3A8A?style=flat-square)](docs/methodology.md)
+[![License: MIT](https://img.shields.io/badge/License-MIT-10B981?style=flat-square)](LICENSE)
 
-## How It Works
+Live at **[baseballvalues.com](https://baseballvalues.com)** · Full mathematical specification in **[docs/methodology.md](docs/methodology.md)**.
 
-### Projection Engine
+---
 
-Seven independent component models project stats year-by-year using the [Marcel method](https://www.tangotiger.net/marcel/) — a proven baseline in sabermetrics:
+## What Makes BaseballValues Different
 
-1. **3-year weighted average** (5/4/3 weights, sample-size adjusted)
-2. **Regression toward league average**
-3. **Empirically-derived aging curves** (calibrated from historical MLB data)
-4. **Year-by-year forward projection** with compounding age adjustments
+- **Exact `$1` Transparent Surplus Bridge:** Every player's Trade Value reconciles to within `$1` across their control window: `PV(Production) − PV(Salary / Arb) + Prospect Blend = Trade Value`, with `Expected`, `P10`, `P50`, and `P90` career distributions.
+- **Causal State-Space Projections (Not Black-Box Neural Nets):** Replaces the legacy LSTM architecture (which overfit noisy baseball rate stats) with an era-neutral **Student-t Robust Kalman Filter**, a **Causal Ridge DAG** with stabilization floors (`BABIP`, `LD%`, `xBABIP`), a **50/50 Ridge + Monotonic GBDT MiLB-to-MLB ensemble**, and reliability-shrunk Marcel fielding/baserunning.
+- **Sattinger-Rosen Scarcity Pricing:** Prices WAR on empirically calibrated convex scarcity curves anchored to 30-club payrolls — asymmetric hedonic `W_econ` (`0.78×` positive positional value, `0.55×` positive fielding, `1.0×` on all negative defense/DH penalties), separate Batter (`$11.2M`, `γ = 1.15`) and SP (`$10.5M`, `γ = 1.13` + `$1.55M` FIP ace kicker) curves, RP leverage/closer convexity, and a smooth two-way (`SP/DH`) roster-slot bonus.
+- **1,000-Path Vectorized Career Monte Carlo (`SEED = 42`):** Simulates correlated career paths using 2015–2026 empirical permanent variance (`w_perm = 0.54` Batters / `0.50` SPs), probabilistic `FV >= 55` 3-regime Boom/Regular/Bust tails calibrated via exact vectorized Newton-Raphson Martingale shifts, `0.0x` pre-arb washout, non-anticipative dynamic arbitration, non-tenders, club options, and asymmetric player opt-outs.
+- **Pure MLBAM Pipeline:** Built directly from MLB Stats API, Baseball Savant Statcast, and 30-club Spotrac contract matrices (with CBA Article XVI escrow accounting for deferred contracts).
 
-| Component | Scope |
-|-----------|-------|
-| Batting | wOBA, wRC+, OBP, SLG, ISO, BABIP, K%, BB% |
-| Pitching (SP) | FIP, ERA, K/9, BB/9, HR/FB, IP |
-| Pitching (RP) | Same core stats, RP-specific playing time |
-| Fielding (IF) | Statcast range/arm/DP runs, reliability-shrunk (α=0.65) |
-| Fielding (OF) | Statcast OAA-based runs (α=0.70) |
-| Fielding (C) | Framing, throwing, blocking runs (α=0.70) |
-| Baserunning | BsR, sprint speed, SB/CS value |
+---
 
-Fielding projections use **reliability shrinkage multipliers** calibrated via out-of-sample grid search on 2016–2025 data. Infield arm runs are near-zero signal (α=0.10); range runs are the most stable.
+## System Architecture
 
-### WAR Calculation
-
-Components are combined into WAR following FanGraphs methodology:
-
-- **Batters**: wRAA + BsR + Fielding + Positional Adjustment, divided by runs-per-win
-- **Pitchers**: FIP-based WAR with dynamic RPW
-
-### Trade Value Pipeline
-
-Trade value = Σ(surplus) over remaining contract years.
-
-**Surplus** = production value − contract cost, where production value uses a **convex WAR model**:
-
-$$value = \alpha \times \max(WAR, 0)^{\beta}$$
-
-Calibrated on historical trades (2014–2024, minimizing median trade imbalance):
-- α ≈ $8.6M, β ≈ 1.18 — meaning star players are valued superlinearly (a 5-WAR player is worth more than five 1-WAR players)
-
-### In-Season Updates
-
-During the season, a daily pipeline blends preseason Marcel projections with actual stats using **Bayesian shrinkage**:
-
-$$\hat{\theta} = \frac{x \cdot n + \mu_0 \cdot n_0}{n + n_0}$$
-
-At 400 PA (batters) or 80 IP (pitchers), the blend is 50/50 between observed and prior. Early in the season, projections dominate; by September, actuals take over.
-
-## Web Application
-
-React 18 + TypeScript frontend, FastAPI + PostgreSQL backend.
-
-- **Trade Simulator** — Evaluate multi-player trades using projected surplus value
-- **Player Projections** — 15-year stat projections with component breakdowns
-- **Trade Value Rankings** — All players ranked by projected surplus
-- **Historical Trade Value Charts** — Track a player's value over their career with transaction annotations
-- **Prospect Valuations** — FV grades converted to dollar values, integrated into trade analysis
-- **Past Trades** — Historical trades re-evaluated with current projections
-
-## Project Structure
-
+```mermaid
+flowchart LR
+    A["MLB Stats API + Statcast<br/>MiLB + Spotrac Contracts"] --> B["Causal Kalman Filter<br/>+ Ridge DAG + MiLB GBDT<br/>+ Marcel FRV / BsR"]
+    B --> C["Individualized Playing Time<br/>G-Based Injury-DH Profiles<br/>+ Park-Neutral fWAR"]
+    C --> D["Sattinger-Rosen Scarcity<br/>Asymmetric W_econ<br/>SP FIP & Two-Way Bonus"]
+    D --> E["1,000-Path Monte Carlo<br/>Empirical w_perm + FV Boom/Bust<br/>Dynamic Arb, Options & Opt-Outs"]
+    E --> F["baseballvalues.com<br/>Rankings, Projections,<br/>Trade Simulator & Past Trades"]
 ```
+
+---
+
+## Repository Structure
+
+```text
 auto_train_models/
-├── configs/             # Per-model configuration (batting, pitching, fielding, baserunning)
-├── core/                # Marcel projections, aging curves, WAR components
-├── value_determination/ # Surplus calculation, contract processing, trade value pipeline
-├── daily_ros/           # In-season Bayesian rest-of-season updates
-├── historical_values/   # Backtesting pipeline (2014–2026)
-└── scripts/             # CLI pipeline orchestration
+├── core/
+│   ├── causal_kalman_projections.py  # Era-neutral Student-t Kalman + Causal Ridge DAG
+│   ├── milb_translations.py          # 50/50 Ridge + Monotonic GBDT MiLB->MLB ensemble
+│   ├── marcel_projections.py         # Reliability-shrunk fielding (0.65x 1-yr) & BsR
+│   ├── position_profiles.py          # G-based multi-position & injury-aware DH profiles
+│   └── park_factors.py               # Savant residual wOBA PF (incl. ATH Sutter Health Park)
+├── value_determination/
+│   ├── config.py                     # All Market, Contract, Monte Carlo & WAR parameters
+│   ├── playing_time.py               # Individualized PA/IP, durability & 1-yr rookie caps
+│   ├── war_engine.py                 # Park-neutral fWAR, wRC+, FIP/ERA & components
+│   ├── monte_carlo_valuation.py      # 1,000-path vectorized career simulator & option solver
+│   ├── prospect_valuation.py         # Closed-form FV x Rank x ETA + zero-inflated lognormal
+│   └── pipelines/                    # Production ROS & historical backtest orchestrators
+└── scripts/
+    └── predict_models.py             # CLI generator for batter, pitcher & fielding projections
 web-app/
-├── backend/             # FastAPI + SQLAlchemy API
-└── frontend/            # React + Vite + TailwindCSS
-data/
-├── generated/           # Pipeline outputs (projections, surplus, trade values)
-└── ...                  # Historical stats, prospects, salary, player registry
+├── backend/                          # FastAPI + SQLAlchemy API
+└── frontend/                         # React 18 + TypeScript + Vite + TailwindCSS
+docs/
+└── methodology.md                    # Complete mathematical specification & worked examples
+tests/
+└── test_v2_valuation.py              # Valuation invariants, option monotonicity & Martingale tests
 ```
 
-## Setup
+---
+
+## Quick Start & Reproducibility
+
+### 1. Environment Setup
 
 ```bash
+python -m venv .venv
+# Windows: .venv\Scripts\activate  |  macOS/Linux: source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
-### Generate Projections
+### 2. Regenerate Projections & ROS Valuations
 
 ```bash
-cd auto_train_models
-python scripts/pipeline.py
+# Generate 15-year batter, pitcher, and fielding projections (2026 cutoff)
+python auto_train_models/scripts/predict_models.py --model-type batter --cutoff-year 2026
+python auto_train_models/scripts/predict_models.py --model-type pitcher --cutoff-year 2026
+python auto_train_models/scripts/predict_models.py --model-type fielding --cutoff-year 2026
+
+# Run full ROS valuation pipeline (fWAR, contracts, 1,000-path Monte Carlo, prospects)
+python -c "import sys; sys.path.insert(0, 'auto_train_models'); from value_determination.pipelines.valuation_pipeline import run_valuation_pipeline; run_valuation_pipeline(mode='ros')"
 ```
 
-Interactive menu: Predict → Combine → Value Determination → Full Pipeline.
-
-### Run the Web App
+### 3. Run Verification Tests
 
 ```bash
-# Backend
+python -m unittest discover -s tests -p "test_v2_valuation.py" -v
+```
+
+### 4. Run the Web App Locally
+
+```bash
+# Backend (FastAPI)
 cd web-app/backend
 uvicorn app.main:app --reload
 
-# Frontend
+# Frontend (React + Vite)
 cd web-app/frontend
 npm install && npm run dev
 ```
 
-## Technical Notes
+---
 
-- Python 3.14, React 18, TypeScript, TailwindCSS
-- No NPV discounting on future surplus (design decision)
-- LSTM architecture exists in `core/model_architecture.py` but is not active — Marcel outperforms on noisy baseball stats
-- Fielding data requires Statcast (2016+); Marcel needs 3 seasons → effective cutoff is 2018
-- Positional adjustments: C +12.5, SS +7.5, CF +2.5, 1B −12.5, DH −17.5 (runs/162G)
+## Key Model Parameters (Live)
+
+| Component | Live Value |
+| :--- | :--- |
+| Discount Rates (`r_prod` / `r_sal`) | `7.0%` production & Arb / `5.5%` guaranteed salary (`4.0%` inflation) |
+| Batter Sattinger-Rosen Curve | `Base = $11.2M`, `γ = 1.15`, `W_slot = 1.15 WAR` |
+| SP Sattinger-Rosen Curve | `Base = $10.5M`, `γ = 1.13`, `W_slot = 1.15 WAR`, FIP ace kicker `$1.55M` below `4.05` |
+| Asymmetric Hedonic `W_econ` | `Off + 0.78·max(Pos, 0) + min(Pos, 0) + 0.55·max(Fld, 0) + min(Fld, 0)` |
+| Two-Way (`SP/DH`) Slot Bonus | Higher of Bat/SP curve + smooth `0.75 WAR` roster-slot reduction |
+| Monte Carlo Paths / Seed | `M = 1,000` (`SEED = 42`), `AR(1) ρ = 0.75`, `λ ∈ [0.04, 0.14]` |
+| Empirical Permanent Share (`w_perm`) | `0.54 -> 0.44` (Batters), `0.50 -> 0.46` (SPs), `0.336` (RPs) |
+| Prospect Debut Blend Window | Linear `w_MLB = clip(vol / V, 0, 1)` over `375 PA` (Bat), `90 IP` (SP), `40 IP` (RP) |
+| Trade Package Consolidation | `Package Gamma = 1.45` (40-man roster consolidation adjustment) |
+
+See **[docs/methodology.md](docs/methodology.md)** for full equations, empirical calibration tables, and 6 complete end-to-end worked player examples reconciling to `$1`.
+
+---
 
 ## License
 
 MIT
-

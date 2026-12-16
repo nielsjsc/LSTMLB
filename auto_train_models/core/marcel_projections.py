@@ -620,10 +620,13 @@ def marcel_fielding_projections(
                 s.get('Inn', 0.0) for s in seasons_data if pd.notna(s.get('Inn'))
             )
             small_sample_scale = _small_sample_reliability_scale(total_actual_inn, group_name)
+            # Single-season rookies get an extra 0.65x defensive reliability shrinkage toward
+            # 0 FRV so one 119-156 game sample doesn't lock in extreme Fld runs for 6-8 years.
+            single_season_mult = 0.65 if len(seasons_data) == 1 else 1.0
             for stat in stats:
                 r_key = curve_key_map[stat] if curve_key_map and stat in curve_key_map else stat
                 alpha = reliability.get(r_key, 1.0)
-                base[stat] *= alpha * small_sample_scale
+                base[stat] *= alpha * small_sample_scale * single_season_mult
 
             # Project forward with aging
             for year_offset in range(1, future_years + 1):

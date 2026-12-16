@@ -1,10 +1,10 @@
-# Contributing to LongBall Analytics
+# Contributing to BaseballValues
 
 ## Areas for Contribution
 
 ### Projection Methodology
 
-The projection engine lives in `auto_train_models/core/marcel_projections.py`. All seven component models use the Marcel method with empirically-derived aging curves.
+The projection engine lives in `auto_train_models/core/causal_kalman_projections.py` (batting/pitching), `auto_train_models/core/milb_translations.py` (MiLB-to-MLB), and `auto_train_models/core/marcel_projections.py` (fielding/baserunning).
 
 Key files:
 - `auto_train_models/configs/` — Per-model configuration (features, regression targets, aging parameters)

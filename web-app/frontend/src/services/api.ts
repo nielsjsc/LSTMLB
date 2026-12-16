@@ -6,7 +6,7 @@ const createApiHeaders = () => {
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
 
-    'User-Agent': 'LongballAnalytics/1.0',
+    'User-Agent': 'BaseballValues/1.0',
   };
   // Attach API key when configured (production)
   const apiKey = import.meta.env.VITE_API_KEY;

@@ -318,8 +318,8 @@ class MarketValuation:
 
     BASE_YEAR = 2026
     INFLATION_RATE = 0.04
-    DISCOUNT_RATE = 0.08                 # Annual time-preference + unmodeled contention-window discount (Monte Carlo already models talent & SP injury risk)
-    GUARANTEED_SALARY_DISCOUNT_RATE = 0.05  # Risk-free / MLB CBT deferral rate for guaranteed Signed / Player Option / Opt-Out cash obligations
+    DISCOUNT_RATE = 0.07                 # Annual time-preference + unmodeled contention-window discount (Monte Carlo already models talent & SP injury risk)
+    GUARANTEED_SALARY_DISCOUNT_RATE = 0.055  # Risk-free / MLB CBT deferral rate for guaranteed Signed / Player Option / Opt-Out cash obligations
 
     # Sag-free base linear $/excess-WAR rates (2026$, calibrated to 2023-2026 FA market)
     RATE_BATTER = 6_400_000.0
@@ -358,13 +358,14 @@ class MarketValuation:
 
     # Empirical SP Sattinger-Rosen Scarcity-Assignment Equilibrium (150 MLB rotation slots)
     # + Run-Prevention Concentration (FIP) kicker (n=85 FA signings, 2023-2026)
-    SATTINGER_SP_BASE_RATE = 10_000_000.0
-    SATTINGER_SP_GAMMA = 1.05
+    SATTINGER_SP_BASE_RATE = 10_500_000.0
+    SATTINGER_SP_GAMMA = 1.13
     SATTINGER_SP_SUPPLY_P = (0.00, 0.25, 0.50, 0.75, 0.90, 0.95, 0.98, 1.00)
     SATTINGER_SP_SUPPLY_W = (1.41, 1.82, 2.20, 3.01, 3.90, 4.41, 4.91, 5.93)
     _sattinger_sp_cache: tuple | None = None
     SP_FIP_PIVOT = 4.05
-    SP_FIP_SLOPE = 1_200_000.0
+    SP_FIP_SLOPE = 1_550_000.0
+    TWO_WAY_SLOT_DISCOUNT = 0.75  # Roster-slot WAR hurdle reduction for true two-way (SP/DH) players
     SP_ACE_PIVOT = 1.60        # Legacy alias
     SP_ACE_RATE = 2_000_000.0
     SP_ACE_BETA = 1.30
@@ -546,12 +547,15 @@ class MarketValuation:
 
         role_u = str(player_role or "Batter").strip().upper()
         w = float(war)
-        w_slot = cls.roster_hurdle(player_role, pt_share=pt_share) * sf
+        tw_slot_disc = float(kwargs.get("two_way_slot_discount", 0.0) or 0.0)
+        w_slot = max(0.0, cls.roster_hurdle(player_role, pt_share=pt_share) - tw_slot_disc) * sf
         s_min = cls.min_salary_for_year(int(year)) * sf
         inflation = (1.0 + cls.INFLATION_RATE) ** (int(year) - cls.BASE_YEAR)
 
         if role_u not in ("SP", "RP"):
-            # Batter hedonic decomposition: Off_WAR (1.00) + Pos_WAR (0.60) + Fld_WAR (0.35)
+            # Asymmetric Batter hedonic decomposition:
+            # Positive Pos_WAR (0.78x) and Fld_WAR (0.55x) take the empirical market haircut,
+            # while negative Pos_WAR (DH/1B) and negative Fld_WAR are NEVER shrunk (1.00x).
             rpw = float(WARConstants.RPW)
             has_fld = fld is not None and not (isinstance(fld, float) and math.isnan(fld))
             has_pos = pos is not None and not (isinstance(pos, float) and math.isnan(pos))
@@ -560,10 +564,16 @@ class MarketValuation:
                 fld_w = float(fld) / rpw
                 pos_w = (float(def_val) - float(fld)) / rpw if has_def else float(pos) / rpw
                 off_w = w - fld_w - pos_w
-                w_econ = off_w + cls.BATTER_POS_WEIGHT * pos_w + cls.BATTER_FLD_WEIGHT * fld_w
+                w_econ = (
+                    off_w
+                    + cls.BATTER_POS_WEIGHT * max(pos_w, 0.0)
+                    + min(pos_w, 0.0)
+                    + cls.BATTER_FLD_WEIGHT * max(fld_w, 0.0)
+                    + min(fld_w, 0.0)
+                )
             elif has_def:
                 def_w = float(def_val) / rpw
-                w_econ = (w - def_w) + cls.BATTER_DEF_FALLBACK_WEIGHT * def_w
+                w_econ = (w - def_w) + cls.BATTER_DEF_FALLBACK_WEIGHT * max(def_w, 0.0) + min(def_w, 0.0)
             else:
                 w_econ = w
 
@@ -686,11 +696,11 @@ class MonteCarloConfig:
         "RP": 100.0,
     }
     BASE_RISK_AVERSION = 0.04      # Mild baseline GM aversion to downside NPV volatility
-    EPISTEMIC_RISK_AVERSION = 0.42 # Additional downside semideviation discount for unproven talent
-    EPISTEMIC_RATE_SPREAD = {      # Risk spread for unproven MLB volume (wider uncertainty on <1,000 PA rookies)
-        "Batter": 0.06,
-        "SP": 0.06,
-        "RP": 0.06,
+    EPISTEMIC_RISK_AVERSION = 0.10 # Capped downside semideviation discount for unproven talent (max lambda = 0.14)
+    EPISTEMIC_RATE_SPREAD = {      # Flat r_prod = 8.0% across all players (epistemic risk priced once in MC + lambda)
+        "Batter": 0.00,
+        "SP": 0.00,
+        "RP": 0.00,
     }
 
     # Endogenous pathwise playing-time washout on non-guaranteed years (t >= 1):
@@ -702,11 +712,11 @@ class MonteCarloConfig:
     }
 
     # Career volume below which recent ranked prospects blend smoothly with
-    # their pre-debut scouting distribution to prevent MLB-debut value cliffs
+    # their pre-debut scouting distribution (w_MLB = clip(c_vol / thresh, 0.0, 1.0))
     ROOKIE_PROSPECT_BLEND_VOLUME = {
-        "Batter": 350.0,   # Career MLB PA (cup-of-coffee cutoff = 0.43x ~= 150 PA)
-        "SP": 90.0,        # Career MLB IP (cup-of-coffee cutoff = 0.43x ~= 39 IP)
-        "RP": 40.0,        # Career MLB IP (cup-of-coffee cutoff = 0.43x ~= 17 IP)
+        "Batter": 375.0,   # Career MLB PA (smooth 0 -> 375 PA transition, no cliff at 150 PA)
+        "SP": 90.0,        # Career MLB IP
+        "RP": 40.0,        # Career MLB IP
     }
 
     # Default buyout cost as a fraction of option salary when buyout is unspecified

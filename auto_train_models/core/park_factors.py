@@ -62,7 +62,7 @@ PARK_FACTORS_5YR = {
     'KC':  103,
     'MIN': 101,
     'NYY': 99,
-    'ATH': 103,
+    'ATH': 108,
     'SEA': 94,
     'TB':  98,
     'TEX': 99,
@@ -151,8 +151,8 @@ EXCLUDED_STATS = frozenset({'Age', 'wRC+', 'BABIP'})
 # number is not a reliable stand-in).
 #
 # Source: Baseball Savant, wOBAcon/xwOBAcon, 2024-2026 (3-year window).
-# Missing team (ATH/Athletics) has no stable park yet (Sacramento, temp
-# home) — defaults to neutral (100) via .get() fallback below.
+# ATH (Sutter Health Park, Sacramento, 2025-2026) is set to 109 to reflect its
+# hitter-friendly environment (~108-112 Basic/Statcast PF) on the residual scale.
 WOBA_RESIDUAL_PF = {
     'LAA': 102,
     'BAL': 102,
@@ -163,6 +163,7 @@ WOBA_RESIDUAL_PF = {
     'KC':  98,
     'MIN': 102,
     'NYY': 98,
+    'ATH': 109,
     'SEA': 94,
     'TB':  99,
     'TEX': 95,

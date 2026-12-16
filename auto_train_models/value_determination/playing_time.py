@@ -845,15 +845,19 @@ def estimate_playing_time(
 
     today = date.today()
     n = len(pitcher_df)
-    ips = np.zeros(n)
-    gss = np.zeros(n, dtype=int)
-    gs_arr = np.zeros(n, dtype=int)
+    raw_ips = np.zeros(n)
+    roles_arr = np.empty(n, dtype=object)
+    gs_rates = np.zeros(n)
+    ages_arr = np.zeros(n)
+    rp_ip_per_g_arr: list[Optional[float]] = [None] * n
 
     for i, (_, row) in enumerate(pitcher_df.iterrows()):
         mlbam_id = int(row[id_col])
         age = float(row[age_col])
         role = str(row[role_col]).upper()
         role = "SP" if role == "SP" else "RP"
+        roles_arr[i] = role
+        ages_arr[i] = age
 
         proj_fip = float(row["FIP"]) if ("FIP" in row and pd.notna(row["FIP"])) else 4.14
         proj_gmli = float(row["gmLI"]) if ("gmLI" in row and pd.notna(row["gmLI"])) else 1.0
@@ -881,9 +885,7 @@ def estimate_playing_time(
             else 0.0
         )
         if il_days >= FULL_SEASON_DAYS:
-            ips[i] = 0.0
-            gss[i] = 0
-            gs_arr[i] = 0
+            raw_ips[i] = 0.0
             continue
 
         hist_days_lost = _history_injury_discount(
@@ -916,12 +918,13 @@ def estimate_playing_time(
             sp_age_pen = max(0.75, 1.0 - SP_AGE_AVAIL_SLOPE * (age - SP_AGE_AVAIL_PIVOT))
             ip_final *= sp_age_pen
 
-        gs_rate = _estimate_gs_rate(
+        raw_ips[i] = ip_final
+        gs_rates[i] = _estimate_gs_rate(
             mlbam_id, role, int(anchor_year),
             projection_year=int(projection_year),
             include_anchor_season=include_anchor_season,
         )
-        ip_per_g_rp = (
+        rp_ip_per_g_arr[i] = (
             _estimate_rp_ip_per_g(
                 mlbam_id, age, int(anchor_year), int(projection_year),
                 include_anchor_season=include_anchor_season,
@@ -929,9 +932,15 @@ def estimate_playing_time(
             if role == "RP"
             else None
         )
-        gs, g = _ip_to_gs_g(ip_final, gs_rate, age, ip_per_g_rp=ip_per_g_rp)
 
-        ips[i] = _to_baseball_ip(ip_final)
+    ips = np.zeros(n)
+    gss = np.zeros(n, dtype=int)
+    gs_arr = np.zeros(n, dtype=int)
+    for i in range(n):
+        if raw_ips[i] <= 0.0:
+            continue
+        gs, g = _ip_to_gs_g(raw_ips[i], gs_rates[i], ages_arr[i], ip_per_g_rp=rp_ip_per_g_arr[i])
+        ips[i] = _to_baseball_ip(raw_ips[i])
         gss[i] = gs
         gs_arr[i] = g
 
@@ -984,17 +993,14 @@ def _skill_earned_batter_pa(
     ))
 
     current_age = age - float(yr_offset)
-    if fv is not None and fv >= 45.0 and current_age <= 25.5:
+    if fv is not None and fv >= 55.0 and current_age <= 25.5:
         if fv >= 60.0 and age <= 29.0:
-            # Elite 60-70 FV prospects are everyday lineup fixtures (~590-635 PA) through prime
-            pedigree_floor = 585.0 + 4.5 * (fv - 60.0) + 15.0 * yr_offset
-            skill_pa = max(skill_pa, min(635.0, pedigree_floor))
+            # Elite 60-70 FV prospects are everyday lineup fixtures (~565-625 PA) through prime
+            pedigree_floor = 565.0 + 4.5 * (fv - 60.0) + 15.0 * yr_offset
+            skill_pa = max(skill_pa, min(625.0, pedigree_floor))
         elif fv >= 55.0 and age <= 28.5:
-            pedigree_floor = 510.0 + 15.0 * (fv - 55.0) + 30.0 * yr_offset
-            skill_pa = max(skill_pa, min(635.0, pedigree_floor))
-        elif fv < 55.0 and age <= 26.5:
-            pedigree_floor = 290.0 + 11.0 * (fv - 45.0) + (38.0 * yr_offset if fv >= 50.0 else 18.0 * yr_offset)
-            skill_pa = max(skill_pa, min(635.0, pedigree_floor))
+            pedigree_floor = 485.0 + 14.0 * (fv - 55.0) + 25.0 * yr_offset
+            skill_pa = max(skill_pa, min(605.0, pedigree_floor))
 
     return skill_pa
 
@@ -1074,21 +1080,33 @@ def _estimate_single_batter_pa(
             n_seasons = len(pas)
 
             current_age = age - float(yr_offset)
+            wrc_est = 100.0 + ((proj_woba - 0.313) / 1.232) / 0.117 * 100.0
             if n_seasons == 1:
                 if fv is not None and float(fv) >= 60.0 and current_age <= 25.0 and trailing_pa < skill_pa:
-                    base_pa = 0.12 * trailing_pa + 0.88 * skill_pa
+                    base_pa = 0.18 * trailing_pa + 0.82 * skill_pa
                 elif fv is not None and float(fv) >= 55.0 and current_age <= 25.0 and trailing_pa < skill_pa:
-                    base_pa = 0.22 * trailing_pa + 0.78 * skill_pa
+                    base_pa = 0.30 * trailing_pa + 0.70 * skill_pa
                 elif has_pedigree and current_age <= 25.0 and trailing_pa < skill_pa:
-                    base_pa = 0.35 * trailing_pa + 0.65 * skill_pa
+                    base_pa = 0.45 * trailing_pa + 0.55 * skill_pa
                 else:
-                    base_pa = 0.48 * trailing_pa + 0.52 * skill_pa
-                if (career_pa + recent_milb_pa) < 300.0 and (fv is None or float(fv) < 55.0):
-                    rookie_cap = 390.0 + 0.45 * (career_pa + recent_milb_pa) + 45.0 * yr_offset
+                    base_pa = 0.52 * trailing_pa + 0.48 * skill_pa
+                # Scale unproven rookie PA by projected wRC+ & FV rather than regressing all
+                # low-sample hitters toward 550-635 PA via MiLB PA credits.
+                if career_pa < 550.0:
+                    fv_num = float(fv) if fv is not None else 40.0
+                    skill_scale = float(np.clip((wrc_est - 85.0) / 35.0, 0.0, 1.0))
+                    fv_scale = float(np.clip((fv_num - 45.0) / 15.0, 0.0, 1.0))
+                    rookie_cap = (
+                        340.0
+                        + 115.0 * skill_scale
+                        + 95.0 * fv_scale
+                        + 0.22 * career_pa
+                        + 25.0 * yr_offset
+                    )
                     base_pa = min(base_pa, rookie_cap)
             elif n_seasons == 2:
                 if career_pa < 600.0 and current_age <= 26.0 and trailing_pa < skill_pa:
-                    base_pa = 0.30 * trailing_pa + 0.70 * skill_pa
+                    base_pa = 0.35 * trailing_pa + 0.65 * skill_pa
                 else:
                     base_pa = 0.58 * trailing_pa + 0.42 * skill_pa
             else:
@@ -1100,6 +1118,16 @@ def _estimate_single_batter_pa(
             if yr_offset >= 1 and base_pa < skill_pa and age <= 30.0 and skill_pa >= 480.0:
                 rec_w = min(0.65, 0.18 * float(yr_offset))
                 base_pa = (1.0 - rec_w) * base_pa + rec_w * skill_pa
+
+            # 1-season rookie PA caps (applied after durability recovery):
+            # - FV <= 45 / unranked 1-season batters cap at 515 PA until proving Year-2 durability.
+            # - All 1-season batters cap at 635 PA so a single 700-PA debut doesn't lock in 678 PA/yr.
+            if n_seasons == 1:
+                fv_val_pt = float(fv) if fv is not None else 40.0
+                if fv_val_pt <= 45.0:
+                    base_pa = min(base_pa, 515.0)
+                else:
+                    base_pa = min(base_pa, 635.0)
 
     # Sub-regular non-prospects gradually lose MLB playing time to roster competition
     wrc_approx = 100.0 + ((proj_woba - 0.313) / 1.232) / 0.117 * 100.0 + _POS_PT_BONUS.get(primary_pos, 0.0)
@@ -1167,13 +1195,14 @@ def estimate_batter_playing_time(
     today = date.today()
 
     new_pa = np.zeros(len(out))
-    new_g = np.zeros(len(out), dtype=int)
-    scale_ratios = np.ones(len(out))
+    old_pa_arr = np.zeros(len(out))
+    p_years = np.zeros(len(out), dtype=int)
 
     for i, (_, row) in enumerate(out.iterrows()):
         mlbam_id = int(row[id_col])
         age = float(row[age_col])
         p_year = int(projection_year if projection_year is not None else row[yr_col])
+        p_years[i] = p_year
 
         primary_pos = str(row.get("Position", "") or "")
         if not primary_pos and position_profiles and mlbam_id in position_profiles:
@@ -1206,14 +1235,14 @@ def estimate_batter_playing_time(
                 elif il_days > 15:
                     pa_est *= max(0.0, 1.0 - il_days / FULL_SEASON_DAYS)
 
-        old_pa = float(row.get("PA", FULL_SEASON_PA) or FULL_SEASON_PA)
-        ratio = (pa_est / old_pa) if old_pa > 0 else 1.0
+        old_pa_arr[i] = float(row.get("PA", FULL_SEASON_PA) or FULL_SEASON_PA)
+        new_pa[i] = pa_est
 
-        new_pa[i] = round(pa_est)
-        new_g[i] = 0 if pa_est <= 0 else max(1, min(162, round(pa_est / 4.25)))
-        scale_ratios[i] = ratio
+    new_pa_round = np.round(new_pa)
+    new_g = np.where(new_pa_round <= 0, 0, np.clip(np.round(new_pa_round / 4.25), 1, 162)).astype(int)
+    scale_ratios = np.where(old_pa_arr > 0, new_pa_round / old_pa_arr, 1.0)
 
-    out["PA"] = new_pa
+    out["PA"] = new_pa_round
     out["G"] = new_g
 
     for stat in ("HR", "2B", "3B", "RBI", "R", "HBP", "SF"):

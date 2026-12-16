@@ -288,6 +288,13 @@ def _estimate_kalman_hyperparams(
             sigma_obs2 = rem_bin_var / max(mean_inv_n, 1e-6)
             n0 = float(np.clip(sigma_obs2 / max(tau2, 1e-12), 15.0, 2200.0))
 
+        # Enforce empirical batter batted-ball stabilization floors so 1-year ~450-550 PA
+        # BABIP/LD%/xBABIP luck spikes cannot leak through the joint DAG into 6-year projections.
+        if vol_col == "PA":
+            _bat_n0_floors = {"BABIP": 950.0, "LD%": 700.0, "xBABIP_imp": 700.0}
+            if col in _bat_n0_floors:
+                n0 = max(n0, _bat_n0_floors[col])
+
         params[col] = {
             "mu": 0.0,
             "std": float(math.sqrt(max(tau2, 1e-12))),
@@ -506,26 +513,40 @@ def _run_kalman_panel(
             # fade the negative unpedigreed AAAA prior smoothly to 0.0 once the player earns
             # everyday MLB volume (0.45x -> 1.0x stab_vol) so established regulars/internationals
             # are never permanently penalized as AAAA depth.
+            # Also compute youth-neutral `prior_m_rollout` (age=24 -> youth=0) so the 15-year
+            # rollout doesn't double-count the (24 - Age) youth boost on top of positive aging deltas.
             if fv_val is not None:
                 xv = _fh_covariate_vec(fv_val, first_age)
+                xv_noyouth = _fh_covariate_vec(fv_val, 24.0)
                 prior_m = np.array([
                     float(np.dot(xv, fh_betas[c])) if c in fh_betas else 0.0
+                    for c in active_cols
+                ], dtype=float)
+                prior_m_rollout = np.array([
+                    float(np.dot(xv_noyouth, fh_betas[c])) if c in fh_betas else 0.0
                     for c in active_cols
                 ], dtype=float)
                 has_informative_prior = True
             elif c_vol < stab_vol:
                 unped_fade = float(np.clip((stab_vol - c_vol) / max(0.55 * stab_vol, 1.0), 0.0, 1.0))
                 xv = _fh_covariate_vec(None, first_age)
+                xv_noyouth = _fh_covariate_vec(None, 24.0)
                 prior_m = np.array([
                     float(np.dot(xv, fh_betas[c])) * unped_fade if c in fh_betas else 0.0
                     for c in active_cols
                 ], dtype=float)
+                prior_m_rollout = np.array([
+                    float(np.dot(xv_noyouth, fh_betas[c])) * unped_fade if c in fh_betas else 0.0
+                    for c in active_cols
+                ], dtype=float)
             else:
                 prior_m = np.zeros(len(active_cols), dtype=float)
+                prior_m_rollout = np.zeros(len(active_cols), dtype=float)
             z0 = 0.0
         else:
             z0 = _build_prior_z_offset(fv_val, c_vol, stab_vol=stab_vol)
             prior_m = z0 * sign_vec * std_vec
+            prior_m_rollout = prior_m.copy()
             has_informative_prior = abs(z0) > 1e-6
         m = prior_m.copy()
         P = tau2_vec.copy()
@@ -584,10 +605,17 @@ def _run_kalman_panel(
                 R_base = season_var_vec[valid] + sigma_obs2_vec[valid] / n_k
                 if is_established_step and not is_regime_shift:
                     # Student-t robust update (Masreliez 1975 / Roth et al. 2013):
-                    # downweights 1-year outlier slumps/surges ONLY against an established MLB
-                    # state, never censoring a rookie's debut breakout or verified regime shift.
+                    # downweights 1-year outlier slumps/surges against an established MLB state,
+                    # floored at >= 1.0 so |z| < 1 never artificially shrinks measurement noise.
                     z2 = ((obs[valid] - m[valid]) ** 2) / np.maximum(P[valid] + R_base, 1e-12)
-                    R = R_base * (robust_nu + z2) / (robust_nu + 1.0)
+                    R = R_base * np.maximum(1.0, (robust_nu + z2) / (robust_nu + 1.0))
+                elif (not is_established_step) and (not is_regime_shift):
+                    # Soft Student-t outlier damping (nu = 7.0) on ALL 1-season rookie debuts
+                    # with a 1.55x variance floor so 1-season breakouts/slumps regress
+                    # appropriately toward their youth/FV prior.
+                    rookie_nu = 7.0
+                    z2 = ((obs[valid] - m[valid]) ** 2) / np.maximum(P[valid] + R_base, 1e-12)
+                    R = R_base * np.maximum(1.55, (rookie_nu + z2) / (rookie_nu + 1.0))
                 else:
                     R = R_base
                 K = P[valid] / (P[valid] + R)
@@ -617,6 +645,7 @@ def _run_kalman_panel(
             rec[c] = m_out[j]
             rec[f"_cur_{c}"] = m[j]
             rec[f"_prior_{c}"] = prior_m[j]
+            rec[f"_prior_rollout_{c}"] = prior_m_rollout[j]
         out_rows.append(rec)
 
     return pd.DataFrame(out_rows)
@@ -877,8 +906,14 @@ def causal_kalman_batter_projections(
                     d_y0[s_idx] = (1.0 - w_milb) * d_y0[s_idx] + w_milb * d_milb
                     d_prior[s_idx] = (1.0 - w_milb) * d_prior[s_idx] + w_milb * d_milb
 
-        # Epistemic annual persistence factor for horizons >= 2 (~0.985 for veterans, ~0.94 for low-PA rookies)
-        epistemic_keep = 0.940 + 0.045 * float(np.clip(c_pa / 1200.0, 0.0, 1.0))
+        # Epistemic annual persistence factor for horizons >= 2:
+        # Low-sample FV <= 45 / unranked batters revert faster (0.78 -> 0.985) toward
+        # their ~99 wRC+ prior, matching empirical -48% sophomore fade on hot-start rookies.
+        _p_fv = float((pros.get(pid) or {}).get("fv", 0.0) or 0.0)
+        if c_pa < 600.0 and _p_fv <= 45.0:
+            epistemic_keep = 0.780 + 0.205 * float(np.clip(c_pa / 1500.0, 0.0, 1.0))
+        else:
+            epistemic_keep = 0.850 + 0.135 * float(np.clip(c_pa / 1500.0, 0.0, 1.0))
 
         d_running = d_y1.copy()
         for year_offset in range(0, future_years + 1):
@@ -1232,8 +1267,8 @@ def causal_kalman_pitcher_projections(
         ))
         gmli_y1 = _project_reliever_gmli(p_hist_raw, siera_y1) if role == "RP" else 1.0
 
-        stab_ref = 300.0 if role == "SP" else 120.0
-        epistemic_keep = 0.935 + 0.050 * float(np.clip(c_ip / stab_ref, 0.0, 1.0))
+        stab_ref = 350.0 if role == "SP" else 140.0
+        epistemic_keep = 0.850 + 0.135 * float(np.clip(c_ip / stab_ref, 0.0, 1.0))
 
         d_running = d_y1.copy()
         for year_offset in range(0, future_years + 1):
