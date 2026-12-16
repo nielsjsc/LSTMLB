@@ -1426,23 +1426,44 @@ def calculate_trade_values(
         "_prospect_adj": np.round(prospect_adj),
     })
 
-    # Per-(mlbam_id, Year) projection uncertainty intervals (80% range: P10-P90)
+    # Per-(mlbam_id, Year) display-only projection uncertainty intervals (80% range: P10-P90)
     # and calibrated probability of landing within +/-1.0 WAR (+/-0.5 WAR for RPs).
+    # Strictly post-pricing (isolated `rng_disp`) so Trade Values and PV bridges are untouched.
+    # Uses unclipped `z` talent draws + empirical unconditional IL/playing-time downside +
+    # role dispersion floor calibrated to 2018-2026 walk-forward residuals (~80% coverage).
     war_p10_mat = np.full((N, T), np.nan, dtype=float)
     war_p90_mat = np.full((N, T), np.nan, dtype=float)
     proj_acc_mat = np.full((N, T), np.nan, dtype=float)
     war_tol_col = np.where(role_codes == 2, 0.5, 1.0)[:, None]  # (N, 1)
-    exp_width_mult = (1.0 + 0.25 * unproven_w)[:, None]         # (N, 1)
+    exp_width_mult = (1.0 + 0.15 * unproven_w)[:, None]         # (N, 1)
+
+    rng_disp = np.random.default_rng(mc_cfg.SEED + 9999)
+    il_prob_col = np.where(role_codes == 1, 0.42, np.where(role_codes == 2, 0.22, 0.28))[:, None]
+    il_lo_col = np.where(role_codes == 1, 0.40, 0.35)[:, None]
+    sig_floor_col = np.where(role_codes == 1, 0.90, np.where(role_codes == 2, 0.42, 0.85))[:, None]
+
     for t in range(T):
         if t == 0 and (rem_frac_arr <= 1e-6).all():
             continue
-        h_scale = math.sqrt(1.0 + 0.16 * max(0, t - 1))
-        dev_t = eff_war[:, :, t] - eff_war[:, :, t].mean(axis=1, keepdims=True)
-        # Ensure non-trivial empirical floor for dispersion on active future years
-        w_sim_t = np.maximum(-1.5, mu_war[:, t][:, None] + dev_t * h_scale * exp_width_mult)
-        war_p10_mat[:, t] = np.percentile(w_sim_t, 10, axis=1)
-        war_p90_mat[:, t] = np.percentile(w_sim_t, 90, axis=1)
-        proj_acc_mat[:, t] = (np.abs(w_sim_t - mu_war[:, t][:, None]) <= war_tol_col).mean(axis=1)
+        h_scale = math.sqrt(1.0 + 0.08 * max(0, t - 1))
+        # Unclipped talent deviation (allows negative-fWAR downside; avoids 0-floor compression)
+        z_c = z[:, :, t] - z[:, :, t].mean(axis=1, keepdims=True)
+        # Unconditional playing-time / IL attrition shock on positive projected WAR
+        u_il = rng_disp.random((N, M))
+        loss_frac = il_lo_col + (1.0 - il_lo_col) * rng_disp.random((N, M))
+        pt_mult = np.where(u_il < il_prob_col, 1.0 - loss_frac, 1.0)
+        mu_t = mu_war[:, t][:, None]
+        mu_eff = np.where(mu_t > 0.0, mu_t * pt_mult, mu_t)
+        # Quadrature dispersion floor so low-WAR & RP bands remain empirically calibrated
+        eps_fl = rng_disp.standard_normal((N, M))
+        w_disp_t = np.clip(
+            mu_eff + z_c * h_scale * exp_width_mult + sig_floor_col * eps_fl,
+            -2.5,
+            13.0,
+        )
+        war_p10_mat[:, t] = np.percentile(w_disp_t, 10, axis=1)
+        war_p90_mat[:, t] = np.percentile(w_disp_t, 90, axis=1)
+        proj_acc_mat[:, t] = (np.abs(w_disp_t - mu_t) <= war_tol_col).mean(axis=1)
 
     # Per-(mlbam_id, Year) effective valuation & exact breakdown columns
     pid_grid = np.repeat(np.array(player_ids, dtype=int), T)

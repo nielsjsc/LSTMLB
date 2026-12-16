@@ -126,6 +126,7 @@ const SECTIONS = [
   { id: 'market-value', label: 'Market Value' },
   { id: 'monte-carlo', label: 'Contracts & Risk' },
   { id: 'prospects', label: 'Prospects' },
+  { id: 'accuracy', label: 'Accuracy' },
   { id: 'context', label: 'Context' },
   { id: 'remember', label: 'Things to Remember' },
   { id: 'contact', label: 'Contact' },
@@ -296,6 +297,140 @@ Two-Way:   Higher of Batter/SP curve + smooth 0.75 WAR roster-slot bonus`}
           <p>
             Because prospect outcomes are heavily right-skewed with a real chance of never contributing in the majors, we generate each prospect&apos;s P10, P50, and P90 from an exact mean-preserving zero-inflated lognormal distribution calibrated to historical bust rates by FV tier. For example, #1 overall prospect <strong>Jes&uacute;s Made</strong> (FV 65, age 19.1 in AA, 1.113&times; MiLB performance modifier) carries an Expected Trade Value of <strong>+$78.6M</strong>, with a P10 of $0.0M, a P50 of +$62.5M, and a P90 of +$166.5M.
           </p>
+        </section>
+
+        {/* Backtest & Multi-Year Accuracy */}
+        <section id="accuracy" className="scroll-mt-20 space-y-4">
+          <h2 className="font-display text-xl font-bold text-gray-900 border-b border-gray-200 pb-1.5">
+            Why 15 Years? (Backtest &amp; Multi-Year Accuracy)
+          </h2>
+          <p>
+            A fair question whenever someone sees a projection running out to 2040 is: <em>nobody knows what a 22-year-old will hit twelve years from now, so why project 15 seasons at all?</em> The answer is that MLB teams routinely sign 7-to-15-year contracts and extensions, and you cannot price a 12-year guarantee without a structured aging baseline for every season of the deal. A 15-year forecast is not a crystal ball — because future dollars are discounted and most club-control windows span 1&ndash;6 years, <strong>Years 1&ndash;5 drive the overwhelming majority of Trade Value</strong>, while widening <code>P10&ndash;P90</code> bands show how quickly uncertainty grows in the out-years.
+          </p>
+          <p>
+            To test how well our projections actually hold up out of sample, we ran a strictly causal walk-forward backtest across <strong>28,853 player-seasons</strong> (cutoffs 2018&ndash;2025 evaluated against actual 2019&ndash;2026 MLB outcomes, excluding the 60-game 2020 season, using zero future data, and assigning <code>0.0</code> actual WAR to injured or washed-out players so there is no survivorship bias). We benchmarked every cohort against a classic 3-year Marcel baseline on the exact same players:
+          </p>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse text-xs sm:text-sm border border-gray-200">
+              <thead>
+                <tr className="bg-gray-50 border-b border-gray-200 text-[11px] uppercase tracking-wide text-gray-600">
+                  <th className="py-2 px-3 font-semibold">Qualified Rate Stat</th>
+                  <th className="py-2 px-3 font-semibold">Year 1 (t+1)</th>
+                  <th className="py-2 px-3 font-semibold">Year 3 (t+3)</th>
+                  <th className="py-2 px-3 font-semibold">Year 5 (t+5)</th>
+                  <th className="py-2 px-3 font-semibold">Year 7&ndash;8</th>
+                  <th className="py-2 px-3 font-semibold">RMSE vs. Marcel</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-gray-200 text-gray-800 font-mono text-xs">
+                <tr>
+                  <td className="py-2 px-3 font-sans font-semibold">Batter wOBA</td>
+                  <td className="py-2 px-3">.023 MAE / .029 RMSE</td>
+                  <td className="py-2 px-3">.024 / .031</td>
+                  <td className="py-2 px-3">.025 / .032</td>
+                  <td className="py-2 px-3">.025 / .033</td>
+                  <td className="py-2 px-3 text-emerald-700 font-semibold">+11.6% to +14.1%</td>
+                </tr>
+                <tr>
+                  <td className="py-2 px-3 font-sans font-semibold">Batter OPS</td>
+                  <td className="py-2 px-3">.060 MAE / .076 RMSE</td>
+                  <td className="py-2 px-3">.063 / .080</td>
+                  <td className="py-2 px-3">.065 / .084</td>
+                  <td className="py-2 px-3">.065 / .086</td>
+                  <td className="py-2 px-3 text-emerald-700 font-semibold">+15.5% to +17.2%</td>
+                </tr>
+                <tr>
+                  <td className="py-2 px-3 font-sans font-semibold">Batter ISO</td>
+                  <td className="py-2 px-3">.032 MAE / .041 RMSE</td>
+                  <td className="py-2 px-3">.035 / .044</td>
+                  <td className="py-2 px-3">.036 / .045</td>
+                  <td className="py-2 px-3">.036 / .046</td>
+                  <td className="py-2 px-3 text-emerald-700 font-semibold">+25.3% to +30.7%</td>
+                </tr>
+                <tr>
+                  <td className="py-2 px-3 font-sans font-semibold">Batter K%</td>
+                  <td className="py-2 px-3">.025 MAE (r = 0.833)</td>
+                  <td className="py-2 px-3">.030 (r = 0.741)</td>
+                  <td className="py-2 px-3">.035 (r = 0.660)</td>
+                  <td className="py-2 px-3">.033 (r = 0.666)</td>
+                  <td className="py-2 px-3 text-emerald-700 font-semibold">+4.9% to +7.3% (Y1&ndash;3)</td>
+                </tr>
+                <tr>
+                  <td className="py-2 px-3 font-sans font-semibold">Starter FIP</td>
+                  <td className="py-2 px-3">0.52 MAE / 0.65 RMSE</td>
+                  <td className="py-2 px-3">0.61 / 0.76</td>
+                  <td className="py-2 px-3">0.67 / 0.82</td>
+                  <td className="py-2 px-3">0.80 / 0.92</td>
+                  <td className="py-2 px-3 text-gray-600">+0.01 bias at t+1</td>
+                </tr>
+                <tr>
+                  <td className="py-2 px-3 font-sans font-semibold">Starter ERA</td>
+                  <td className="py-2 px-3">0.70 MAE / 0.88 RMSE</td>
+                  <td className="py-2 px-3">0.78 / 0.98</td>
+                  <td className="py-2 px-3">0.88 / 1.07</td>
+                  <td className="py-2 px-3">1.11 / 1.30</td>
+                  <td className="py-2 px-3 text-gray-600">+0.07 bias at t+1</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <p>
+            <strong>Cumulative multi-year WAR (what actually drives Trade Value):</strong> Single seasons are noisy, but multi-year talent separates cleanly. Across unconditional 3-year and 5-year windows (washouts counted as 0 WAR), projected Batter WAR correlates at <strong>r = 0.716</strong> over 3 years and <strong>r = 0.739</strong> over 5 years (+6.5% RMSE lift over Marcel on young rookies under 600 PA). For Starting Pitchers, cumulative WAR correlates at <strong>r = 0.586</strong> over 3 years (<strong>+6.8%</strong> vs. Marcel; <strong>+16.0%</strong> on young SP rookies) and <strong>r = 0.601</strong> over 5 years (<strong>+12.6%</strong> vs. Marcel; <strong>+17.4%</strong> on age &le; 24 starters).
+          </p>
+
+          <p>
+            <strong>Calibrated uncertainty bands &amp; confidence scores:</strong> On each player&apos;s page, our display-layer <code>P10&ndash;P90</code> WAR range and <code>Conf</code> score (probability of finishing within &plusmn;1.0 WAR for batters/SPs, or &plusmn;0.5 WAR for RPs) are calibrated directly against these 2019&ndash;2026 unconditional residuals:
+          </p>
+
+          <div className="overflow-x-auto">
+            <table className="w-full max-w-xl text-left border-collapse text-xs border border-gray-200">
+              <thead>
+                <tr className="bg-gray-50 border-b border-gray-200 text-[11px] uppercase tracking-wide text-gray-600">
+                  <th className="py-2 px-3 font-semibold">Role</th>
+                  <th className="py-2 px-3 font-semibold">t+1 Coverage (Target 80%)</th>
+                  <th className="py-2 px-3 font-semibold">t+1 Pred vs. Realized Conf</th>
+                  <th className="py-2 px-3 font-semibold">t+3 Pred vs. Realized Conf</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-gray-200 text-gray-800 font-mono">
+                <tr>
+                  <td className="py-2 px-3 font-sans font-semibold">Batters</td>
+                  <td className="py-2 px-3">82.5% (9.1% &lt;P10, 8.4% &gt;P90)</td>
+                  <td className="py-2 px-3">60.2% vs. 55.9%</td>
+                  <td className="py-2 px-3">57.9% vs. 63.4%</td>
+                </tr>
+                <tr>
+                  <td className="py-2 px-3 font-sans font-semibold">Starters</td>
+                  <td className="py-2 px-3">91.0% (4.0% &lt;P10, 5.0% &gt;P90)</td>
+                  <td className="py-2 px-3">51.7% vs. 46.7%</td>
+                  <td className="py-2 px-3">51.6% vs. 54.2%</td>
+                </tr>
+                <tr>
+                  <td className="py-2 px-3 font-sans font-semibold">Relievers</td>
+                  <td className="py-2 px-3">79.7% (8.2% &lt;P10, 12.1% &gt;P90)</td>
+                  <td className="py-2 px-3">70.9% vs. 69.5%</td>
+                  <td className="py-2 px-3">70.7% vs. 80.7%</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <p className="text-sm font-semibold text-gray-900 pt-1">
+            Candid limitations to keep in mind:
+          </p>
+          <ul className="list-disc pl-5 space-y-1.5 text-sm text-gray-700">
+            <li>
+              <strong>Injuries dominate unconditional WAR error:</strong> Rate projections are nearly unbiased (<code>+.000</code> wOBA, <code>+0.01</code> SP FIP at t+1), but Tommy John surgery and IL stints create sharp playing-time drops that no pre-season rate stat can predict.
+            </li>
+            <li>
+              <strong>Relievers are inherently volatile:</strong> Single-season RP FIP correlates at just <code>r = 0.344</code> even after Statcast filtering, which is why reliever Trade Values carry tighter horizons and lower ceiling multiples than starters or position players.
+            </li>
+            <li>
+              <strong>Late-30s cliffs widen out-year uncertainty:</strong> Past age 33, playing-time collapse and retirement risk accelerate sharply, which is reflected in wider <code>P10&ndash;P90</code> bands rather than false precision.
+            </li>
+          </ul>
         </section>
 
         {/* Context & Rules of Thumb */}

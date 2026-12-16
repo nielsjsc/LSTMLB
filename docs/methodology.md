@@ -134,3 +134,34 @@ Every figure below is pulled directly from live Round-5 `player_values_complete.
 - **Zero-Inflated Lognormal Valuation:**
   - **Expected Trade Value:** **`+\$78.64M`**
   - **Quantiles:** `P10: \$0.0M` (non-zero bust mass) · `P50: +\$62.48M` · `P90: +\$166.54M`
+
+---
+
+## 5. Strictly Causal Multi-Horizon Backtest (2018–2026)
+
+Evaluated across **28,853 player-seasons** (`2018–2025` cutoffs vs. `2019–2026` MLB outcomes, excluding 60-game `2020`, strictly sliced to `Season <= C` with zero future data, unconditional WAR assigning `0.0` to injured/washed-out players) against a vanilla 3-year Marcel baseline on the exact same player cohorts:
+
+### 5.1 Qualified Rate-Stat Accuracy Decay (`>= 300 PA` Batters, `>= 100 IP` SP)
+| Stat | `t+1` (MAE / RMSE / `r`) | `t+3` (MAE / RMSE) | `t+5` (MAE / RMSE) | `t+7/8` (MAE / RMSE) | RMSE Lift vs. Marcel |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| **Batter `wOBA`** | `.023 / .029` (`r=0.553`, `+.000` bias) | `.024 / .031` | `.025 / .032` | `.025 / .033` | **+11.6% to +14.1%** |
+| **Batter `OPS`** | `.060 / .076` (`r=0.558`) | `.063 / .080` | `.065 / .084` | `.065 / .086` | **+15.5% to +17.2%** |
+| **Batter `ISO`** | `.032 / .041` (`r=0.658`) | `.035 / .044` | `.036 / .045` | `.036 / .046` | **+25.3% to +30.7%** |
+| **Batter `K%`** | `.025 / .032` (`r=0.833`) | `.030 / .038` | `.035 / .044` | `.033 / .042` | **+4.9% to +7.3%** (Y1–3) |
+| **SP `FIP`** | `0.52 / 0.65` (`r=0.511`, `+0.01` bias) | `0.61 / 0.76` | `0.67 / 0.82` | `0.80 / 0.92` | Parity (`+1.5%` at `t+2`) |
+| **SP `ERA`** | `0.70 / 0.88` (`r=0.389`, `+0.07` bias) | `0.78 / 0.98` | `0.88 / 1.07` | `1.11 / 1.30` | Parity (`+1.5%` at `t+2`) |
+
+### 5.2 Cumulative Multi-Year WAR Signal (Unconditional, Washouts = `0.0`)
+- **Batters:** 3-year `r = 0.716` (`N=1,495`), 5-year `r = 0.739` (`N=493`), **+6.5% RMSE vs. Marcel** on young rookies (`Age <= 25`, `< 600 PA`).
+- **Starting Pitchers:** 3-year `r = 0.586` (`N=777`, **+6.8% vs. Marcel**; **+16.0%** on young SP rookies `< 150 IP`), 5-year `r = 0.601` (`N=240`, **+12.6% vs. Marcel**; **+17.4%** on `Age <= 24`).
+
+### 5.3 Display-Layer Uncertainty Calibration (`[war_p10, war_p90]` & `proj_accuracy_prob`)
+Calibrated strictly post-pricing (`rng_disp` isolated from Trade Value simulation, `\$0.00` impact on all Trade Values):
+- **Batters (`±1.0 WAR`):** `t+1` coverage **82.5%** (`9.1% < P10`, `8.4% > P90`); `proj_accuracy_prob` `60.2%` vs. `55.9%` realized (`t+2`: `58.6%` vs. `58.9%`).
+- **SP (`±1.0 WAR`):** `t+1` coverage **91.0%** (`4.0% < P10`, `5.0% > P90`); `proj_accuracy_prob` `51.7%` vs. `46.7%` realized (`t+2`: `51.6%` vs. `50.9%`).
+- **RP (`±0.5 WAR`):** `t+1` coverage **79.7%** (`8.2% < P10`, `12.1% > P90`); `proj_accuracy_prob` `70.9%` vs. `69.5%` realized (`t+2`: `70.8%` vs. `75.9%`).
+
+### 5.4 Candid Limitations
+- Unconditional WAR carries higher error than rate stats due to unforecastable IL / Tommy John attrition.
+- Single-season RP FIP is inherently volatile (`t+1 r = 0.344`), reflected in tighter horizons and lower ceiling multiples.
+- Late-30s (`Age 33+`) playing-time and retirement cliffs widen out-year uncertainty, captured via wider `P10–P90` bands.
