@@ -565,7 +565,8 @@ def _build_historical_response(hist: dict, db: Session) -> dict:
         # salary.  Do NOT sum individual surplus values — each component's
         # surplus was computed independently with the full salary, so
         # summing them would subtract the contract twice.
-        wv = entry.get("war_value") or 0
+        wv = max(0, entry.get("war_value") or 0)
+        entry["war_value"] = wv
         sal = entry.get("salary")
         entry["surplus"] = (wv - sal) if sal else None
 

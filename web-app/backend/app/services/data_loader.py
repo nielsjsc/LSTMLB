@@ -576,7 +576,11 @@ class DataLoader:
 
                 for section in ("batting", "pitching"):
                     for s in pl.get(section, []):
+                        # Production value floors at $0 (negative WAR = $0 production, never negative $)
+                        if s.get("war_value") is not None and float(s.get("war_value") or 0) < 0:
+                            s["war_value"] = 0
                         if s.get("salary") and float(s.get("salary") or 0) > 0:
+                            s["surplus"] = (s.get("war_value") or 0) - s["salary"]
                             continue
                         yr = s.get("year", 0)
                         team = s.get("team", "")
@@ -596,15 +600,24 @@ class DataLoader:
                             s["surplus"] = (s.get("war_value") or 0) - sal
                             career_salary_add += sal
                             filled += 1
+                        else:
+                            s["surplus"] = (s.get("war_value") or 0) - (s.get("salary") or 0)
 
+                # Recompute career totals cleanly from non-negative season war_values
                 if career_salary_add > 0:
-                    old = pl.get("career_salary") or 0
-                    pl["career_salary"] = old + career_salary_add
-                    old_surplus = pl.get("career_surplus")
-                    if old_surplus is not None:
-                        pl["career_surplus"] = old_surplus - career_salary_add
-                    else:
-                        pl["career_surplus"] = (pl.get("career_war_value") or 0) - pl["career_salary"]
+                    pl["career_salary"] = (pl.get("career_salary") or 0) + career_salary_add
+                wv_by_yr: dict[int, float] = {}
+                for section in ("batting", "pitching"):
+                    for s in pl.get(section, []):
+                        yr_v = s.get("year")
+                        wv_v = max(0.0, float(s.get("war_value") or 0))
+                        if yr_v:
+                            wv_by_yr[int(yr_v)] = wv_by_yr.get(int(yr_v), 0.0) + wv_v
+                if wv_by_yr:
+                    pl["career_war_value"] = int(round(sum(wv_by_yr.values())))
+                else:
+                    pl["career_war_value"] = max(0, int(round(pl.get("career_war_value") or 0)))
+                pl["career_surplus"] = pl["career_war_value"] - (pl.get("career_salary") or 0)
 
             logger.info(f"    Salary augmentation: filled {filled:,} season entries")
 

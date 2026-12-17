@@ -796,13 +796,13 @@ def _augment_with_historical_war(trades: List[Dict[str, Any]]) -> None:
                         player["salary_with_team"] = total_salary
                         player["seasons_with_team"] = len(yearly)
 
-                        # Recalculate individual WAR value and surplus
+                        # Recalculate individual WAR value (floored at $0 per season) and surplus
                         war_value = 0
                         for yr, w in war_by_year.items():
                             dpw = _DOLLAR_PER_WAR.get(yr, 8_500_000)
-                            war_value += w * dpw
-                        player["war_value"] = int(war_value)
-                        player["surplus"] = int(war_value - total_salary)
+                            war_value += max(0.0, w) * dpw
+                        player["war_value"] = max(0, int(war_value))
+                        player["surplus"] = int(player["war_value"] - total_salary)
 
                         augmented += 1
                         sides_changed = True
@@ -1227,7 +1227,9 @@ def _finalize_cumulative_and_stints(trades: List[Dict[str, Any]]) -> None:
                 mlb_id = player.get("mlb_id")
                 proj = projections.get(mlb_id) if mlb_id else None
                 seasons_wt = int(player.get("seasons_with_team") or 0)
-                war_val = int(round(player.get("war_value") or 0))
+                # Production value floors at $0 (negative WAR = $0 production, never negative $)
+                war_val = max(0, int(round(player.get("war_value") or 0)))
+                player["war_value"] = war_val
                 sal_wt = int(round(player.get("salary_with_team") or 0))
 
                 # 1. Zero MLB salary for 0-MLB-season MiLB prospects
@@ -1280,6 +1282,7 @@ def _finalize_cumulative_and_stints(trades: List[Dict[str, Any]]) -> None:
                 cum_count += 1
 
             plist = side.get("players_received", [])
+            side["total_war_value"] = sum(max(0, int(p.get("war_value") or 0)) for p in plist)
             side["total_salary"] = sum(int(p.get("salary_with_team") or 0) for p in plist)
             side["total_realized_surplus"] = sum(int(p.get("realized_surplus") or 0) for p in plist)
             side["total_forward_tv"] = sum(int(p.get("forward_trade_value") or 0) for p in plist)
