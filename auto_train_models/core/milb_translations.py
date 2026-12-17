@@ -385,20 +385,20 @@ def load_milb_pitcher_priors(
 _BAT_RIDGE_COLS = [
     "w_lvl", "max_lvl", "age_vs_level", "log_pa",
     "d_BB%", "d_K%", "d_ISO", "d_wOBA", "d_BABIP",
-    "fv", "has_fv", "top100_score",
+    "hit_tool", "power_tool", "has_tools",
     "age_x_woba", "lvl_x_woba", "lvl_x_age", "pa_x_woba",
 ]
 
 _BAT_GBDT_COLS = [
     "w_lvl", "max_lvl", "age_vs_level", "log_pa",
     "d_BB%", "d_K%", "d_ISO", "d_wOBA", "d_BABIP",
-    "fv", "has_fv", "top100_score",
+    "hit_tool", "power_tool", "has_tools",
 ]
 
 _BAT_MONO_CST = {
-    "y_BB%": [0, 0, -1, 0,  1,  0,  0,  0,  0,  1, 0,  1],
-    "y_K%":  [0, 0,  0, 0,  0,  1,  0,  0,  0, -1, 0, -1],
-    "y_ISO": [0, 0, -1, 0,  0,  0,  1,  1,  0,  1, 0,  1],
+    "y_BB%": [0, 0, -1, 0,  1,  0,  0,  0,  0,  1,  1, 0],
+    "y_K%":  [0, 0,  0, 0,  0,  1,  0,  0,  0, -1,  0, 0],
+    "y_ISO": [0, 0, -1, 0,  0,  0,  1,  1,  0,  0,  1, 0],
 }
 
 _MAX_EQUIV_PA = 450.0
@@ -469,16 +469,19 @@ def _load_batter_feature_table() -> pd.DataFrame:
 
     pros_lookup: Dict[Tuple[int, int], Dict[str, Any]] = {}
     if _PROSPECTS_PATH.exists():
-        pros = pd.read_csv(_PROSPECTS_PATH, usecols=["mlbam_id", "year", "fv", "top_100"], low_memory=False)
+        pros_hdr = pd.read_csv(_PROSPECTS_PATH, nrows=0).columns.tolist()
+        want_cols = [c for c in ["mlbam_id", "year", "fv", "position", "hit", "game_power", "raw_power"] if c in pros_hdr]
+        pros = pd.read_csv(_PROSPECTS_PATH, usecols=want_cols, low_memory=False)
         pros["mlbam_id"] = pd.to_numeric(pros["mlbam_id"], errors="coerce")
         pros["year"] = pd.to_numeric(pros["year"], errors="coerce")
         pros = pros[pros["mlbam_id"].notna() & pros["year"].notna()].copy()
         pros["mlbam_id"] = pros["mlbam_id"].astype(int)
         pros["year"] = pros["year"].astype(int)
+        keep_cols = [c for c in ["fv", "position", "hit", "game_power", "raw_power"] if c in pros.columns]
         pros_lookup = (
             pros.sort_values("fv", ascending=False)
             .drop_duplicates(["mlbam_id", "year"])
-            .set_index(["mlbam_id", "year"])[["fv", "top_100"]]
+            .set_index(["mlbam_id", "year"])[keep_cols]
             .to_dict("index")
         )
 
@@ -503,10 +506,18 @@ def _load_batter_feature_table() -> pd.DataFrame:
             return float(np.average(vals[m], weights=w[m])) if m.any() else default
 
         pinfo = pros_lookup.get((pid, yr + 1)) or pros_lookup.get((pid, yr)) or pros_lookup.get((pid, yr - 1))
-        fv = float(pinfo["fv"]) if (pinfo and pd.notna(pinfo.get("fv"))) else 37.5
-        has_fv = 1.0 if (pinfo and pd.notna(pinfo.get("fv"))) else 0.0
-        t100 = float(pinfo["top_100"]) if (pinfo and pd.notna(pinfo.get("top_100"))) else 150.0
-        top100_score = max(0.0, (101.0 - t100) / 100.0) if t100 <= 100 else 0.0
+        fv_raw = float(pinfo["fv"]) if (pinfo and pd.notna(pinfo.get("fv"))) else np.nan
+        pos_str = str(pinfo.get("position", "") or "").upper() if pinfo else ""
+        # Position-adjusted FV fallback when explicit hit/power tool grades are absent
+        pos_def_pen = 3.5 if any(tok in pos_str for tok in ("SS", "CF", "C")) else (1.5 if any(tok in pos_str for tok in ("2B", "3B")) else 0.0)
+        fv_bat_fallback = (fv_raw - pos_def_pen) if np.isfinite(fv_raw) else 40.0
+        hit_raw = float(pinfo["hit"]) if (pinfo and pd.notna(pinfo.get("hit"))) else np.nan
+        gpow_raw = float(pinfo["game_power"]) if (pinfo and pd.notna(pinfo.get("game_power"))) else np.nan
+        rpow_raw = float(pinfo["raw_power"]) if (pinfo and pd.notna(pinfo.get("raw_power"))) else np.nan
+        pow_raw = gpow_raw if np.isfinite(gpow_raw) else rpow_raw
+        hit_tool = hit_raw if np.isfinite(hit_raw) else fv_bat_fallback
+        power_tool = pow_raw if np.isfinite(pow_raw) else fv_bat_fallback
+        has_tools = 1.0 if (np.isfinite(hit_raw) or np.isfinite(pow_raw) or np.isfinite(fv_raw)) else 0.0
 
         d_bb = wavg("d_BB%", 0.0)
         d_k = wavg("d_K%", 0.0)
@@ -529,9 +540,9 @@ def _load_batter_feature_table() -> pd.DataFrame:
             "d_ISO": d_iso,
             "d_wOBA": d_woba,
             "d_BABIP": d_babip,
-            "fv": fv,
-            "has_fv": has_fv,
-            "top100_score": top100_score,
+            "hit_tool": hit_tool,
+            "power_tool": power_tool,
+            "has_tools": has_tools,
             "age_x_woba": -age_rel * d_woba,
             "lvl_x_woba": w_lvl * d_woba,
             "lvl_x_age": -age_rel * w_lvl,

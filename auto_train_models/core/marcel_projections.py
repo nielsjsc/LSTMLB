@@ -1317,7 +1317,7 @@ def marcel_batter_projections(
             _nk_fn(_safe_resolve_player_name(int(pid), player_names, _raw_for_name_map)): int(pid)
             for pid in current_ids
         }
-        prospect_lookup = load_recent_prospect_info(cutoff_year, recency_years=3, name_to_fg_fallback=name_to_fg)
+        prospect_lookup = load_recent_prospect_info(cutoff_year, recency_years=3)
     except Exception as exc:
         logger.warning(f"Could not load prospect info for batter priors: {exc}")
         prospect_lookup = {}

@@ -362,7 +362,6 @@ def run_valuation_pipeline(
 
     # ── Step 3: Batter playing time, spectrum drift, & WAR ───────────────────
     batter_data = batter_data.merge(org_data, on="mlbam_id", how="left", suffixes=("", "_org"))
-    batter_data = _apply_park_factors_to_batter_predictions(batter_data)
 
     batter_ids = batter_data["mlbam_id"].unique().tolist()
     # Extract current-year ages and names for injury-aware temporary DH guardrails
@@ -386,13 +385,17 @@ def run_valuation_pipeline(
     pos_counts = Counter(get_display_position(position_profiles.get(pid)) for pid in batter_ids)
     logger.info("Position distribution: %s", dict(pos_counts.most_common()))
 
-    # Estimate individualized batter PA & G (skill- & usage-earned)
+    # Estimate individualized batter PA & G (skill- & usage-earned on park-neutral wOBA)
     batter_data = estimate_batter_playing_time(
         batter_data,
         anchor_year=CURRENT_YEAR,
         position_profiles=position_profiles,
         include_anchor_season=include_anchor_for_pt,
     )
+
+    # Re-park displayed slash/counting/wOBA stats AFTER playing time so true-talent
+    # PA, wRC+, Bat, WAR, and Trade Value remain 100% park-invariant.
+    batter_data = _apply_park_factors_to_batter_predictions(batter_data)
 
     if is_ros:
         from .ros import prorate_current_year_war, reduce_to_remaining_season

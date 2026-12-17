@@ -1,7 +1,7 @@
 # BaseballValues: Projection & Valuation Technical Reference
 
 **Live Site:** [baseballvalues.com](https://baseballvalues.com) · **Repository:** [github.com/nielsjsc/LSTMLB](https://github.com/nielsjsc/LSTMLB)  
-**Model Version:** V2 (Round-5 Calibrated, 2026 ROS Cutoff) · **Deterministic Seed:** `SEED = 42`
+**Model Version:** V3 (Restored Kalman + `softplus` Contender S-Curve, 2026 ROS Cutoff) · **Deterministic Seed:** `SEED = 42`
 
 ---
 
@@ -12,7 +12,7 @@ flowchart TD
     A["MLB Stats API + Baseball Savant<br/>MiLB + 30-Club Spotrac Contracts"] --> B["Stage 1: Causal Kalman State-Space<br/>Era/Park Neutralization + Fay-Herriot FV Priors<br/>Student-t Updates + Regime Shift Resets"]
     B --> C["Stage 2: Causal Ridge DAG + MiLB Blend<br/>BABIP/LD%/xBABIP Stabilization Floors<br/>50/50 Ridge + Monotonic GBDT MiLB Ensemble"]
     C --> D["Stage 3: Defense, Baserunning & Playing Time<br/>Marcel FRV (0.65x 1-yr) + G-Based Injury-DH Profiles<br/>Individualized PA/IP + Park-Neutral fWAR"]
-    D --> E["Stage 4: Sattinger-Rosen Scarcity Pricing<br/>Asymmetric W_econ + SP FIP Kicker<br/>RP Closer Convexity + Two-Way Slot Bonus"]
+    D --> E["Stage 4: Softplus Contender S-Curve Pricing<br/>Asymmetric W_econ + SP FIP Kicker<br/>RP Closer Convexity + Two-Way Slot Bonus"]
     E --> F["Stage 5: 1,000-Path Vectorized Monte Carlo<br/>Empirical w_perm + FV>=55 Boom/Bust Mixture<br/>Newton-Raphson Martingale + Dynamic Arb/Options"]
     F --> G["Exact $1 Bridge & Outputs<br/>Expected, P10, P50, P90 + Pre-Debut Prospects"]
 ```
@@ -55,18 +55,23 @@ flowchart TD
 
 ## 3. Market Pricing & Monte Carlo Valuation (`auto_train_models/value_determination/`)
 
-### 3.1 Asymmetric Hedonic `W_econ` & Sattinger-Rosen Scarcity Curves
-For batters, open-market pricing rewards offense at `1.0x` and penalizes negative defense/DHs in full, while discounting positive glove-only value:
-$$W_{\text{econ}} = \text{Off\_WAR} + 0.78 \cdot \max(\text{Pos\_WAR}, 0) + 1.0 \cdot \min(\text{Pos\_WAR}, 0) + 0.55 \cdot \max(\text{Fld\_WAR}, 0) + 1.0 \cdot \min(\text{Fld\_WAR}, 0)$$
+### 3.1 Asymmetric Hedonic `W_econ` & Analytical `softplus` Contender S-Curve
+For batters, open-market pricing rewards offense at `1.0x`, discounts positive glove-only value (`0.72x` `Pos` non-`C`, `0.85x` `Pos` primary `C`, `0.55x` `Fld`), and applies `0.80x` to negative defensive/DH adjustments:
+$$W_{\text{econ}} = \text{Off\_WAR} + w_{\text{pos}} \cdot \max(\text{Pos\_WAR}, 0) + 0.80 \cdot \min(\text{Pos\_WAR}, 0) + 0.55 \cdot \max(\text{Fld\_WAR}, 0) + 0.80 \cdot \min(\text{Fld\_WAR}, 0)$$
 
-Above each role's 26-man roster hurdle ($W_{\text{slot}}$), annual production value inflates at `4.0%/yr` (`BASE_YEAR = 2026`):
+For Batters and Starting Pitchers, single-season production value (`BASE_YEAR = 2026`, `4.0%/yr` inflation) is the exact closed-form integral of a $C^\infty$-smooth two-sigmoid marginal `$/WAR` schedule anchored at $V(0) = 0$:
+$$F(w) = m_0 w + \frac{m_{\text{peak}} - m_0}{k_1}\operatorname{softplus}\!\big(k_1(w - c_1)\big) - \frac{m_{\text{peak}} - m_{\text{cap}}}{k_2}\operatorname{softplus}\!\big(k_2(w - c_2)\big), \qquad V(w) = \big(F(\max(w, 0)) - F(0)\big)\cdot\text{inflation}$$
 
-| Parameter | Batter | SP | RP |
+This pays a modest depth floor (`m0`) below `2.0 WAR`, ramps steeply through the `2.0 -> 4.0 WAR` playoff-leverage zone (`m_peak`), and tapers smoothly above `c2` (`m_cap`) so elite seasons stay grounded in MLB free-agent reality. Roster washout thresholds (`1.35 WAR` Batters / `1.15 WAR` SPs) remain strictly decoupled from economic pricing.
+
+| Parameter | Batter | SP | RP (Unchanged) |
 | :--- | :---: | :---: | :---: |
-| Roster Hurdle (`W_slot`) | `1.15 WAR` | `1.15 WAR` | `0.60 WAR` |
-| Base Rate / Convexity | `\$11.2M`, `γ = 1.15` | `\$10.5M`, `γ = 1.13` | `\$10.5M`, Closer `\$1.5M`, `β = 1.25` above `0.85 WAR` |
-| FIP / Dominance Kicker | — | `+\$1.55M` per run below `4.05 FIP` | `+\$7.5M` per run below `3.68 FIP` |
-| Two-Way (`SP/DH`) | Priced on `max(Batter, SP)` curve with smooth `0.75 WAR` `W_slot` reduction: `0.75 * clip(min(WAR_bat, WAR_pit) / 1.5, 0, 1)` | | |
+| Curve Form | `softplus` S-Curve on `W_econ` | `softplus` S-Curve on `WAR` | Linear + Closer Convexity above `W_slot = 0.60` |
+| Depth Floor (`m0`) | `\$1.5M/WAR` | `\$1.4M/WAR` | Rate `\$10.5M`, Closer `\$1.5M`, `β = 1.25` above `0.85 WAR` |
+| Contender Ramp (`c1`, `k1`, `m_peak`) | `c1 = 2.50` (`2.15` `C`), `k1 = 2.55`, `\$25.2M` | `c1 = 2.74`, `k1 = 2.70`, `\$25.8M` | — |
+| Upper Taper (`c2`, `k2`, `m_cap`) | `c2 = 5.60`, `k2 = 1.90`, `\$14.5M` | `c2 = 5.25`, `k2 = 1.95`, `\$13.2M` | — |
+| FIP / Dominance Kicker | — | `+\$1.45M` per run below `4.05 FIP` above `2.00 WAR` | `+\$7.5M` per run below `3.68 FIP` |
+| Two-Way (`SP/DH`) | Priced on `max(Batter, SP)` with smooth `c1` shift `0.75 * clip(min(WAR_bat, WAR_pit) / 1.5, 0, 1)` and pitching-only `FIP` kicker | | |
 
 ### 3.2 1,000-Path Vectorized Monte Carlo (`monte_carlo_valuation.py`, `SEED = 42`)
 - **Strict Mean Alignment:** `career_prior` mean overwrite is disabled (`alpha0 = 0.0`). Simulated expected WAR matches displayed projected WAR.
@@ -81,11 +86,15 @@ Above each role's 26-man roster hurdle ($W_{\text{slot}}$), annual production va
   - **Exact Empirical Martingale Shift:** For mixture-active players, `m_loc` is solved directly on simulated draws via 12 vectorized Newton-Raphson iterations so `mean(max(m + Z, 0)) == mu_+` to machine precision.
 - **Low-FV Unproven Skew Calibration:** For unproven players (`<= 52.5 FV` / unranked, blended by `unproven_w`), `sig_up` scales down (`0.55x -> 1.0x`) and `sig_dn` scales up (`1.12x -> 1.0x`) across `FV 45 -> 55` to reflect empirical downside skew.
 - **Endogenous Washout (`0.0x`):** Non-guaranteed pre-arb/unproven paths that finish below threshold (`1.15 WAR` Bat/SP, `0.40 WAR` RP) for two consecutive seasons suffer permanent `0.0x` DFA/demotion washout.
+- **V3 Continuous Batter Offensive Distributions (`v3_distributional_batters.py`):**
+  - Batter Kalman filter uses validated `ν = 15.0` Student-t df, `q² ∈ [0.06, 0.12] · cov1`, and Stage-1 MLB Stats API IL observation-noise inflation (`φ = 1 + 0.5 · excess`).
+  - **Kalman Means + Zero-Mean V3 Uncertainty Spread:** Projected batter means (`K%`, `BB%`, `ISO`, `BABIP`, `HR/FB`, `wOBA`, `wRC+`) come directly from the injury-weighted Causal Kalman + Joint Ridge DAG + MiLB ensemble (`ν = 15`, `q² ∈ [0.06, 0.12]`, `φ = 0.5`). Strictly for Monte Carlo uncertainty spread, a causal 50/50 `QuantileRegressor(α=0.008)` + `HistGradientBoostingRegressor(depth=4, leaf=22)` residual ensemble predicts monotone non-crossing park-neutral `wRC+` quantiles (`q05..q95`; `79.8%` overall / `78.9%` young-prospect `[q10, q90]` coverage), centered strictly to zero mean (`F_i^{-1}(u) - mean_v3_i`) around each batter's Kalman mean.
+  - Inside Monte Carlo, each batter path draws `u ~ Uniform(0.01, 0.99)` through the PCHIP `[0.05, 0.95]` + monotone linear-tail inverse CDF (`delta_bat_war = (delta_wrc / 100) * 0.117 * PA / 9.774`) plus zero-mean permanent defensive uncertainty (`0.35 * pt_full`) and transitory `AR(1)` (`ρ = 0.75`), completely replacing legacy batter `upside_calibration.json` and 3-regime Boom/Bust heuristics (with exact Newton-Raphson Martingale calibration).
 - **Dynamic Contracts, Discounting, Risk Aversion & Debut Blending:**
   - Non-anticipative Arb scaling, non-tenders, club options (`10%` buyout default), player opt-outs (compare remaining open-market PV vs. remaining salary PV), and CBA Article XVI escrow accounting for deferrals.
-  - Discount rates: `r_prod = 7.0%` (production & non-tenderable Arb), `r_sal = 5.5%` (guaranteed obligations), `EPISTEMIC_RATE_SPREAD = 0.0%`.
-  - Certainty-equivalent downside penalty: `λ = 0.04 + 0.10 * unproven_w ∈ [0.04, 0.14]`, where `unproven_w` credits combined MLB + `0.5x` upper-MiLB equivalent volume.
-  - Debut prospect blend: linear `w_MLB = clip(c_vol / V_blend, 0, 1)` over `375 PA` (Batter), `90 IP` (SP), `40 IP` (RP) — zero cliff.
+  - Discount rates: `r_prod = 8.5%` (production & non-tenderable Arb; `4.33%` real vs. `4.0%` inflation), `r_sal = 7.0%` (guaranteed obligations; `1.5%` risk spread), `EPISTEMIC_RATE_SPREAD = 0.0%`.
+  - Downside-only certainty-equivalent penalty: `λ = 0.04 + 0.10 * unproven_w ∈ [0.04, 0.14]` applied strictly to downside semi-deviation (`sqrt(E[max(E[NPV] - NPV, 0)^2])`) so high-upside `P90` tails are never penalized.
+  - Debut prospect blend: linear `w_MLB = clip(c_vol / V_blend, 0, 1)` over `600 PA` (un-extended Batters, with an `FV 42.5` baseline anchor for unranked rookies), `90 IP` (SP), `40 IP` (RP) — zero cliff; signed extensions are exempt.
 - **Exact `$1` Bridge:** Every controlled player satisfies `|control_production_value - control_salary_cost + tv_prospect_adj - trade_value| <= $1.00`.
 
 ### 3.3 Pre-Debut Prospects (`prospect_valuation.py`)
@@ -144,9 +153,9 @@ Evaluated across **28,853 player-seasons** (`2018–2025` cutoffs vs. `2019–20
 ### 5.1 Qualified Rate-Stat Accuracy Decay (`>= 300 PA` Batters, `>= 100 IP` SP)
 | Stat | `t+1` (MAE / RMSE / `r`) | `t+3` (MAE / RMSE) | `t+5` (MAE / RMSE) | `t+7/8` (MAE / RMSE) | RMSE Lift vs. Marcel |
 | :--- | :---: | :---: | :---: | :---: | :---: |
-| **Batter `wOBA`** | `.023 / .029` (`r=0.553`, `+.000` bias) | `.024 / .031` | `.025 / .032` | `.025 / .033` | **+11.6% to +14.1%** |
-| **Batter `OPS`** | `.060 / .076` (`r=0.558`) | `.063 / .080` | `.065 / .084` | `.065 / .086` | **+15.5% to +17.2%** |
-| **Batter `ISO`** | `.032 / .041` (`r=0.658`) | `.035 / .044` | `.036 / .045` | `.036 / .046` | **+25.3% to +30.7%** |
+| **Batter `wOBA`** | `.022 / .028` (`r=0.566`, `+.001` bias) | `.024 / .030` | `.025 / .032` | `.025 / .033` | **+14.0% to +16.5%** |
+| **Batter `OPS`** | `.057 / .072` (`r=0.577`) | `.060 / .076` | `.065 / .084` | `.065 / .086` | **+19.5% to +21.0%** |
+| **Batter `ISO`** | `.030 / .039` (`r=0.675`) | `.034 / .043` | `.036 / .045` | `.036 / .046` | **+29.0% to +33.0%** |
 | **Batter `K%`** | `.025 / .032` (`r=0.833`) | `.030 / .038` | `.035 / .044` | `.033 / .042` | **+4.9% to +7.3%** (Y1–3) |
 | **SP `FIP`** | `0.52 / 0.65` (`r=0.511`, `+0.01` bias) | `0.61 / 0.76` | `0.67 / 0.82` | `0.80 / 0.92` | Parity (`+1.5%` at `t+2`) |
 | **SP `ERA`** | `0.70 / 0.88` (`r=0.389`, `+0.07` bias) | `0.78 / 0.98` | `0.88 / 1.07` | `1.11 / 1.30` | Parity (`+1.5%` at `t+2`) |

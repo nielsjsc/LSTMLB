@@ -318,8 +318,8 @@ class MarketValuation:
 
     BASE_YEAR = 2026
     INFLATION_RATE = 0.04
-    DISCOUNT_RATE = 0.07                 # Annual time-preference + unmodeled contention-window discount (Monte Carlo already models talent & SP injury risk)
-    GUARANTEED_SALARY_DISCOUNT_RATE = 0.055  # Risk-free / MLB CBT deferral rate for guaranteed Signed / Player Option / Opt-Out cash obligations
+    DISCOUNT_RATE = 0.085                # Annual time-preference + contention-window discount (4.33% real vs 4.0% inflation)
+    GUARANTEED_SALARY_DISCOUNT_RATE = 0.070  # Risk-free / MLB CBT deferral rate for guaranteed cash obligations (1.5% risk spread)
 
     # Sag-free base linear $/excess-WAR rates (2026$, calibrated to 2023-2026 FA market)
     RATE_BATTER = 6_400_000.0
@@ -329,14 +329,46 @@ class MarketValuation:
     PACKAGE_GAMMA = 1.45       # Sub-additive multi-piece package norm exponent
     ROSTER_SLOT_SHADOW_COST = 1_500_000.0  # Marginal 26/40-man displacement cost per extra MLB piece
 
-    # Empirical Batter Hedonic Decomposition Weights (softened from raw FA attenuation so
-    # catchers aren't crushed while preserving MLB's empirical bat-over-glove premium)
+    # Empirical Batter Hedonic Decomposition Weights (grounded single-W_econ Sattinger-Rosen curve):
+    # Positive Pos_WAR (0.72x non-C, 0.85x C) and Fld_WAR (0.55x) take the empirical market haircut;
+    # negative Pos_WAR (DH/1B) and negative Fld_WAR apply an 0.80x weight.
     BATTER_OFF_WEIGHT = 1.00
-    BATTER_POS_WEIGHT = 0.78
+    BATTER_POS_WEIGHT = 0.72
+    BATTER_POS_WEIGHT_CATCHER = 0.85
+    BATTER_POS_NEG_WEIGHT = 0.80
     BATTER_FLD_WEIGHT = 0.55
-    BATTER_DEF_FALLBACK_WEIGHT = 0.68
-    SATTINGER_BAT_BASE_RATE = 11_200_000.0
-    SATTINGER_BAT_GAMMA = 1.15
+    BATTER_FLD_NEG_WEIGHT = 0.80
+    BATTER_DEF_FALLBACK_WEIGHT = 0.64
+    BATTER_DEF_NEG_FALLBACK_WEIGHT = 0.80
+    # Final V3 Balanced Revenue-Neutral C^inf-Smooth Softplus Contender S-Curve (2026$):
+    # Analytical integral of two-sigmoid marginal $/WAR schedule:
+    #   m(u) = m0 + (m_peak - m0) * sig(k1*(u - c1)) - (m_peak - m_cap) * sig(k2*(u - c2))
+    # Depth floor m0 = $1.4M-$1.5M/WAR, steep ramp across 2.0->3.5 WAR contender zone,
+    # smooth bounded taper above c2 = 5.60 (Bat) / 5.25 (SP).
+    SCURVE_BAT = {
+        "m0": 1_500_000.0,
+        "m_peak": 25_200_000.0,
+        "m_cap": 14_500_000.0,
+        "c1": 2.50,
+        "k1": 2.55,
+        "c2": 5.60,
+        "k2": 1.90,
+    }
+    SCURVE_SP = {
+        "m0": 1_400_000.0,
+        "m_peak": 25_800_000.0,
+        "m_cap": 13_200_000.0,
+        "c1": 2.74,
+        "k1": 2.70,
+        "c2": 5.25,
+        "k2": 1.95,
+        "fip_hurdle": 2.00,
+        "fip_slope": 1_450_000.0,
+    }
+    SCURVE_CATCHER_C1_SHIFT = 0.35  # Primary Catcher workload-adjusted midpoint shift (~120 G / 500 PA)
+
+    SATTINGER_BAT_BASE_RATE = 10_800_000.0
+    SATTINGER_BAT_GAMMA = 1.18
     SATTINGER_THETA_CAP = 1.65  # Budget / CBT / playoff-odds saturation ceiling on marginal WTP
     # Empirical 30-team MLB payroll distribution normalized to mean = 1.0 (sorted ascending)
     SATTINGER_TEAM_THETA = (
@@ -379,10 +411,11 @@ class MarketValuation:
 
     # Full 26-man MLB roster-slot starter/waiver hurdle (WORP) on the FanGraphs fWAR scale:
     WORP_HURDLE_FULL = {
-        "Batter": 1.15,
+        "Batter": 1.35,
         "SP": 1.15,
         "RP": 0.60,
     }
+    WORP_HURDLE_CATCHER = 1.10  # Primary Catcher workload-adjusted roster hurdle (~120 G / 500 PA)
 
     _calibration_loaded = False
 
@@ -512,6 +545,20 @@ class MarketValuation:
             cls._sattinger_sp_cache = (ex_grid, val_grid, top_slope)
         return cls._sattinger_sp_cache
 
+    @staticmethod
+    def scurve_value(w, m0: float, m_peak: float, m_cap: float, c1, k1: float, c2: float, k2: float):
+        """
+        Exact vectorized closed-form integral of the two-sigmoid marginal $/WAR schedule
+        (C^infinity smooth, anchored at V(0) = 0):
+            F(w) = m0 * w + ((m_peak - m0)/k1) * softplus(k1*(w - c1))
+                          - ((m_peak - m_cap)/k2) * softplus(k2*(w - c2))
+        """
+        import numpy as _np
+        w_pos = _np.maximum(w, 0.0)
+        t1 = (m_peak - m0) * (_np.logaddexp(0.0, k1 * (w_pos - c1)) / k1 - _np.logaddexp(0.0, -k1 * c1) / k1)
+        t2 = (m_peak - m_cap) * (_np.logaddexp(0.0, k2 * (w_pos - c2)) / k2 - _np.logaddexp(0.0, -k2 * c2) / k2)
+        return m0 * w_pos + t1 - t2
+
     @classmethod
     def min_salary_for_year(cls, year: int) -> float:
         yr = int(year)
@@ -553,9 +600,13 @@ class MarketValuation:
         inflation = (1.0 + cls.INFLATION_RATE) ** (int(year) - cls.BASE_YEAR)
 
         if role_u not in ("SP", "RP"):
-            # Asymmetric Batter hedonic decomposition:
-            # Positive Pos_WAR (0.78x) and Fld_WAR (0.55x) take the empirical market haircut,
-            # while negative Pos_WAR (DH/1B) and negative Fld_WAR are NEVER shrunk (1.00x).
+            # Grounded single-W_econ Sattinger-Rosen Batter Pricing:
+            # Positive Pos_WAR (0.72x non-C, 0.85x C) / Fld_WAR (0.55x); negative Pos/Fld (0.80x).
+            pos_str = str(kwargs.get("position") or "").strip().upper()
+            is_c = pos_str == "C"
+            if is_c:
+                w_slot = max(0.0, float(cls.WORP_HURDLE_CATCHER) - tw_slot_disc) * sf
+            pos_w_pos = float(cls.BATTER_POS_WEIGHT_CATCHER if is_c else cls.BATTER_POS_WEIGHT)
             rpw = float(WARConstants.RPW)
             has_fld = fld is not None and not (isinstance(fld, float) and math.isnan(fld))
             has_pos = pos is not None and not (isinstance(pos, float) and math.isnan(pos))
@@ -566,14 +617,18 @@ class MarketValuation:
                 off_w = w - fld_w - pos_w
                 w_econ = (
                     off_w
-                    + cls.BATTER_POS_WEIGHT * max(pos_w, 0.0)
-                    + min(pos_w, 0.0)
+                    + pos_w_pos * max(pos_w, 0.0)
+                    + cls.BATTER_POS_NEG_WEIGHT * min(pos_w, 0.0)
                     + cls.BATTER_FLD_WEIGHT * max(fld_w, 0.0)
-                    + min(fld_w, 0.0)
+                    + cls.BATTER_FLD_NEG_WEIGHT * min(fld_w, 0.0)
                 )
             elif has_def:
                 def_w = float(def_val) / rpw
-                w_econ = (w - def_w) + cls.BATTER_DEF_FALLBACK_WEIGHT * max(def_w, 0.0) + min(def_w, 0.0)
+                w_econ = (
+                    (w - def_w)
+                    + cls.BATTER_DEF_FALLBACK_WEIGHT * max(def_w, 0.0)
+                    + cls.BATTER_DEF_NEG_FALLBACK_WEIGHT * min(def_w, 0.0)
+                )
             else:
                 w_econ = w
 
@@ -584,37 +639,42 @@ class MarketValuation:
 
             if w_econ <= 0.0:
                 return 0.0
-            if w_econ <= w_slot:
-                return float(s_min * (w_econ / max(w_slot, 1e-6)))
-            ex = (w_econ - w_slot) / sf
-            import numpy as _np
-            ex_grid, val_grid, top_slope = cls.sattinger_batter_curve()
-            if ex <= ex_grid[-1]:
-                val_full = float(_np.interp(ex, ex_grid, val_grid))
+            w_ann = w_econ / sf
+            bp = cls.SCURVE_BAT
+            if tw_slot_disc > 0.0:
+                c1_eff = bp["c1"] - tw_slot_disc
+            elif is_c:
+                c1_eff = bp["c1"] - cls.SCURVE_CATCHER_C1_SHIFT
             else:
-                val_full = float(val_grid[-1] + (ex - ex_grid[-1]) * top_slope)
-            return float(s_min + sf * val_full * inflation)
+                c1_eff = bp["c1"]
+            val_ann = float(cls.scurve_value(
+                w_ann, bp["m0"], bp["m_peak"], bp["m_cap"],
+                c1_eff, bp["k1"], bp["c2"], bp["k2"],
+            ))
+            return float(sf * val_ann * inflation)
 
         if w <= 0.0:
             return 0.0
-        if w <= w_slot:
-            return float(s_min * (w / max(w_slot, 1e-6)))
-        ex = (w - w_slot) / sf
         has_fip = fip is not None and not (isinstance(fip, float) and math.isnan(fip))
 
         if role_u == "SP":
-            import numpy as _np
-            ex_grid, val_grid, top_slope = cls.sattinger_sp_curve()
-            if ex <= ex_grid[-1]:
-                sat_val = float(_np.interp(ex, ex_grid, val_grid))
-            else:
-                sat_val = float(val_grid[-1] + (ex - ex_grid[-1]) * top_slope)
+            w_ann = w / sf
+            sp_p = cls.SCURVE_SP
+            c1_eff = sp_p["c1"] - tw_slot_disc
+            val_base = float(cls.scurve_value(
+                w_ann, sp_p["m0"], sp_p["m_peak"], sp_p["m_cap"],
+                c1_eff, sp_p["k1"], sp_p["c2"], sp_p["k2"],
+            ))
             fip_gap = max(0.0, min(1.85, cls.SP_FIP_PIVOT - float(fip))) if has_fip else 0.0
-            fip_kicker = cls.SP_FIP_SLOPE * fip_gap * ex
-            val_full = sat_val + fip_kicker
-            return float(s_min + sf * val_full * inflation)
+            fip_ex = max(0.0, w_ann - sp_p["fip_hurdle"])
+            fip_scale = float(kwargs.get("fip_kicker_scale", 1.0))
+            val_ann = val_base + sp_p["fip_slope"] * fip_gap * fip_ex * fip_scale
+            return float(sf * val_ann * inflation)
 
-        # RP: linear excess WAR + run-prevention setup/closer kicker + closer convexity
+        # RP: 100% untouched — linear excess WAR + run-prevention setup/closer kicker + closer convexity
+        if w <= w_slot:
+            return float(s_min * (w / max(w_slot, 1e-6)))
+        ex = (w - w_slot) / sf
         fip_gap = max(0.0, min(1.50, cls.RP_FIP_PIVOT - float(fip))) if has_fip else 0.0
         qual_gate = min(1.0, ex / 0.30)
         fip_kicker = cls.RP_FIP_BONUS * fip_gap * qual_gate
@@ -714,9 +774,9 @@ class MonteCarloConfig:
     # Career volume below which recent ranked prospects blend smoothly with
     # their pre-debut scouting distribution (w_MLB = clip(c_vol / thresh, 0.0, 1.0))
     ROOKIE_PROSPECT_BLEND_VOLUME = {
-        "Batter": 375.0,   # Career MLB PA (smooth 0 -> 375 PA transition, no cliff at 150 PA)
-        "SP": 90.0,        # Career MLB IP
-        "RP": 40.0,        # Career MLB IP
+        "Batter": 600.0,   # Career MLB PA (strictly un-extended < 600 PA rookies; >=600 PA & extensions exempt)
+        "SP": 90.0,        # Career MLB IP (untouched)
+        "RP": 40.0,        # Career MLB IP (untouched)
     }
 
     # Default buyout cost as a fraction of option salary when buyout is unspecified

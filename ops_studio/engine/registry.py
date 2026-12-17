@@ -148,14 +148,15 @@ TASKS: List[TaskSpec] = [
     ),
     TaskSpec(
         id="scrape_injuries",
-        label="MLB Stats API Injuries (Selenium)",
+        label="MLB Stats API IL Stints",
         stage="ingest",
         stage_order=1,
-        description="Scrape MLB Stats API IL/injury ledger via headless Chrome.",
-        est_seconds=45,
+        description="Fast MLB Stats API refresh of IL/DL placements, 60-day transfers, and body-part taxonomy for the selected season (upserted into mlb_api_il_stints_2015_2026.csv).",
+        est_seconds=8,
         parallel_safe=True,
-        requires_selenium=True,
-        category="utility",
+        requires_selenium=False,
+        category="daily",
+        outputs=["data/injury/mlb_api_il_stints_2015_2026.csv"],
     ),
     TaskSpec(
         id="scrape_prospects",
@@ -219,13 +220,16 @@ TASKS: List[TaskSpec] = [
     # ── Stage 3: Projection Models ─────────────────────────────────────────
     TaskSpec(
         id="predict_batters",
-        label="Batter Projections (Kalman + MiLB)",
+        label="Batter Projections (V3 Kalman + QR/HGBR)",
         stage="models",
         stage_order=3,
-        description="Generate Causal Kalman + MiLB ensemble batter projections.",
-        dependencies=["merge_current_season"],
-        est_seconds=35,
-        outputs=["data/generated/pipeline/batter_predictions.csv"],
+        description="Generate V3 injury-adjusted Causal Kalman + MiLB + Full-Grid QuantileRegressor/HGBR distributional batter projections.",
+        dependencies=["merge_current_season", "scrape_injuries"],
+        est_seconds=150,
+        outputs=[
+            "data/generated/pipeline/batter_predictions.csv",
+            "data/generated/pipeline/batter_v3_distributions.csv",
+        ],
     ),
     TaskSpec(
         id="predict_pitchers",
@@ -348,6 +352,7 @@ PRESETS: List[Dict[str, Any]] = [
         "tasks": [
             "scrape_rosters",
             "scrape_stats",
+            "scrape_injuries",
             "scrape_spotrac_incremental",
             "scrape_trades",
             "scrape_player_bios",
@@ -381,6 +386,12 @@ PRESETS: List[Dict[str, Any]] = [
             "reload_local_db",
             "quality_gate",
         ],
+    },
+    {
+        "id": "reproject_batters",
+        "label": "Re-Project Batters (V3) + Value",
+        "description": "Re-run V3 Batter Kalman + QR/HGBR distributional model -> ROS valuation -> DB -> quality gate.",
+        "tasks": ["predict_batters", "value_daily_ros", "reload_local_db", "quality_gate"],
     },
     {
         "id": "reproject_pitchers",
@@ -512,11 +523,10 @@ def build_task_command(task_id: str, params: Dict[str, Any]) -> tuple[List[str],
         )
 
     if task_id == "scrape_injuries":
-        return _py_inline(
-            "import logging, sys; sys.path.insert(0, 'scrapers'); "
-            "logging.basicConfig(level=logging.INFO, format='%(asctime)s [%(levelname)s] %(message)s'); "
-            "import daily_pipeline as dp; ok = dp._run_injury_scrape(logging.getLogger('injuries')); "
-            "sys.exit(0 if ok else 1)"
+        return (
+            [PYTHON, str(AUTO_TRAIN_DIR / "scrapers" / "scrape_mlb_injuries.py"), "--year", str(cutoff_year)],
+            PROJECT_ROOT,
+            base_env,
         )
 
     if task_id == "scrape_prospects":

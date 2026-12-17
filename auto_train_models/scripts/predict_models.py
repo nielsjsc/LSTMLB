@@ -209,7 +209,24 @@ def generate_batter_predictions(
         logger.info("Park factor neutralization DISABLED (ENABLE_PARK_FACTOR_ADJUSTMENT=False)")
 
     player_names = generate_batter_names(raw_df)
-    
+
+    # Generate V3 Model A (QR + HGBR) park-neutral wRC+ distributions strictly for
+    # zero-mean Monte Carlo uncertainty spread (sample_v3_wrc_deviations centers each
+    # batter's draws to exact zero mean). Causal Kalman directly generates batter_predictions.csv
+    # means without post-hoc Model A overwriting.
+    if cutoff_year >= 2018:
+        try:
+            from core.v3_distributional_batters import generate_batter_v3_distributions
+            v3_dist_path = (Path(output_file).parent if output_file else PIPELINE_DIR) / 'batter_v3_distributions.csv'
+            generate_batter_v3_distributions(
+                raw_df=raw_df,
+                player_names=player_names,
+                cutoff_year=cutoff_year,
+                output_path=v3_dist_path,
+            )
+        except Exception as exc:
+            logger.warning(f"V3 batter distributional export skipped ({exc})")
+
     predictions_df = causal_kalman_batter_projections(
         raw_df=raw_df,
         player_names=player_names,
@@ -217,6 +234,7 @@ def generate_batter_predictions(
         cutoff_year=cutoff_year,
         roster_ids=roster_ids,
         use_xstats=getattr(batter_config_class, 'USE_XWOBA_FOR_PREDICTIONS', True),
+        v3_wrc_y1_anchor=None,
     )
     
     if predictions_df is not None:

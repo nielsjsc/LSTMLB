@@ -44,6 +44,7 @@ def calculate_production_value(
         pos=pos,
         def_val=def_val,
         fip=fip,
+        **kwargs,
     )
 
 
@@ -108,6 +109,8 @@ def join_predictions_with_timeline(
         dup_mask = preds.duplicated(subset=["mlbam_id", "prediction_year"], keep=False)
         non_dup = preds[~dup_mask][["mlbam_id", "prediction_year", "WAR"] + component_cols].copy()
         non_dup["_tw_pit_share"] = 1.0
+        non_dup["WAR_batter"] = np.nan
+        non_dup["WAR_pitcher"] = np.nan
         dup_rows = []
         for (pid, pyr), grp in preds[dup_mask].groupby(["mlbam_id", "prediction_year"]):
             pos_wars = grp.loc[grp["WAR"] > 0, "WAR"]
@@ -118,19 +121,27 @@ def join_predictions_with_timeline(
             for c in rate_component_cols:
                 valid_v = grp[c].dropna()
                 rec[c] = float(valid_v.iloc[0]) if not valid_v.empty else np.nan
-            # Track pitching WAR share for genuine two-way SP/DH players (both PA>0 and IP>0 with WAR>0.5)
+            # Track pitching WAR share & separate WAR_batter/WAR_pitcher for genuine two-way SP/DH players
             tw_ps = 1.0
+            bat_w_val = np.nan
+            pit_w_val = np.nan
             if "PA" in grp.columns and "IP" in grp.columns and combined_war > 0.5:
                 bat_w = float(grp.loc[grp["PA"].fillna(0) > 0, "WAR"].sum())
                 pit_w = float(grp.loc[grp["IP"].fillna(0) > 0, "WAR"].sum())
                 if bat_w > 0.5 and pit_w > 0.5:
                     tw_ps = float(np.clip(pit_w / max(combined_war, 0.5), 0.0, 1.0))
+                    bat_w_val = bat_w
+                    pit_w_val = pit_w
             rec["_tw_pit_share"] = tw_ps
+            rec["WAR_batter"] = bat_w_val
+            rec["WAR_pitcher"] = pit_w_val
             dup_rows.append(rec)
         war_agg = pd.concat([non_dup, pd.DataFrame(dup_rows)], ignore_index=True)
     else:
         war_agg = preds[["mlbam_id", "prediction_year", "WAR"] + component_cols].copy()
         war_agg["_tw_pit_share"] = 1.0
+        war_agg["WAR_batter"] = np.nan
+        war_agg["WAR_pitcher"] = np.nan
 
     if "Age" in preds.columns:
         age_agg = preds.groupby(["mlbam_id", "prediction_year"], as_index=False)["Age"].first()
@@ -173,14 +184,20 @@ def join_predictions_with_timeline(
     fips = pd.to_numeric(timeline_with_war["FIP"], errors="coerce") if "FIP" in timeline_with_war.columns else pd.Series(np.nan, index=timeline_with_war.index)
 
     tw_shares = pd.to_numeric(timeline_with_war.get("_tw_pit_share", 1.0), errors="coerce").fillna(1.0)
+    pos_series = timeline_with_war.get("Position", pd.Series("", index=timeline_with_war.index)).fillna("")
+    war_bats = pd.to_numeric(timeline_with_war.get("WAR_batter", np.nan), errors="coerce")
+    war_pits = pd.to_numeric(timeline_with_war.get("WAR_pitcher", np.nan), errors="coerce")
     prod_vals = []
-    for w, y, r, pa_v, ip_v, fl_v, po_v, df_v, fi_v, tw_ps in zip(
-        wars, years, roles, pas, ips, flds, poss, defs, fips, tw_shares
+    for w, y, r, pa_v, ip_v, fl_v, po_v, df_v, fi_v, tw_ps, pos_str, wb_v, wp_v in zip(
+        wars, years, roles, pas, ips, flds, poss, defs, fips, tw_shares, pos_series, war_bats, war_pits
     ):
         r_str = str(r)
-        if r_str == "SP" and tw_ps < 0.99:
-            # Two-way SP/DH single-slot blended scarcity pricing:
-            # bat_share * BatterCurve(W_total, DH def_val) + pit_share * SPCurve(W_total, FIP)
+        if r_str == "SP" and tw_ps < 0.99 and pd.notna(wb_v) and pd.notna(wp_v):
+            # Round-5 Two-way SP/DH single-slot pricing: max(Batter(W_total), SP(W_total))
+            # with smooth 0.75 WAR roster-slot hurdle reduction.
+            tw_disc = float(Config.Market.TWO_WAY_SLOT_DISCOUNT) * float(
+                np.clip(min(float(wb_v), float(wp_v)) / 1.5, 0.0, 1.0)
+            )
             v_bat = calculate_production_value(
                 w, y,
                 player_role="Batter",
@@ -188,14 +205,17 @@ def join_predictions_with_timeline(
                 fld=None if pd.isna(fl_v) else float(fl_v),
                 pos=None if pd.isna(po_v) else float(po_v),
                 def_val=None if pd.isna(df_v) else float(df_v),
+                two_way_slot_discount=tw_disc,
             )
             v_sp = calculate_production_value(
                 w, y,
                 player_role="SP",
                 pt_share=1.0,
                 fip=None if pd.isna(fi_v) else float(fi_v),
+                two_way_slot_discount=tw_disc,
+                fip_kicker_scale=float(tw_ps),
             )
-            prod_vals.append((1.0 - float(tw_ps)) * v_bat + float(tw_ps) * v_sp)
+            prod_vals.append(max(v_bat, v_sp))
             continue
         if r_str == "SP":
             pt_sh = float(np.clip((165.0 if pd.isna(ip_v) else float(ip_v)) / 165.0, 0.45, 1.0))
@@ -211,6 +231,7 @@ def join_predictions_with_timeline(
             pos=None if pd.isna(po_v) else float(po_v),
             def_val=None if pd.isna(df_v) else float(df_v),
             fip=None if pd.isna(fi_v) else float(fi_v),
+            position=str(pos_str),
         ))
     timeline_with_war["production_value"] = prod_vals
 

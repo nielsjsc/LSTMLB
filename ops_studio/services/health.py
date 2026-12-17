@@ -107,6 +107,15 @@ DATASET_CONFIGS: Dict[str, Dict[str, Any]] = {
         "min_vol": 130000.0,
         "covid_cancelled": True,
     },
+    "mlb_il_stints": {
+        "label": "MLB Stats API IL Stints",
+        "path": DATA_DIR / "injury" / "mlb_api_il_stints_2015_2026.csv",
+        "season_col": "Season",
+        "id_col": "mlbam_id",
+        "vol_col": "il_days_total",
+        "min_rows": 350,
+        "min_vol": 0.0,
+    },
     "mlb_prospects": {
         "label": "MLB.com Prospects (Top-30 + Top-100)",
         "path": DATA_DIR / "prospect_data" / "prospects_2014_2026_with_top100.csv",
@@ -235,7 +244,9 @@ def get_system_overview() -> Dict[str, Any]:
     key_files = {
         "rosters": _file_meta(DATA_DIR / "active_roster" / "current_rosters.csv"),
         "salary": _file_meta(DATA_DIR / "salary" / "mlb_salary_data.csv"),
+        "il_stints": _file_meta(DATA_DIR / "injury" / "mlb_api_il_stints_2015_2026.csv"),
         "batter_preds": _file_meta(DATA_DIR / "generated" / "pipeline" / "batter_predictions.csv"),
+        "batter_v3_dist": _file_meta(DATA_DIR / "generated" / "pipeline" / "batter_v3_distributions.csv"),
         "pitcher_preds": _file_meta(DATA_DIR / "generated" / "pipeline" / "pitcher_predictions.csv"),
         "fielding_preds": _file_meta(DATA_DIR / "generated" / "pipeline" / "fielding_predictions.csv"),
         "player_values": _file_meta(DATA_DIR / "generated" / "value_by_year" / "player_values_complete.csv"),

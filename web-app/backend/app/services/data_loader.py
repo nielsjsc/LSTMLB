@@ -60,7 +60,7 @@ from app.models.statcast_expected import StatcastExpected
 from app.models.spotrac_transaction import SpotracTransaction
 from app.models.fielding_stats import FieldingStats
 from app.models.mlb_team_split import MlbTeamSplit
-from app.config import PROSPECT_YEARS, PROSPECT_DEFAULT_YEAR
+from app.config import CURRENT_YEAR, PROSPECT_YEARS, PROSPECT_DEFAULT_YEAR
 from app.database import SessionLocal, engine, Base
 
 logging.basicConfig(
@@ -278,6 +278,27 @@ class DataLoader:
 
             # Fill missing historical salary_cost from universal_salary
             self._augment_player_salary(df)
+
+            # Enforce Free-Agent & single-club invariants on current/future rows
+            if {"year", "status", "team", "mlbam_id"}.issubset(df.columns):
+                cur_yr = int(CURRENT_YEAR)
+                nxt = df[df["year"] == cur_yr + 1]
+                fa_ids = set(nxt.loc[nxt["status"].astype(str) == "Free Agent", "mlbam_id"])
+                if fa_ids:
+                    fa_m = df["mlbam_id"].isin(fa_ids) & (df["year"] >= cur_yr)
+                    df.loc[fa_m, "team"] = "FA"
+                    if "years_control" in df.columns:
+                        df.loc[fa_m, "years_control"] = 0
+                    for _c in ("trade_value", "trade_value_p10", "trade_value_p50", "trade_value_p90"):
+                        if _c in df.columns:
+                            df.loc[fa_m, _c] = np.nan
+                slash_m = (df["year"] >= cur_yr) & df["team"].astype(str).str.contains("/", na=False)
+                if slash_m.any():
+                    nxt_tm = nxt[~nxt["team"].astype(str).str.contains("/", na=False)].set_index("mlbam_id")["team"].to_dict()
+                    df.loc[slash_m, "team"] = [
+                        nxt_tm.get(mid) if (nxt_tm.get(mid) and nxt_tm.get(mid) != "FA") else str(tm).split("/")[-1].strip()
+                        for mid, tm in zip(df.loc[slash_m, "mlbam_id"], df.loc[slash_m, "team"])
+                    ]
 
             records = _clean_records(df)
             _coerce_int_cols(records, PLAYER_INT_COLS)
@@ -1282,9 +1303,13 @@ class DataLoader:
             n = _bulk_insert(self.db, MlbTeamSplit, records)
             logger.info(f"    {n:,} multi-team split rows loaded")
 
-            # Ensure historical rows in `players` display all teams (e.g. 'CHC/NYM')
+            # Ensure historical rows in `players` display all teams (e.g. 'CHC/NYM'),
+            # never overwriting current/future seasons (>= CURRENT_YEAR) where signed club applies.
             multi_label: dict[tuple[int, int], str] = {}
+            cur_yr = int(CURRENT_YEAR)
             for (mid, yr), grp in df.groupby(["mlbam_id", "season"], sort=False):
+                if int(yr) >= cur_yr:
+                    continue
                 teams = list(dict.fromkeys(str(t) for t in grp.sort_values("split_order")["team"].dropna()))
                 if len(teams) >= 2:
                     multi_label[(int(mid), int(yr))] = "/".join(teams)

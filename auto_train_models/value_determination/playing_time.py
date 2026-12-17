@@ -1077,6 +1077,20 @@ def _estimate_single_batter_pa(
             max_3yr_pa = max(pas)
             # Blend recent trajectory with 3-yr demonstrated durability (prevents single-yr IL cliff)
             trailing_pa = 0.65 * trailing_pa_raw + 0.35 * max_3yr_pa
+            # For prime elite-skill hitters (skill_pa >= 630, age <= 30) whose 3-yr window was
+            # clipped by an acute 2-year-old injury (e.g. 2024 ACL tear -> 2025 mid-season return),
+            # credit demonstrated 4-yr peak durability (>= 600 PA) when they've returned to >= 400 PA.
+            if (
+                len(pas) >= 3
+                and skill_pa >= 630.0
+                and (age - float(yr_offset)) <= 30.0
+                and pas[0] >= 400.0
+                and max_3yr_pa < 540.0
+            ):
+                recent_4 = player.head(4)
+                max_4yr_pa = float(recent_4["PA"].max()) if len(recent_4) >= 4 else max_3yr_pa
+                if max_4yr_pa >= 600.0:
+                    trailing_pa = max(trailing_pa, 0.50 * trailing_pa_raw + 0.50 * min(FULL_SEASON_PA, max_4yr_pa))
             n_seasons = len(pas)
 
             current_age = age - float(yr_offset)

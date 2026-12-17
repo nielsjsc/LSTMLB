@@ -12,6 +12,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Optional
 
+import numpy as np
 import pandas as pd
 
 from core.player_utils import normalize_team_code, normalize_team_display
@@ -152,6 +153,50 @@ def export_value_data(
     export_df["mlbam_id"] = export_df["mlbam_id"].astype(int)
 
     export_df["team"] = export_df["team"].map(normalize_team_display)
+
+    # Strict Free-Agent & single-club invariants for current/future years:
+    # 1. Any player whose (CURRENT_YEAR + 1) row has status == 'Free Agent' gets
+    #    team = 'FA', years_control = 0, and NaN trade_value/quantiles on current+future rows.
+    # 2. Any slash-separated multi-team string (e.g. 'LAA/TOR') on current+future rows
+    #    resolves to the player's latest single club (next-year team or last slash segment).
+    from .config import CURRENT_YEAR as _CUR_YR
+    if {"year", "status", "team"}.issubset(export_df.columns):
+        next_rows = export_df[export_df["year"] == _CUR_YR + 1]
+        fa_next_ids = set(
+            next_rows.loc[next_rows["status"].astype(str) == "Free Agent", "mlbam_id"]
+        )
+        # Also catch players whose current-year status is already Free Agent and have no next-year option
+        cur_rows = export_df[export_df["year"] == _CUR_YR]
+        fa_cur_ids = set(
+            cur_rows.loc[cur_rows["status"].astype(str) == "Free Agent", "mlbam_id"]
+        ) - set(
+            next_rows.loc[next_rows["status"].astype(str) != "Free Agent", "mlbam_id"]
+        )
+        all_fa_ids = fa_next_ids | fa_cur_ids
+        if all_fa_ids:
+            fa_mask = (export_df["mlbam_id"].isin(all_fa_ids)) & (export_df["year"] >= _CUR_YR)
+            export_df.loc[fa_mask, "team"] = "FA"
+            if "years_control" in export_df.columns:
+                export_df.loc[fa_mask, "years_control"] = 0
+            for _tvc in ("trade_value", "trade_value_p10", "trade_value_p50", "trade_value_p90"):
+                if _tvc in export_df.columns:
+                    export_df.loc[fa_mask, _tvc] = np.nan
+
+        # Resolve any slash-separated team strings on year >= CURRENT_YEAR to latest single club
+        fut_slash = (export_df["year"] >= _CUR_YR) & (export_df["team"].astype(str).str.contains("/", na=False))
+        if fut_slash.any():
+            next_team_map = (
+                next_rows[~next_rows["team"].astype(str).str.contains("/", na=False)]
+                .set_index("mlbam_id")["team"]
+                .to_dict()
+            )
+            def _single_club(row):
+                t = str(row["team"])
+                nxt = next_team_map.get(row["mlbam_id"])
+                if nxt and nxt != "FA":
+                    return nxt
+                return normalize_team_display(t.split("/")[-1].strip())
+            export_df.loc[fut_slash, "team"] = export_df.loc[fut_slash].apply(_single_club, axis=1)
 
     if "player_role" not in export_df.columns:
         export_df["player_role"] = export_df.get("position_group", "Batter")

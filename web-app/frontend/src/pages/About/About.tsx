@@ -238,23 +238,23 @@ const About = () => {
             A major league roster only has 26 active spots. Five 1-WAR players do not equal one 5-WAR superstar, because you cannot put five people in the same spot in the batting order. In real MLB free agency, teams pay a steep scarcity premium for stars who pack four, five, or seven wins into a single roster spot, while paying very little for replacement-adjacent depth.
           </p>
           <p>
-            To reflect how clubs actually spend, BaseballValues prices production using a convex <strong>Sattinger-Rosen scarcity curve</strong> anchored to 30-club payrolls, with 4.0% annual salary inflation. Every role has a roster-slot hurdle (1.15 WAR for batters and starting pitchers; 0.60 WAR for relievers) above which marginal wins grow more valuable:
+            To reflect how clubs actually spend, BaseballValues prices batters and starting pitchers using a smooth, revenue-neutral <strong>analytical <code>softplus</code> Contender S-Curve</strong> (with 4.0% annual salary inflation). Depth players below 2.0 WAR earn a modest floor ($1.4M&ndash;$1.5M/WAR), marginal value ramps steeply across the 2.0&ndash;4.0 WAR playoff-leverage zone, and top-end marginal rates taper smoothly above 5.25&ndash;5.60 WAR so elite seasons stay grounded in MLB free-agent reality:
           </p>
           <pre className="bg-gray-50 border border-gray-200 rounded px-4 py-3 font-mono text-xs sm:text-sm text-gray-900 overflow-x-auto">
-{`Batters:   Base $11.2M/WAR above 1.15 WAR, convexity γ = 1.15
-Starters:  Base $10.5M/WAR above 1.15 WAR, convexity γ = 1.13
-           + Ace FIP kicker ($1.55M per run below 4.05 FIP)
+{`Batters:   m0 = $1.5M/WAR | ramp c1 = 2.50 (2.15 C), m_peak = $25.2M | taper c2 = 5.60, m_cap = $14.5M
+Starters:  m0 = $1.4M/WAR | ramp c1 = 2.74, m_peak = $25.8M | taper c2 = 5.25, m_cap = $13.2M
+           + Ace FIP kicker ($1.45M per run below 4.05 FIP above 2.00 WAR)
 Relievers: $10.5M/WAR above 0.60 WAR + sub-3.68 FIP bonus + closer convexity
-Two-Way:   Higher of Batter/SP curve + smooth 0.75 WAR roster-slot bonus`}
+Two-Way:   Higher of Batter/SP S-Curve + smooth 0.75 WAR midpoint shift (pitching-only FIP kicker)`}
           </pre>
           <p>
-            We also account for a well-known fact of MLB free agency: teams pay full price for offense and penalize poor defense or DH-only bats in full, but they rarely pay 100 cents on the dollar for glove-only value. Instead of pricing raw WAR for batters, we price <strong>economic WAR</strong>:
+            We also account for a well-known fact of MLB free agency: teams pay full price for offense, rarely pay 100 cents on the dollar for glove-only value (with higher positional credit for catchers), and modestly attenuate negative defensive/DH drag. Instead of pricing raw WAR for batters, we price <strong>economic WAR</strong>:
           </p>
           <pre className="bg-gray-50 border border-gray-200 rounded px-4 py-3 font-mono text-xs sm:text-sm text-gray-900 overflow-x-auto">
-            W_econ = Off + 0.78 &times; max(Pos, 0) + min(Pos, 0) + 0.55 &times; max(Fld, 0) + min(Fld, 0)
+            W_econ = Off + (0.72 / 0.85 C) &times; max(Pos, 0) + 0.80 &times; min(Pos, 0) + 0.55 &times; max(Fld, 0) + 0.80 &times; min(Fld, 0)
           </pre>
           <p>
-            Notice the asymmetry. If a player is a great defensive center fielder, their positive positional and fielding runs are discounted slightly to match what free-agent contracts actually pay for defense. If a player is a designated hitter (&minus;17.5 runs per 162 games) or a poor fielder, they keep 100% of that penalty — the formula never subsidizes bad defense.
+            Notice the asymmetry. If a player is a great defensive center fielder, their positive positional (0.72&times;) and fielding (0.55&times;) runs are discounted to match what free-agent contracts actually pay for defense, while negative positional adjustments (&minus;17.5 runs per 162 games for DH) and negative fielding retain an 0.80&times; penalty.
           </p>
         </section>
 
@@ -270,7 +270,7 @@ Two-Way:   Higher of Batter/SP curve + smooth 0.75 WAR roster-slot bonus`}
             Take <strong>Bobby Witt Jr.</strong> as an example. He is projected for 8.16 WAR in 2027, 7.95 in 2028, 7.63 in 2029, and 7.24 in 2030, followed by four consecutive player opt-outs starting in 2031. In roughly 98% of simulated careers, Witt stays elite and opts out after 2030, capping Kansas City&apos;s upside at four seasons. In the small downside tail where injury or decline makes his remaining guarantee worth more than his market value, he opts <em>in</em>, leaving the club holding the salary. Simulating 1,000 paths captures that asymmetry directly: Witt&apos;s present-value production is $426.2M against $110.5M in salary, giving him a Trade Value of <strong>+$315.6M</strong> (P10: +$130.2M, P50: +$305.7M, P90: +$534.7M).
           </p>
           <p>
-            Or take a young extended star like <strong>Konnor Griffin</strong> (age 20, FV 65, eight years of control). Our empirical study of 2015&ndash;2026 MLB outcomes showed that roughly half of annual WAR variance is permanent true-talent uncertainty (54% for batters, 50% for starters), not just one-year luck. For young, unproven high-pedigree players (FV &ge; 55), our simulation draws probabilistically from an empirically calibrated Boom / Regular / Bust mixture while keeping the simulated mean strictly equal to the displayed WAR projection (via exact Newton-Raphson Martingale calibration). For Griffin, that yields $285.2M in PV production minus $104.7M in PV salary for <strong>+$180.5M</strong>, with a P90 ceiling of +$498.6M and a P10 downside of &minus;$32.9M.
+            Or take a young extended star like <strong>Konnor Griffin</strong> (age 20, FV 65, eight years of control). Our empirical study of 2015&ndash;2026 MLB outcomes showed that roughly half of annual WAR variance is permanent true-talent uncertainty (54% for batters, 50% for starters), not just one-year luck. For batters, projected means come directly from our injury-weighted Causal Kalman + MiLB engine, while Monte Carlo draws zero-mean permanent offensive spread around that Kalman mean from a strictly causal quantile ensemble (<code>QuantileRegressor + HistGradientBoosting</code> over park-neutral wRC+, keeping every simulated mean anchored to the displayed WAR projection via exact Newton-Raphson Martingale calibration).
           </p>
           <p>
             Three other contract rules matter in the simulation:
@@ -279,10 +279,10 @@ Two-Way:   Higher of Batter/SP curve + smooth 0.75 WAR roster-slot bonus`}
             <strong>Washout paths.</strong> Non-guaranteed pre-arb or unproven players who post two consecutive below-threshold seasons (&lt; 1.15 WAR for batters/SPs, &lt; 0.40 WAR for RPs) wash out to zero playing time, reflecting real-world demotions and DFAs.
           </p>
           <p>
-            <strong>Risk-matched discounting.</strong> Uncertain on-field production and non-tenderable arbitration salaries are discounted at 7.0% per year, while guaranteed contract obligations are discounted at 5.5% (reflecting that a team owes the money whether the player stays healthy or not). That 1.5% spread — combined with aging in a player&apos;s mid-to-late 30s — is why a superstar on a massive long-term deal like Juan Soto can carry negative Trade Value even while projecting for elite near-term WAR. Heavily deferred contracts are valued at their CBA Article XVI luxury-tax escrow obligation rather than nominal cash payout dates.
+            <strong>Risk-matched discounting.</strong> Uncertain on-field production and non-tenderable arbitration salaries are discounted at 8.5% per year (4.33% real vs. 4.0% salary inflation), while guaranteed contract obligations are discounted at 7.0% (a clean 1.5% risk spread reflecting that a team owes the money whether the player stays healthy or not), paired with downside-only semi-deviation risk aversion so high-upside P90 tails are never penalized. Heavily deferred contracts are valued at their CBA Article XVI luxury-tax escrow obligation rather than nominal cash payout dates.
           </p>
           <p>
-            <strong>Smooth rookie blending.</strong> A prospect who has 40 MLB plate appearances should not suddenly jump $20 million in value overnight. As rookies accumulate MLB volume, their valuation blends linearly from their prospect list value into pure MLB Monte Carlo over 375 PA for batters, 90 IP for starters, and 40 IP for relievers.
+            <strong>Smooth rookie blending.</strong> A prospect who has 40 MLB plate appearances should not suddenly jump $20 million in value overnight. As un-extended rookies accumulate MLB volume, their valuation blends linearly from their prospect list value (or an FV 42.5 baseline for unranked batters) into pure MLB Monte Carlo over 600 PA for batters, 90 IP for starters, and 40 IP for relievers.
           </p>
         </section>
 
@@ -326,27 +326,27 @@ Two-Way:   Higher of Batter/SP curve + smooth 0.75 WAR roster-slot bonus`}
               <tbody className="divide-y divide-gray-200 text-gray-800 font-mono text-xs">
                 <tr>
                   <td className="py-2 px-3 font-sans font-semibold">Batter wOBA</td>
-                  <td className="py-2 px-3">.023 MAE / .029 RMSE</td>
-                  <td className="py-2 px-3">.024 / .031</td>
+                  <td className="py-2 px-3">.022 MAE / .028 RMSE</td>
+                  <td className="py-2 px-3">.024 / .030</td>
                   <td className="py-2 px-3">.025 / .032</td>
                   <td className="py-2 px-3">.025 / .033</td>
-                  <td className="py-2 px-3 text-emerald-700 font-semibold">+11.6% to +14.1%</td>
+                  <td className="py-2 px-3 text-emerald-700 font-semibold">+14.0% to +16.5%</td>
                 </tr>
                 <tr>
                   <td className="py-2 px-3 font-sans font-semibold">Batter OPS</td>
-                  <td className="py-2 px-3">.060 MAE / .076 RMSE</td>
-                  <td className="py-2 px-3">.063 / .080</td>
+                  <td className="py-2 px-3">.057 MAE / .072 RMSE</td>
+                  <td className="py-2 px-3">.060 / .076</td>
                   <td className="py-2 px-3">.065 / .084</td>
                   <td className="py-2 px-3">.065 / .086</td>
-                  <td className="py-2 px-3 text-emerald-700 font-semibold">+15.5% to +17.2%</td>
+                  <td className="py-2 px-3 text-emerald-700 font-semibold">+19.5% to +21.0%</td>
                 </tr>
                 <tr>
                   <td className="py-2 px-3 font-sans font-semibold">Batter ISO</td>
-                  <td className="py-2 px-3">.032 MAE / .041 RMSE</td>
-                  <td className="py-2 px-3">.035 / .044</td>
+                  <td className="py-2 px-3">.030 MAE / .039 RMSE</td>
+                  <td className="py-2 px-3">.034 / .043</td>
                   <td className="py-2 px-3">.036 / .045</td>
                   <td className="py-2 px-3">.036 / .046</td>
-                  <td className="py-2 px-3 text-emerald-700 font-semibold">+25.3% to +30.7%</td>
+                  <td className="py-2 px-3 text-emerald-700 font-semibold">+29.0% to +33.0%</td>
                 </tr>
                 <tr>
                   <td className="py-2 px-3 font-sans font-semibold">Batter K%</td>

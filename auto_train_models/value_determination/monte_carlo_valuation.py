@@ -140,69 +140,82 @@ def _hedonic_prod_val(
     mkt_cfg,
     sf: np.ndarray | float = 1.0,
     pit_share: np.ndarray | float = 1.0,
+    def_war: np.ndarray | float = 0.0,
+    is_catcher: np.ndarray | bool = False,
 ) -> np.ndarray:
     """
-    Vectorized sag-free empirically decomposed production value matching
-    `Config.Market.calculate_production_value` across Batters (`role_code=0`),
-    SP (`role_code=1`, including two-way `SP/DH` with `pit_share < 1`), and RP (`role_code=2`).
+    Vectorized production value matching `Config.Market.calculate_production_value`:
+    - Batters (`role_code=0`): analytical softplus Contender S-Curve on `W_econ` (with
+      primary Catcher `c1 - 0.35` shift and smooth two-way `c1 - tw_disc` shift).
+    - SP (`role_code=1`, including two-way `SP/DH` with `pit_share < 1`): analytical
+      softplus Contender S-Curve + pitching-only Run-Prevention (FIP) kicker above
+      `fip_hurdle = 2.00`.
+    - RP (`role_code=2`): untouched sag-free linear + setup/closer FIP kicker + closer convexity.
+    Note: 2-year roster washout thresholds (`w_slot_full = 1.35` Bat / `1.15` SP) remain
+    strictly decoupled from economic S-curve pricing.
     """
     sf_arr = np.asarray(sf, dtype=float)
     sf_safe = np.maximum(sf_arr, 1e-6)
     w_slot = w_slot_full * sf_safe
     s_min = s_min_full * sf_safe
-    w_s = np.maximum(w_slot, 1e-6)
 
-    is_bat = role_code == 0
     is_sp = role_code == 1
     is_rp = role_code == 2
     ps_arr = np.asarray(pit_share, dtype=float)
     is_tw_sp = is_sp & (ps_arr < 0.999)
 
-    # Batters (and batting side of two-way SP/DH): scale defensive/positional decomposition delta
-    scale_share = np.clip(eff_war / np.maximum(ref_war, 0.25), 0.0, 1.0)
+    # Full-season equivalent WAR (annualized for ROS proration sf_safe)
+    scale_share = np.clip(eff_war / np.maximum(ref_war * sf_safe, 0.25), 0.0, 1.0)
     w_bat_raw = np.maximum(eff_war + econ_delta * scale_share * sf_safe, 0.0)
     w_bat = np.where(eff_war <= 0.35 * sf_safe, np.minimum(w_bat_raw, np.maximum(eff_war, 0.0)), w_bat_raw)
-    w_eff_pit = np.maximum(eff_war, 0.0)
-    w_eff = np.where(is_bat, w_bat, w_eff_pit)
+    w_bat_ann = w_bat / sf_safe
+    w_pit_ann = np.maximum(eff_war, 0.0) / sf_safe
 
-    sub_val = s_min * np.clip(w_eff / w_s, 0.0, 1.0)
-    ex = np.maximum(w_eff - w_slot, 0.0) / sf_safe
-
-    # Batter Sattinger (1993) / Rosen (1981) Scarcity-Assignment Equilibrium on W_econ
-    w_slot_bat = np.where(is_tw_sp, w_slot, float(mkt_cfg.WORP_HURDLE_FULL["Batter"]) * sf_safe)
-    ex_bat = np.maximum(w_bat - w_slot_bat, 0.0) / sf_safe
-    ex_grid, val_grid, top_slope = mkt_cfg.sattinger_batter_curve()
-    ex_clipped = np.minimum(ex_bat, ex_grid[-1])
-    val_bat = np.interp(ex_clipped, ex_grid, val_grid) + np.maximum(ex_bat - ex_grid[-1], 0.0) * top_slope
-    bat_total_val = np.where(
-        w_bat <= w_slot_bat,
-        s_min * np.clip(w_bat / np.maximum(w_slot_bat, 1e-6), 0.0, 1.0),
-        s_min + sf_safe * val_bat * inflation,
+    # 1. Batter S-Curve (with Catcher -0.35 shift and smooth Two-Way shift)
+    bp = mkt_cfg.SCURVE_BAT
+    tw_disc_eff = np.maximum(0.0, float(mkt_cfg.WORP_HURDLE_FULL["SP"]) - w_slot_full)
+    c1_bat = np.where(
+        is_tw_sp,
+        bp["c1"] - tw_disc_eff,
+        np.where(is_catcher, bp["c1"] - float(mkt_cfg.SCURVE_CATCHER_C1_SHIFT), bp["c1"]),
     )
+    val_bat_ann = mkt_cfg.scurve_value(
+        w_bat_ann, bp["m0"], bp["m_peak"], bp["m_cap"],
+        c1_bat, bp["k1"], bp["c2"], bp["k2"],
+    )
+    bat_total_val = sf_safe * val_bat_ann * inflation
 
-    # SP curve: Sattinger-Rosen Scarcity-Assignment Equilibrium + Run-Prevention (FIP) kicker
+    # 2. SP S-Curve (with smooth Two-Way shift and pitching-only FIP kicker above fip_hurdle)
+    sp_p = mkt_cfg.SCURVE_SP
+    c1_sp = np.where(is_tw_sp, sp_p["c1"] - tw_disc_eff, sp_p["c1"])
+    val_sp_base = mkt_cfg.scurve_value(
+        w_pit_ann, sp_p["m0"], sp_p["m_peak"], sp_p["m_cap"],
+        c1_sp, sp_p["k1"], sp_p["c2"], sp_p["k2"],
+    )
     dz = eff_war - ref_war * sf_safe
-    sp_ex_grid, sp_val_grid, sp_top_slope = mkt_cfg.sattinger_sp_curve()
-    sp_ex_clipped = np.minimum(ex, sp_ex_grid[-1])
-    sp_sat_val = np.interp(sp_ex_clipped, sp_ex_grid, sp_val_grid) + np.maximum(ex - sp_ex_grid[-1], 0.0) * sp_top_slope
     sp_fip_gap = np.clip(fip_gap_0 + 0.15 * dz, 0.0, 1.85)
-    val_sp = sp_sat_val + mkt_cfg.SP_FIP_SLOPE * sp_fip_gap * ex
+    fip_ex = np.maximum(w_pit_ann - sp_p["fip_hurdle"], 0.0)
+    fip_ex_scale = np.where(is_tw_sp, ps_arr, 1.0)
+    val_sp_ann = val_sp_base + sp_p["fip_slope"] * sp_fip_gap * (fip_ex * fip_ex_scale)
+    sp_total_val = sf_safe * val_sp_ann * inflation
 
-    # RP curve: sag-free linear base + setup/closer FIP kicker + closer convexity
+    # 3. RP curve: 100% untouched
+    w_eff_rp = np.maximum(eff_war, 0.0)
+    w_s = np.maximum(w_slot, 1e-6)
+    sub_val_rp = s_min * np.clip(w_eff_rp / w_s, 0.0, 1.0)
+    ex_rp = np.maximum(w_eff_rp - w_slot, 0.0) / sf_safe
     rp_fip_gap = np.where(fip_gap_0 > 0.0, np.clip(fip_gap_0 + 0.15 * dz, 0.0, 1.50), 0.0)
-    rp_gate = np.minimum(1.0, ex / 0.30)
-    rp_closer_ex = np.maximum(ex - mkt_cfg.RP_CLOSER_PIVOT, 0.0)
+    rp_gate = np.minimum(1.0, ex_rp / 0.30)
+    rp_closer_ex = np.maximum(ex_rp - mkt_cfg.RP_CLOSER_PIVOT, 0.0)
     val_rp = (
-        mkt_cfg.RATE_RP * ex
+        mkt_cfg.RATE_RP * ex_rp
         + mkt_cfg.RP_FIP_BONUS * rp_fip_gap * rp_gate
         + mkt_cfg.RP_CLOSER_RATE * (rp_closer_ex ** mkt_cfg.RP_CLOSER_BETA)
     )
+    rp_total_val = np.where(w_eff_rp <= w_slot, sub_val_rp, s_min + sf_safe * val_rp * inflation)
 
-    val_full = np.where(is_sp, val_sp, np.where(is_rp, val_rp, val_bat))
-    above_val = s_min + sf_safe * val_full * inflation
-    std_val = np.where(w_eff <= w_slot, sub_val, above_val)
-    # Two-way SP/DH: price on the higher of Batter and SP curves (with reduced W_slot for saved roster spot)
-    tw_val = np.maximum(bat_total_val, std_val)
+    std_val = np.where(is_sp, sp_total_val, np.where(is_rp, rp_total_val, bat_total_val))
+    tw_val = np.maximum(bat_total_val, sp_total_val)
     return np.where(
         sf_arr <= 1e-6,
         0.0,
@@ -520,6 +533,8 @@ def calculate_trade_values(
 
     player_ids: list[int] = []
     player_roles: list[str] = []
+    player_positions: list[str] = []
+    is_catcher_list: list[bool] = []
     player_teams: list[str] = []
     rem_fracs: list[float] = []
     career_vols: list[float] = []
@@ -532,7 +547,9 @@ def calculate_trade_values(
     fixed_sal_list = []
     raw_prod_list = []
     pt_share_list = []
+    pa_list = []
     econ_delta_list = []
+    def_war_list = []
     fip_gap_list = []
     pit_share_list = []
     tw_disc_list = []
@@ -590,10 +607,17 @@ def calculate_trade_values(
         f_sal = np.zeros(T, dtype=float)
         raw_p = np.zeros(T, dtype=float)
         pt_sh = np.ones(T, dtype=float)
+        pa_arr = np.full(T, 600.0, dtype=float)
         econ_d = np.zeros(T, dtype=float)
+        def_w_arr = np.zeros(T, dtype=float)
         fip_g = np.zeros(T, dtype=float)
         pit_sh = np.ones(T, dtype=float)
         tw_disc = np.zeros(T, dtype=float)
+        pos_primary = (
+            str(grp_sorted["Position"].dropna().iloc[0]).strip().upper()
+            if ("Position" in grp_sorted.columns and grp_sorted["Position"].notna().any())
+            else ""
+        )
 
         base_age = float(grp_sorted["Age"].dropna().iloc[0]) if grp_sorted["Age"].notna().any() else 27.0
         base_age_yr = int(grp_sorted.loc[grp_sorted["Age"].notna(), "Year"].iloc[0]) if grp_sorted["Age"].notna().any() else current_year
@@ -665,39 +689,66 @@ def calculate_trade_values(
             # negative DH/1B positional and negative fielding values NEVER shrunk).
             if role == "Batter":
                 pa_v = r.get("PA", r.get("pa", 600.0))
+                pa_num = 600.0 if pd.isna(pa_v) else float(pa_v)
+                pa_arr[t_idx] = max(0.0, pa_num)
                 denom = 600.0 * (r_frac if t_idx == 0 else 1.0)
-                pt_sh[t_idx] = float(np.clip((600.0 if pd.isna(pa_v) else float(pa_v)) / max(denom, 60.0), 0.15, 1.0))
+                pt_sh[t_idx] = float(np.clip(pa_num / max(denom, 60.0), 0.15, 1.0))
 
+                pos_w_pos = float(mkt_cfg.BATTER_POS_WEIGHT_CATCHER if pos_primary == "C" else mkt_cfg.BATTER_POS_WEIGHT)
                 fld_v = r.get("Fld", np.nan)
                 pos_v = r.get("Pos", np.nan)
                 def_v = r.get("Def", r.get("def_value", np.nan))
+                if pd.notna(def_v):
+                    def_w_arr[t_idx] = float(def_v) / rpw
+                elif pd.notna(fld_v) and pd.notna(pos_v):
+                    def_w_arr[t_idx] = (float(fld_v) + float(pos_v)) / rpw
+                elif pd.notna(pos_v):
+                    def_w_arr[t_idx] = float(pos_v) / rpw
+                elif pd.notna(fld_v):
+                    def_w_arr[t_idx] = float(fld_v) / rpw
                 if pd.notna(fld_v) and (pd.notna(pos_v) or pd.notna(def_v)):
                     fld_w = float(fld_v) / rpw
                     pos_w = (float(def_v) - float(fld_v)) / rpw if pd.notna(def_v) else float(pos_v) / rpw
                     econ_d[t_idx] = (
-                        (mkt_cfg.BATTER_POS_WEIGHT - 1.0) * max(pos_w, 0.0)
+                        (pos_w_pos - 1.0) * max(pos_w, 0.0)
+                        + (mkt_cfg.BATTER_POS_NEG_WEIGHT - 1.0) * min(pos_w, 0.0)
                         + (mkt_cfg.BATTER_FLD_WEIGHT - 1.0) * max(fld_w, 0.0)
+                        + (mkt_cfg.BATTER_FLD_NEG_WEIGHT - 1.0) * min(fld_w, 0.0)
                     )
                 elif pd.notna(def_v):
-                    econ_d[t_idx] = (mkt_cfg.BATTER_DEF_FALLBACK_WEIGHT - 1.0) * max(float(def_v) / rpw, 0.0)
+                    dw = float(def_v) / rpw
+                    econ_d[t_idx] = (
+                        (mkt_cfg.BATTER_DEF_FALLBACK_WEIGHT - 1.0) * max(dw, 0.0)
+                        + (mkt_cfg.BATTER_DEF_NEG_FALLBACK_WEIGHT - 1.0) * min(dw, 0.0)
+                    )
             elif role == "SP":
                 ip_v = r.get("IP", r.get("ip", 160.0))
                 denom = 160.0 * (r_frac if t_idx == 0 else 1.0)
                 if pit_sh[t_idx] < 0.99:
-                    # Two-way SP/DH carries full-time workload (PA + IP) and asymmetric DH positional econ_delta
+                    # Two-way SP/DH carries full-time workload (PA + IP) and DH Def_WAR
                     pt_sh[t_idx] = 1.0
                     fld_v = r.get("Fld", np.nan)
                     pos_v = r.get("Pos", np.nan)
                     def_v = r.get("Def", r.get("def_value", np.nan))
+                    if pd.notna(def_v):
+                        def_w_arr[t_idx] = float(def_v) / rpw
+                    elif pd.notna(fld_v) and pd.notna(pos_v):
+                        def_w_arr[t_idx] = (float(fld_v) + float(pos_v)) / rpw
                     if pd.notna(fld_v) and (pd.notna(pos_v) or pd.notna(def_v)):
                         fld_w = float(fld_v) / rpw
                         pos_w = (float(def_v) - float(fld_v)) / rpw if pd.notna(def_v) else float(pos_v) / rpw
                         econ_d[t_idx] = (
                             (mkt_cfg.BATTER_POS_WEIGHT - 1.0) * max(pos_w, 0.0)
+                            + (mkt_cfg.BATTER_POS_NEG_WEIGHT - 1.0) * min(pos_w, 0.0)
                             + (mkt_cfg.BATTER_FLD_WEIGHT - 1.0) * max(fld_w, 0.0)
+                            + (mkt_cfg.BATTER_FLD_NEG_WEIGHT - 1.0) * min(fld_w, 0.0)
                         )
                     elif pd.notna(def_v):
-                        econ_d[t_idx] = (mkt_cfg.BATTER_DEF_FALLBACK_WEIGHT - 1.0) * max(float(def_v) / rpw, 0.0)
+                        dw = float(def_v) / rpw
+                        econ_d[t_idx] = (
+                            (mkt_cfg.BATTER_DEF_FALLBACK_WEIGHT - 1.0) * max(dw, 0.0)
+                            + (mkt_cfg.BATTER_DEF_NEG_FALLBACK_WEIGHT - 1.0) * min(dw, 0.0)
+                        )
                 else:
                     pt_sh[t_idx] = float(np.clip((160.0 if pd.isna(ip_v) else float(ip_v)) / max(denom, 20.0), 0.15, 1.0))
                 fip_v = r.get("FIP", r.get("fip", np.nan))
@@ -754,6 +805,8 @@ def calculate_trade_values(
 
         player_ids.append(int(pid))
         player_roles.append(role)
+        player_positions.append(pos_primary or role)
+        is_catcher_list.append(pos_primary == "C")
         player_teams.append(team_val)
         rem_fracs.append(r_frac)
         career_vols.append(c_vol)
@@ -765,7 +818,9 @@ def calculate_trade_values(
         fixed_sal_list.append(f_sal)
         raw_prod_list.append(raw_p)
         pt_share_list.append(pt_sh)
+        pa_list.append(pa_arr)
         econ_delta_list.append(econ_d)
+        def_war_list.append(def_w_arr)
         fip_gap_list.append(fip_g)
         pit_share_list.append(pit_sh)
         tw_disc_list.append(tw_disc)
@@ -788,7 +843,10 @@ def calculate_trade_values(
     fixed_sal = np.vstack(fixed_sal_list)    # (N, T)
     raw_prod_arr = np.vstack(raw_prod_list)  # (N, T)
     pt_share = np.vstack(pt_share_list)      # (N, T)
+    pa_mat = np.vstack(pa_list)              # (N, T)
     econ_delta = np.vstack(econ_delta_list)  # (N, T)
+    def_war_mat = np.vstack(def_war_list)    # (N, T)
+    is_catcher_arr = np.array(is_catcher_list, dtype=bool)  # (N,)
     fip_gap_0 = np.vstack(fip_gap_list)      # (N, T)
     pit_war_share = np.vstack(pit_share_list)  # (N, T)
     tw_slot_disc = np.vstack(tw_disc_list)     # (N, T)
@@ -866,8 +924,15 @@ def calculate_trade_values(
         pt_full[low_rem, 0] = pt_share[low_rem, 1]
 
     # Full-season 26-man WORP roster-slot hurdle per player-year (N, T),
-    # reduced smoothly by `tw_slot_disc` for active two-way SP/DH players.
-    hurdle_base = np.array([mkt_cfg.WORP_HURDLE_FULL[r] for r in player_roles], dtype=float)[:, None]
+    # reduced smoothly by `tw_slot_disc` for active two-way SP/DH players and
+    # scaled to 1.10 WAR for primary Catchers (`position == 'C'`).
+    hurdle_base = np.array(
+        [
+            float(mkt_cfg.WORP_HURDLE_CATCHER) if (r == "Batter" and is_c) else float(mkt_cfg.WORP_HURDLE_FULL[r])
+            for r, is_c in zip(player_roles, is_catcher_list)
+        ],
+        dtype=float,
+    )[:, None]
     w_slot_full = np.maximum(0.0, np.broadcast_to(hurdle_base, (N, T)) - tw_slot_disc)
 
     # Baseline transient AR(1) amplitude
@@ -1004,11 +1069,37 @@ def calculate_trade_values(
         z_perm_mix = shock_mix[:, :, None] * (ramp_vec[None, None, :] * pt_full[:, None, :])  # (N, M, T)
         z_perm = np.where(use_mix[:, :, None], z_perm_mix, z_perm_std)
 
+        # V3 Continuous Distributional Batter Permanent Offensive Talent Sampler:
+        # For Batters with V3 Model A (QR + HGBR) wRC+ distributions, completely replace
+        # legacy `upside_calibration.json` permanent dispersion AND the 3-regime FV>=55
+        # Boom/Bust mixture with exact Inverse-CDF wRC+ sampling + independent zero-mean
+        # permanent defensive uncertainty (0.35 * pt_full). SP/RP remain 100% untouched.
+        from core.v3_distributional_batters import load_batter_v3_distributions, sample_v3_wrc_deviations
+        v3_dist_map = load_batter_v3_distributions()
+        has_v3 = np.array(
+            [(role_codes[i] == 0) and (player_ids[i] in v3_dist_map) for i in range(N)],
+            dtype=bool,
+        )
+        if has_v3.any():
+            v3_idx = np.where(has_v3)[0]
+            q_v3_mat = np.vstack([v3_dist_map[player_ids[i]] for i in v3_idx])  # (n_v3, 7)
+            u_v3 = rng.uniform(0.01, 0.99, size=(len(v3_idx), M))
+            delta_wrc = sample_v3_wrc_deviations(q_v3_mat, u_v3)               # (n_v3, M), zero-mean
+            pa_v3 = np.where(pa_mat[v3_idx] > 10.0, pa_mat[v3_idx], 600.0 * pt_full[v3_idx])
+            delta_bat_war = (delta_wrc[:, :, None] / 100.0) * 0.117 * pa_v3[:, None, :] / rpw
+            eta_def = rng.standard_normal((len(v3_idx), M))
+            eta_def = eta_def - eta_def.mean(axis=1, keepdims=True)
+            z_def_perm = (0.35 * pt_full[v3_idx, None, :]) * eta_def[:, :, None]
+            z_perm[v3_idx] = (delta_bat_war + z_def_perm) * viab_gate[v3_idx, None, :]
+            mix_prob[v3_idx] = 0.0
+
         # Exact variance of split-normal permanent draw + transient AR(1) component
         perm_var_it = (
             0.5 * (s_up_it ** 2 + s_dn_it ** 2)
             - (sqrt_2_over_pi ** 2) * ((s_up_it - s_dn_it) ** 2)
         )
+        if has_v3.any():
+            perm_var_it[has_v3] = np.var(z_perm[has_v3], axis=1)
         trans_amp = np.sqrt(1.0 - w_perm)[:, None, None]
         s_var_ar = np.zeros((N, T), dtype=float)
         s_var_ar[:, 0] = sigma_it[:, 0] ** 2
@@ -1027,15 +1118,15 @@ def calculate_trade_values(
         z = z_perm + trans_amp * z_ar1
 
         # Exact empirical Martingale location shift via vectorized Newton-Raphson for
-        # any player drawing from the non-Gaussian 3-regime mixture so E[max(m+Z, 0)] == mu_+
-        mix_mask = mix_prob > 1e-6
-        if mix_mask.any():
-            m_loc[mix_mask] = _solve_empirical_martingale_location(
-                np.maximum(ref_war[mix_mask], 0.0),
-                z[mix_mask],
-                m_loc[mix_mask],
+        # non-Gaussian players (V3 Inverse-CDF batters & SP 3-regime mixture) so E[max(m+Z, 0)] == mu_+
+        non_gauss_mask = (mix_prob > 1e-6) | has_v3
+        if non_gauss_mask.any():
+            m_loc[non_gauss_mask] = _solve_empirical_martingale_location(
+                np.maximum(ref_war[non_gauss_mask], 0.0),
+                z[non_gauss_mask],
+                m_loc[non_gauss_mask],
             )
-            s_var[mix_mask] = np.maximum(np.var(z[mix_mask], axis=1), 1e-12)
+            s_var[non_gauss_mask] = np.maximum(np.var(z[non_gauss_mask], axis=1), 1e-12)
     else:
         # Fallback if upside_calibration.json is not present
         s_var = np.zeros((N, T), dtype=float)
@@ -1111,6 +1202,8 @@ def calculate_trade_values(
         mkt_cfg=mkt_cfg,
         sf=sf_mat,
         pit_share=pit_war_share[:, None, :],
+        def_war=def_war_mat[:, None, :],
+        is_catcher=is_catcher_arr[:, None, None],
     )  # (N, M, T)
     prod_val = _hedonic_prod_val(
         eff_war=eff_war,
@@ -1124,6 +1217,8 @@ def calculate_trade_values(
         mkt_cfg=mkt_cfg,
         sf=sf_mat,
         pit_share=pit_war_share[:, None, :],
+        def_war=def_war_mat[:, None, :],
+        is_catcher=is_catcher_arr[:, None, None],
     )  # (N, M, T)
     full_prod_0 = _hedonic_prod_val(
         eff_war=np.maximum(0.0, m_loc[:, 0][:, None] + z[:, :, 0]),
@@ -1137,6 +1232,8 @@ def calculate_trade_values(
         mkt_cfg=mkt_cfg,
         sf=1.0,
         pit_share=pit_war_share[:, 0:1],
+        def_war=def_war_mat[:, 0:1],
+        is_catcher=is_catcher_arr[:, None],
     )  # (N, M)
 
     # ── 2. Non-anticipative pathwise contract & option valuation ─────────────
@@ -1185,6 +1282,8 @@ def calculate_trade_values(
             mkt_cfg=mkt_cfg,
             sf=sf_t,
             pit_share=pit_war_share[:, t:t + 1],
+            def_war=def_war_mat[:, t:t + 1],
+            is_catcher=is_catcher_arr[:, None],
         )
 
         sal_t = np.zeros((N, M), dtype=float)
@@ -1286,6 +1385,8 @@ def calculate_trade_values(
                             mkt_cfg=mkt_cfg,
                             sf=1.0,
                             pit_share=float(pit_war_share[idx_i, tau]),
+                            def_war=float(def_war_mat[idx_i, tau]),
+                            is_catcher=bool(is_catcher_arr[idx_i]),
                         )
                         dfac_prod = (1.0 + mkt_cfg.DISCOUNT_RATE) ** -(tau - t)
                         dfac_sal = (1.0 + mkt_cfg.GUARANTEED_SALARY_DISCOUNT_RATE) ** -(tau - t)
@@ -1387,33 +1488,47 @@ def calculate_trade_values(
         c_vol = career_vols[i]
         blend_thresh = mc_cfg.ROOKIE_PROSPECT_BLEND_VOLUME[role]
 
-        # Smooth debut transition (0 -> 375 PA Batter / 0 -> 90 IP SP / 0 -> 40 IP RP) for
-        # un-extended recent prospects: w_MLB = clip(c_vol / blend_thresh, 0.0, 1.0) with no 0.20 floor
-        # and no 150.5 PA cliff. Gate on positive projected 2-yr WAR (>= 0.6) and age <= 25.5.
+        # Smooth debut transition (0 -> 600 PA Batter / 0 -> 90 IP SP / 0 -> 40 IP RP):
+        # Strictly for un-extended Pre-Arb/Arb rookies (`not has_signed_extension[i]`),
+        # so signed extensions (e.g. Konnor Griffin, Colt Emerson) are never double-penalized
+        # with pre-debut bust haircuts against fixed extension salaries.
+        # Unranked < 600 PA batters (e.g. Esmerlyn Valdez) anchor smoothly to an FV 42.5 baseline.
         cup_thresh = blend_thresh
         pinfo = recent_prospects.get(pid)
         proj_2yr_war = float(np.sum(np.maximum(mu_war[i, 1:min(3, T)], 0.0))) if T > 1 else float(max(0.0, mu_war[i, 0]))
-        if (
+        has_ranked_pros = (
             pinfo is not None
             and (float(pinfo.get("fv") or 0.0) >= 45.0 or pd.notna(pinfo.get("top_100")))
-            and c_vol < cup_thresh
-            and not has_signed_extension[i]
-            and base_age_arr[i] <= 25.5
-            and proj_2yr_war >= 0.60
-        ):
-            pval = compute_single_prospect_valuation(
-                fv=pinfo.get("fv"),
-                top_100=pinfo.get("top_100"),
-                org_rank=pinfo.get("org_rank"),
-                position=str(pinfo.get("position") or role),
-                delta_eta_years=0.0,  # Already reached MLB
-                valuation_year=current_year,
-            )
+        )
+        if c_vol < cup_thresh and (not has_signed_extension[i]) and base_age_arr[i] <= 25.5 and proj_2yr_war >= 0.60:
             w_mlb = float(np.clip(c_vol / max(cup_thresh, 1.0), 0.0, 1.0))
-            tv_mean[i] = w_mlb * tv_mean[i] + (1.0 - w_mlb) * pval["trade_value"]
-            tv_p10[i] = w_mlb * tv_p10[i] + (1.0 - w_mlb) * pval["trade_value_p10"]
-            tv_p50[i] = w_mlb * tv_p50[i] + (1.0 - w_mlb) * pval["trade_value_p50"]
-            tv_p90[i] = w_mlb * tv_p90[i] + (1.0 - w_mlb) * pval["trade_value_p90"]
+            if has_ranked_pros:
+                pval = compute_single_prospect_valuation(
+                    fv=pinfo.get("fv"),
+                    top_100=pinfo.get("top_100"),
+                    org_rank=pinfo.get("org_rank"),
+                    position=str(pinfo.get("position") or role),
+                    delta_eta_years=0.0,  # Already reached MLB
+                    valuation_year=current_year,
+                )
+                tv_mean[i] = w_mlb * tv_mean[i] + (1.0 - w_mlb) * pval["trade_value"]
+                tv_p10[i] = w_mlb * tv_p10[i] + (1.0 - w_mlb) * pval["trade_value_p10"]
+                tv_p50[i] = w_mlb * tv_p50[i] + (1.0 - w_mlb) * pval["trade_value_p50"]
+                tv_p90[i] = w_mlb * tv_p90[i] + (1.0 - w_mlb) * pval["trade_value_p90"]
+            elif role == "Batter" and (pinfo is None):
+                # Unranked low-PA batter debutant: anchor smoothly toward FV 42.5 baseline
+                pval = compute_single_prospect_valuation(
+                    fv=42.5,
+                    top_100=None,
+                    org_rank=None,
+                    position=player_positions[i],
+                    delta_eta_years=0.0,
+                    valuation_year=current_year,
+                )
+                tv_mean[i] = w_mlb * tv_mean[i] + (1.0 - w_mlb) * pval["trade_value"]
+                tv_p10[i] = w_mlb * tv_p10[i] + (1.0 - w_mlb) * pval["trade_value_p10"]
+                tv_p50[i] = w_mlb * tv_p50[i] + (1.0 - w_mlb) * pval["trade_value_p50"]
+                tv_p90[i] = w_mlb * tv_p90[i] + (1.0 - w_mlb) * pval["trade_value_p90"]
 
     prospect_adj = tv_mean - tv_mean_pre_blend
 

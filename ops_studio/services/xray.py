@@ -118,7 +118,7 @@ def get_player_xray(mlbam_id: int) -> Dict[str, Any]:
             SELECT year, age, team, position, status, years_control, control_through, fa_year, probable_fa_year,
                    g_bat, wrc_plus, woba, hr, sb, bat, bsr, def_value, war_bat,
                    gs, ip, era, fip, k_pct_pit, bb_pct_pit, war_pit,
-                   salary_cost, trade_value, mlbam_id, mlbam_id, name
+                   salary_cost, trade_value, mlbam_id, name
             FROM players
             WHERE mlbam_id = ? AND projection_type = 'ros'
             ORDER BY year

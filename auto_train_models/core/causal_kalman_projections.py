@@ -34,6 +34,7 @@ Key Properties:
 
 from __future__ import annotations
 
+from pathlib import Path
 import logging
 import math
 from typing import Dict, List, Optional, Set, Tuple
@@ -75,9 +76,9 @@ BATTER_JOINT_DAG: Dict[str, List[str]] = {
     "K%":    ["K%", "Contact% (sc)", "Z-Contact% (sc)", "SwStr%", "O-Swing% (sc)"],
     "BB%":   ["BB%", "O-Swing% (sc)", "Z-Swing% (sc)", "xwOBA", "maxEV"],
     "HBP%":  ["HBP%", "O-Swing% (sc)", "Pull%"],
-    "ISO":   ["ISO", "xISO", "Barrel%", "sc_ev50_imp", "maxEV", "HardHit%", "Pull_FB", "GB%"],
+    "ISO":   ["ISO", "xISO", "xwOBA", "Barrel%", "sc_ev50_imp", "maxEV", "HardHit%", "Pull_FB", "GB%"],
     "HR/FB": ["HR/FB", "Barrel%", "xISO", "sc_ev50_imp", "maxEV", "Pull_FB", "HardHit%"],
-    "BABIP": ["BABIP", "xBABIP_imp", "LD%", "FB%", "GB%", "HardHit%", "sc_sprint_speed", "Pull%"],
+    "BABIP": ["BABIP", "xBABIP_imp", "xwOBA", "K%", "LD%", "FB%", "GB%", "HardHit%", "sc_sprint_speed", "Pull%"],
     "GB%":   ["GB%", "O-Swing% (sc)"],
     "LD%":   ["LD%", "HardHit%", "Contact% (sc)"],
 }
@@ -127,12 +128,18 @@ def _prepare_batter_df(raw_df: pd.DataFrame) -> pd.DataFrame:
     if "HBP%" not in out.columns:
         out["HBP%"] = pd.to_numeric(out.get("HBP", 0.0), errors="coerce") / pa.replace(0, np.nan)
 
-    # Neutralize park-distorted surface outcomes (e.g. Coors / T-Mobile) onto neutral scale
+    # Neutralize park-distorted surface outcomes (e.g. Coors / Sutter Health / T-Mobile) onto neutral scale.
+    # Convert home-park factor `pf` to half-weighted full-season home+road factor `pf_full`,
+    # and apply a dampened 0.35x BABIP-specific adjustment rather than full wOBA PF on BABIP.
     if "Team" in out.columns:
         pf = out["Team"].astype(str).map(get_woba_residual_factor).fillna(1.0)
-        for pcol in ("ISO", "BABIP", "HR/FB"):
+        pf_full = 0.5 * (1.0 + pf)
+        pf_babip = 1.0 + 0.35 * (pf_full - 1.0)
+        for pcol in ("ISO", "HR/FB"):
             if pcol in out.columns:
-                out[pcol] = pd.to_numeric(out[pcol], errors="coerce") / pf
+                out[pcol] = pd.to_numeric(out[pcol], errors="coerce") / pf_full
+        if "BABIP" in out.columns:
+            out["BABIP"] = pd.to_numeric(out["BABIP"], errors="coerce") / pf_babip
 
     xba = pd.to_numeric(out.get("xBA"), errors="coerce")
     xslg = pd.to_numeric(out.get("xSLG"), errors="coerce")
@@ -268,9 +275,13 @@ def _estimate_kalman_hyperparams(
             if len(p2) >= 35:
                 w2 = 2.0 * p2[vol_col] * p2["vol_next"] / (p2[vol_col] + p2["vol_next"])
                 cov2 = float(np.average((p2[col] - mu) * (p2["val_next"] - mu), weights=w2))
-                q2 = float(np.clip(max(0.0, cov1 - cov2) * 1.5, cov1 * 0.14, cov1 * 0.25))
+                if vol_col == "PA":
+                    # Stage 3 validated batter q^2 bounds [0.06, 0.12] * cov1 (no 1.5x inflation)
+                    q2 = float(np.clip(max(0.0, cov1 - cov2), cov1 * 0.06, cov1 * 0.12))
+                else:
+                    q2 = float(np.clip(max(0.0, cov1 - cov2) * 1.5, cov1 * 0.14, cov1 * 0.25))
             else:
-                q2 = float(cov1 * 0.18)
+                q2 = float(cov1 * (0.09 if vol_col == "PA" else 0.18))
 
             tau2 = float(cov1 + 0.35 * q2)
             mean_inv_n = float(np.average(1.0 / s[vol_col], weights=w))
@@ -304,6 +315,33 @@ def _estimate_kalman_hyperparams(
             "season_var": float(season_var),
         }
     return params
+
+
+def _extract_bat_off_tool(pi: Optional[dict]) -> Optional[float]:
+    """
+    Extract pure offensive scouting grade (0.5 * hit + 0.5 * power) for batter
+    Fay-Herriot priors, falling back to position-adjusted FV when tools are absent.
+    Prevents glove-first SS/CF/C prospects (e.g. Cooper Pratt 50/45) from receiving
+    bat-first offensive priors that double-count their defensive value.
+    """
+    if not pi:
+        return None
+    hit_g = pi.get("hit")
+    pow_g = pi.get("power")
+    hit_v = float(hit_g) if (hit_g is not None and pd.notna(hit_g)) else np.nan
+    pow_v = float(pow_g) if (pow_g is not None and pd.notna(pow_g)) else np.nan
+    if np.isfinite(hit_v) and np.isfinite(pow_v):
+        return 0.5 * hit_v + 0.5 * pow_v
+    if np.isfinite(hit_v):
+        return hit_v
+    if np.isfinite(pow_v):
+        return pow_v
+    fv = pi.get("fv")
+    if fv is not None and pd.notna(fv):
+        pos_s = str(pi.get("position", "") or "").upper()
+        pen = 3.5 if any(tok in pos_s for tok in ("SS", "CF", "C")) else (1.5 if any(tok in pos_s for tok in ("2B", "3B")) else 0.0)
+        return float(fv) - pen
+    return None
 
 
 def _fh_covariate_vec(fv: Optional[float], age: float) -> np.ndarray:
@@ -364,7 +402,10 @@ def _fit_fay_herriot_priors(
                 continue
             age = float(r["Age"]) if pd.notna(r.get("Age")) else 24.0
             pi = pros.get(pid)
-            fv = float(pi["fv"]) if (pi and pd.notna(pi.get("fv"))) else None
+            if vol_col == "PA":
+                fv = _extract_bat_off_tool(pi)
+            else:
+                fv = float(pi["fv"]) if (pi and pd.notna(pi.get("fv"))) else None
             rows_X.append(_fh_covariate_vec(fv, age))
 
             w_fut = pd.to_numeric(fg[vol_col], errors="coerce").fillna(0.0).to_numpy(dtype=float)
@@ -438,6 +479,39 @@ def _build_aging_step_table(
     return table
 
 
+_IL_PHI_CACHE: Optional[Dict[Tuple[int, int], float]] = None
+
+
+def _load_batter_il_phi_map() -> Dict[Tuple[int, int], float]:
+    """Load Stage-1 MLB Stats API IL stints and precompute smooth Kalman noise inflation phi (scale=0.5)."""
+    global _IL_PHI_CACHE
+    if _IL_PHI_CACHE is not None:
+        return _IL_PHI_CACHE
+    phi_map: Dict[Tuple[int, int], float] = {}
+    il_path = Path(__file__).resolve().parents[2] / "data" / "injury" / "mlb_api_il_stints_2015_2026.csv"
+    if il_path.exists():
+        try:
+            il_df = pd.read_csv(il_path)
+            for _, r in il_df.iterrows():
+                il_days = int(r.get("il_days_total", 0) or 0)
+                if il_days <= 0:
+                    continue
+                had_60 = bool(r.get("had_60day_il", False))
+                hp_days = int(r.get("hitting_power_il_days", 0) or 0)
+                ret_mid = bool(r.get("returned_midseason", False))
+                excess = (
+                    0.35 * min(1.0, il_days / 60.0)
+                    + (0.25 if had_60 else 0.0)
+                    + (0.30 if hp_days >= 10 else 0.0)
+                    + (0.20 if (hp_days >= 10 and ret_mid) else 0.0)
+                )
+                phi_map[(int(r["mlbam_id"]), int(r["Season"]))] = 1.0 + 0.5 * excess
+        except Exception as exc:
+            logger.warning("Could not load batter IL phi map (%s) — defaulting to phi=1.0", exc)
+    _IL_PHI_CACHE = phi_map
+    return _IL_PHI_CACHE
+
+
 def _run_kalman_panel(
     centered_df: pd.DataFrame,
     cols: List[str],
@@ -448,11 +522,13 @@ def _run_kalman_panel(
     aging_curves_group: dict,
     prospect_lookup: Optional[Dict[int, dict]] = None,
     stab_vol: float = 600.0,
-    max_lookback_years: int = 5,
+    max_lookback_years: Optional[int] = 5,
     include_next_year_aging: bool = True,
     fh_betas: Optional[Dict[str, np.ndarray]] = None,
     milb_priors: Optional[Dict[int, dict]] = None,
     env_anchor: Optional[Dict[str, float]] = None,
+    use_bat_tools: bool = False,
+    prior_career_vol_map: Optional[Dict[int, float]] = None,
 ) -> pd.DataFrame:
     all_hist = centered_df[
         (centered_df["Season"] <= cutoff_year)
@@ -462,10 +538,16 @@ def _run_kalman_panel(
         return pd.DataFrame()
 
     career_vol_map = all_hist.groupby("mlbam_id")[vol_col].sum().to_dict()
-    min_yr = cutoff_year - max_lookback_years + 1
-    sub = all_hist[all_hist["Season"] >= min_yr].sort_values(["mlbam_id", "Season"]).copy()
-    if sub.empty:
-        sub = all_hist.sort_values(["mlbam_id", "Season"]).groupby("mlbam_id").tail(2).copy()
+    if prior_career_vol_map:
+        for _pid, _pv in prior_career_vol_map.items():
+            career_vol_map[_pid] = career_vol_map.get(_pid, 0.0) + float(_pv)
+    if max_lookback_years is None:
+        sub = all_hist.sort_values(["mlbam_id", "Season"]).copy()
+    else:
+        min_yr = cutoff_year - max_lookback_years + 1
+        sub = all_hist[all_hist["Season"] >= min_yr].sort_values(["mlbam_id", "Season"]).copy()
+        if sub.empty:
+            sub = all_hist.sort_values(["mlbam_id", "Season"]).groupby("mlbam_id").tail(2).copy()
 
     active_cols = [c for c in cols if c in hyper and c in sub.columns]
     std_vec = np.array([hyper[c]["std"] for c in active_cols], dtype=float)
@@ -474,7 +556,10 @@ def _run_kalman_panel(
     q2_vec = np.array([hyper[c]["q2"] for c in active_cols], dtype=float)
     sigma_obs2_vec = tau2_vec * np.array([hyper[c]["n0"] for c in active_cols], dtype=float)
     season_var_vec = np.array([hyper[c].get("season_var", 0.0) for c in active_cols], dtype=float)
-    robust_nu = 4.0  # Student-t robust Kalman df (validated on 2019-2024 out-of-sample backtest)
+    # Stage 3 validated batter Student-t df = 15.0 (slashed breakout RMSE by -0.99 t+1 / -0.83 3yr);
+    # keep pitcher robust_nu = 4.0 untouched.
+    robust_nu = 15.0 if vol_col == "PA" else 4.0
+    il_phi_map = _load_batter_il_phi_map() if vol_col == "PA" else {}
 
     age_table = _build_aging_step_table(active_cols, aging_curves_group, good_signs)
     zero_age = np.zeros(len(active_cols), dtype=float)
@@ -502,8 +587,12 @@ def _run_kalman_panel(
     for s_i, e_i in zip(starts, ends):
         pid = int(ids[s_i])
         c_vol = float(career_vol_map.get(pid, vols[s_i:e_i].sum()))
-        fv_val = prospect_lookup[pid].get("fv") if (prospect_lookup and pid in prospect_lookup) else None
+        if prospect_lookup and pid in prospect_lookup:
+            fv_val = _extract_bat_off_tool(prospect_lookup[pid]) if use_bat_tools else prospect_lookup[pid].get("fv")
+        else:
+            fv_val = None
         first_age = float(ages[s_i])
+        prior_vol_before = float(prior_career_vol_map.get(pid, 0.0)) if prior_career_vol_map else 0.0
 
         has_informative_prior = False
         if fh_betas is not None:
@@ -558,7 +647,7 @@ def _run_kalman_panel(
             yr = int(seasons[row_k])
             age_k = float(ages[row_k])
             n_k = max(float(vols[row_k]), 1.0)
-            is_established_step = (prev_yr is not None)
+            is_established_step = (prev_yr is not None) or (prior_vol_before > 0.0)
             if prev_yr is not None:
                 dt = max(1, yr - prev_yr)
                 P = P + dt * q2_vec
@@ -603,6 +692,10 @@ def _run_kalman_panel(
             if valid.any():
                 # Season-level transitory noise floor + PA-scaled sampling noise
                 R_base = season_var_vec[valid] + sigma_obs2_vec[valid] / n_k
+                if il_phi_map:
+                    _phi = il_phi_map.get((pid, yr), 1.0)
+                    if _phi > 1.0:
+                        R_base = R_base * _phi
                 if is_established_step and not is_regime_shift:
                     # Student-t robust update (Masreliez 1975 / Roth et al. 2013):
                     # downweights 1-year outlier slumps/surges against an established MLB state,
@@ -664,6 +757,9 @@ def _fit_joint_causal_models(
     stab_vol: float,
     role_filter: Optional[str] = None,
     fh_betas: Optional[Dict[str, np.ndarray]] = None,
+    max_lookback_years: Optional[int] = 5,
+    use_bat_tools: bool = False,
+    prior_career_vol_map: Optional[Dict[int, float]] = None,
 ) -> Dict[str, dict]:
     panels = []
     for co_yr in train_cutoff_years:
@@ -671,8 +767,12 @@ def _fit_joint_causal_models(
         filt = _run_kalman_panel(
             centered_df, all_cols, hyper, vol_col, cutoff_year=co_yr,
             good_signs=good_signs, aging_curves_group=aging_curves_group,
-            prospect_lookup=pros, stab_vol=stab_vol, include_next_year_aging=True,
+            prospect_lookup=pros, stab_vol=stab_vol,
+            max_lookback_years=max_lookback_years,
+            include_next_year_aging=True,
             fh_betas=fh_betas,
+            use_bat_tools=use_bat_tools,
+            prior_career_vol_map=prior_career_vol_map,
         )
         nxt = centered_df[
             (centered_df["Season"] == co_yr + 1)
@@ -772,6 +872,7 @@ def causal_kalman_batter_projections(
     cutoff_year: int = 2025,
     roster_ids: Optional[Set[int]] = None,
     use_xstats: bool = True,
+    v3_wrc_y1_anchor: Optional[Dict[int, float]] = None,
 ) -> Optional[pd.DataFrame]:
     """Generate Era-Neutral Causal Kalman batter projections (`year_offset = 0..future_years`)."""
     from configs.batter_config import BatterConfig
@@ -804,6 +905,14 @@ def causal_kalman_batter_projections(
         return None
 
     all_cols = sorted(set(BATTER_JOINT_DAG.keys()) | {p for ps in BATTER_JOINT_DAG.values() for p in ps} | {"xwOBA"})
+    # Track ALL pre-2015 MLB PA per player so pre-2015 veterans (Trout, Harper, Machado, Freeman)
+    # are never misclassified as 1-season rookies when the Statcast window begins in 2015.
+    pre_2015_pa_map = (
+        raw_df[raw_df["Season"] < 2015]
+        .groupby("mlbam_id")["PA"]
+        .apply(lambda s: float(pd.to_numeric(s, errors="coerce").fillna(0.0).sum()))
+        .to_dict()
+    )
     statcast_era_df = prep_df[(prep_df["Season"] >= 2015) & (prep_df["Season"] <= cutoff_year)].copy()
     bat_env = _compute_season_env_means(statcast_era_df, all_cols, "PA")
     centered_bat = _center_by_season_env(statcast_era_df, all_cols, bat_env)
@@ -823,6 +932,8 @@ def causal_kalman_batter_projections(
             good_signs=BATTER_GOOD_SIGN, aging_curves_group=batting_curves,
             train_cutoff_years=range(max(2016, max_train_co - 5), max_train_co + 1),
             min_next_vol=150.0, stab_vol=600.0, fh_betas=bat_fh,
+            max_lookback_years=None, use_bat_tools=True,
+            prior_career_vol_map=pre_2015_pa_map,
         )
         _BATTER_FIT_CACHE[cache_key] = (bat_hyper, bat_fh, bat_models)
 
@@ -833,15 +944,16 @@ def causal_kalman_batter_projections(
     }
     from core.milb_translations import load_milb_batter_priors
 
-    pros = load_recent_prospect_info(cutoff_year, recency_years=3, )
+    pros = load_recent_prospect_info(cutoff_year, recency_years=3)
     milb_bat_priors = load_milb_batter_priors(cutoff_year, lookback_years=2)
 
     filt = _run_kalman_panel(
         centered_bat[centered_bat["mlbam_id"].isin(current_ids)],
         list(bat_hyper.keys()), bat_hyper, "PA", cutoff_year=cutoff_year,
         good_signs=BATTER_GOOD_SIGN, aging_curves_group=batting_curves,
-        prospect_lookup=pros, stab_vol=600.0, include_next_year_aging=True,
-        fh_betas=bat_fh,
+        prospect_lookup=pros, stab_vol=600.0, max_lookback_years=None,
+        include_next_year_aging=True, fh_betas=bat_fh,
+        use_bat_tools=True, prior_career_vol_map=pre_2015_pa_map,
     )
     if filt.empty:
         return None
@@ -886,7 +998,18 @@ def causal_kalman_batter_projections(
             for t in BATTER_COMPONENTS
         ], dtype=float)
         d_y0 = np.array([float(r.get(f"_cur_{t}", d_y1[j])) for j, t in enumerate(BATTER_COMPONENTS)], dtype=float)
-        d_prior = np.array([float(r.get(f"_prior_{t}", 0.0)) for t in BATTER_COMPONENTS], dtype=float)
+        # Revert multi-year rollouts toward the youth-aware Fay-Herriot prior (`_prior_{t}`)
+        # while smoothly fading stale prospect priors toward 0.0 from 450 -> 900 career PA.
+        prior_fade = float(np.clip((900.0 - c_pa) / 450.0, 0.0, 1.0))
+        d_prior = np.array([
+            float(r.get(f"_prior_{t}", 0.0)) * prior_fade
+            for t in BATTER_COMPONENTS
+        ], dtype=float)
+
+        # Holistic Kalman-filtered xwOBA state for upstream contact-quality anchoring
+        d_xwoba_y1 = float(r.get("xwOBA", 0.0) or 0.0)
+        d_xwoba_prior = float(r.get("_prior_xwOBA", 0.0) or 0.0) * prior_fade
+        xwoba_age_table = _build_aging_step_table(["xwOBA"], batting_curves, BATTER_GOOD_SIGN)
 
         # Output-level Bayesian blend with empirical Ridge+GBDT MiLB->MLB batting ensemble
         # for early-career MLB hitters (< 600 career MLB PA), replacing the weak FV-only
@@ -915,18 +1038,62 @@ def causal_kalman_batter_projections(
         else:
             epistemic_keep = 0.850 + 0.135 * float(np.clip(c_pa / 1500.0, 0.0, 1.0))
 
+        xwoba_anchor_w = 0.35 * float(np.clip(c_pa / 400.0, 0.0, 1.0))
+        # Optional V3 Model A coherent Year-1 ICDF Mean wRC+ anchor:
+        # compute a single constant player-level wOBA offset from Year-1 composed wOBA
+        # and apply it upstream of compose_all() across year_offset = 0..future_years
+        # so AVG/OBP/SLG/HR/wOBA/wRC+ stay 100% consistent with zero Year 0->1 kink.
+        v3_woba_offset = 0.0
+        if v3_wrc_y1_anchor and pid in v3_wrc_y1_anchor and pd.notna(v3_wrc_y1_anchor[pid]):
+            _p1 = {}
+            for j, stat in enumerate(BATTER_COMPONENTS):
+                _v = env_anchor[stat] + float(d_y1[j])
+                if stat in BATTER_BOUNDS:
+                    _v = float(np.clip(_v, BATTER_BOUNDS[stat][0], BATTER_BOUNDS[stat][1]))
+                _p1[stat] = _v
+            if 1.0 - _p1["GB%"] - _p1["LD%"] < 0.10:
+                _tot = _p1["GB%"] + _p1["LD%"]
+                if _tot > 0:
+                    _p1["GB%"] = _p1["GB%"] / _tot * 0.90
+                    _p1["LD%"] = _p1["LD%"] / _tot * 0.90
+            _c1 = compose_all(
+                k_pct=_p1["K%"], bb_pct=_p1["BB%"], hbp_pct=_p1["HBP%"],
+                iso=_p1["ISO"], babip=_p1["BABIP"], hr_fb=_p1["HR/FB"],
+                gb_pct=_p1["GB%"], ld_pct=_p1["LD%"], triple_share=triple_share,
+            )
+            if xwoba_anchor_w > 0.01:
+                _tw = _LG_WOBA + d_xwoba_y1
+                _wg = float(np.clip(_tw - _c1["wOBA"], -0.045, 0.045))
+                if abs(_wg) > 1e-4:
+                    _adj = xwoba_anchor_w * _wg
+                    _p1["ISO"] = float(np.clip(_p1["ISO"] + (0.60 * _adj) / 0.85, BATTER_BOUNDS["ISO"][0], BATTER_BOUNDS["ISO"][1]))
+                    _p1["BABIP"] = float(np.clip(_p1["BABIP"] + (0.40 * _adj) / 0.56, BATTER_BOUNDS["BABIP"][0], BATTER_BOUNDS["BABIP"][1]))
+                    _c1 = compose_all(
+                        k_pct=_p1["K%"], bb_pct=_p1["BB%"], hbp_pct=_p1["HBP%"],
+                        iso=_p1["ISO"], babip=_p1["BABIP"], hr_fb=_p1["HR/FB"],
+                        gb_pct=_p1["GB%"], ld_pct=_p1["LD%"], triple_share=triple_share,
+                    )
+            _v3_target_woba = _LG_WOBA + ((float(v3_wrc_y1_anchor[pid]) - 100.0) / 100.0) * 1.232 * 0.118
+            v3_woba_offset = float(np.clip(_v3_target_woba - _c1["wOBA"], -0.055, 0.055))
+
         d_running = d_y1.copy()
+        d_xwoba_run = d_xwoba_y1
         for year_offset in range(0, future_years + 1):
             proj_year = cutoff_year + year_offset
             proj_age = last_age + (cutoff_year - last_season) + year_offset
 
             if year_offset == 0:
                 d_cur = 0.55 * d_y0 + 0.45 * d_y1
+                d_xw_cur = d_xwoba_y1
             elif year_offset == 1:
                 d_cur = d_y1
+                d_xw_cur = d_xwoba_y1
             else:
                 d_running = d_prior + epistemic_keep * (d_running - d_prior) + age_step_comp.get(int(round(proj_age)), zero_step)
                 d_cur = d_running
+                xw_step = float(xwoba_age_table.get(int(round(proj_age)), np.zeros(1))[0])
+                d_xwoba_run = d_xwoba_prior + epistemic_keep * (d_xwoba_run - d_xwoba_prior) + xw_step
+                d_xw_cur = d_xwoba_run
 
             projected = {}
             for j, stat in enumerate(BATTER_COMPONENTS):
@@ -954,6 +1121,45 @@ def causal_kalman_batter_projections(
                 ld_pct=projected["LD%"],
                 triple_share=triple_share,
             )
+            # Upstream holistic xwOBA anchor: nudge ISO (60%) and BABIP (40%) upstream of
+            # compose_all() so AVG, OBP, SLG, HR, wOBA, and wRC+ stay 100% self-consistent.
+            if xwoba_anchor_w > 0.01:
+                target_woba = _LG_WOBA + d_xw_cur
+                woba_gap = float(np.clip(target_woba - composed["wOBA"], -0.045, 0.045))
+                if abs(woba_gap) > 1e-4:
+                    adj = xwoba_anchor_w * woba_gap
+                    lo_iso, hi_iso = BATTER_BOUNDS["ISO"]
+                    lo_bab, hi_bab = BATTER_BOUNDS["BABIP"]
+                    projected["ISO"] = float(np.clip(projected["ISO"] + (0.60 * adj) / 0.85, lo_iso, hi_iso))
+                    projected["BABIP"] = float(np.clip(projected["BABIP"] + (0.40 * adj) / 0.56, lo_bab, hi_bab))
+                    composed = compose_all(
+                        k_pct=projected["K%"],
+                        bb_pct=projected["BB%"],
+                        hbp_pct=projected["HBP%"],
+                        iso=projected["ISO"],
+                        babip=projected["BABIP"],
+                        hr_fb=projected["HR/FB"],
+                        gb_pct=projected["GB%"],
+                        ld_pct=projected["LD%"],
+                        triple_share=triple_share,
+                    )
+            # Apply V3 Model A coherent Year-1 ICDF Mean wRC+ offset upstream of compose_all()
+            if abs(v3_woba_offset) > 1e-4:
+                lo_iso, hi_iso = BATTER_BOUNDS["ISO"]
+                lo_bab, hi_bab = BATTER_BOUNDS["BABIP"]
+                projected["ISO"] = float(np.clip(projected["ISO"] + (0.60 * v3_woba_offset) / 0.85, lo_iso, hi_iso))
+                projected["BABIP"] = float(np.clip(projected["BABIP"] + (0.40 * v3_woba_offset) / 0.56, lo_bab, hi_bab))
+                composed = compose_all(
+                    k_pct=projected["K%"],
+                    bb_pct=projected["BB%"],
+                    hbp_pct=projected["HBP%"],
+                    iso=projected["ISO"],
+                    babip=projected["BABIP"],
+                    hr_fb=projected["HR/FB"],
+                    gb_pct=projected["GB%"],
+                    ld_pct=projected["LD%"],
+                    triple_share=triple_share,
+                )
             proj_woba = composed["wOBA"]
             woba_ratio = float(np.clip(proj_woba / base_woba, 0.50, 1.50)) if base_woba > 0.15 else 1.0
 

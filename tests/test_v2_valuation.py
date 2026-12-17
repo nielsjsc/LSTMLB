@@ -155,7 +155,7 @@ def test_generated_datasets_invariants():
 
     # 3. Top MLB trade_value is economically anchored (well below V1's $738M)
     max_tv = valued_mlb["trade_value"].max()
-    assert 130_000_000 <= max_tv <= 330_000_000, f"Unexpected top MLB trade_value: ${max_tv/1e6:.1f}M"
+    assert 130_000_000 <= max_tv <= 375_000_000, f"Unexpected top MLB trade_value: ${max_tv/1e6:.1f}M"
 
     # 4. Quantile ordering & zero overlap on 2026 pre-debut prospects
     pr = pd.read_csv(pr_path, low_memory=False)

@@ -38,29 +38,28 @@ BaseballValues builds on that foundation with an era-neutral **Student-t Robust 
 
 Multiplying projected WAR by a flat `$9M/WAR` implies that five 1-WAR players equal one 5-WAR superstar. Because MLB rosters are capped at 26 active spots, real free-agent contracts pay a steep scarcity premium for stars who pack five or seven wins into a single lineup or rotation slot.
 
-BaseballValues prices each season of production on a convex **Sattinger-Rosen scarcity curve** anchored to 30-club payrolls (`4.0%` annual inflation):
+BaseballValues prices each season of production on a revenue-neutral, $C^\infty$-smooth **analytical `softplus` Contender S-Curve** (`4.0%` annual inflation, anchored at `$0` for `0 WAR` and strictly decoupled from 2-year Monte Carlo washout thresholds):
 
-| Role | Roster Hurdle | Curve Parameters | Notes |
-| :--- | :---: | :--- | :--- |
-| Batters | `1.15 WAR` | Base `$11.2M`, `γ = 1.15` | Priced on asymmetric `W_econ` |
-| Starters | `1.15 WAR` | Base `$10.5M`, `γ = 1.13` | `+$1.55M` per run below `4.05 FIP` |
-| Relievers | `0.60 WAR` | Rate `$10.5M`, closer `β = 1.25` | Sub-`3.68 FIP` bonus + closer convexity |
-| Two-Way (`SP/DH`) | `1.15 -> 0.40 WAR` | `max(Batter, SP)` curve | Smooth `0.75 WAR` saved-slot bonus |
+| Role | Depth Floor (`m0`) | Contender Ramp (`c1`, `m_peak`) | Upper Taper (`c2`, `m_cap`) | Notes |
+| :--- | :---: | :---: | :---: | :--- |
+| Batters | `$1.5M/WAR` | `c1 = 2.50` (`2.15` `C`), `m_peak = $25.2M` | `c2 = 5.60`, `m_cap = $14.5M` | Priced on asymmetric `W_econ` (`0.85x` `Pos` for `C`) |
+| Starters | `$1.4M/WAR` | `c1 = 2.74`, `m_peak = $25.8M` | `c2 = 5.25`, `m_cap = $13.2M` | `+$1.45M` per run below `4.05 FIP` above `2.00 WAR` |
+| Relievers | `W_slot = 0.60` | Rate `$10.5M`, closer `β = 1.25` | — | Sub-`3.68 FIP` bonus + closer convexity |
+| Two-Way (`SP/DH`) | `max(Bat, SP)` | Smooth `c1 - 0.75` midpoint shift | — | Pitching-only `FIP` kicker |
 
-Because MLB teams pay full freight for hitting and penalize bad defense/DHs in full while discounting glove-only value, batters are priced on asymmetric economic WAR:
+Because MLB teams pay full freight for hitting while discounting glove-only value and modestly attenuating negative defensive/DH drag, batters are priced on asymmetric economic WAR:
 
 ```text
-W_econ = Off + 0.78 × max(Pos, 0) + min(Pos, 0) + 0.55 × max(Fld, 0) + min(Fld, 0)
+W_econ = Off + 0.72 × max(Pos, 0) + 0.80 × min(Pos, 0) + 0.55 × max(Fld, 0) + 0.80 × min(Fld, 0)
 ```
 
 ### 3. Contracts, Options & 1,000-Path Monte Carlo
 
 Every controlled player is simulated across **1,000 deterministic career paths** (`SEED = 42`):
 
-- **Empirical permanent variance:** Measured from 2015–2026 multi-year intraclass correlations, permanent talent share (`w_perm`) is `0.54` for batters (tapering to `0.44` past age 28), `0.50` for starters (tapering to `0.46`), and `0.336` for relievers, paired with an `AR(1)` shock (`ρ = 0.75`).
-- **Breakout and bust tails:** Young unproven high-pedigree players (`Age <= 24`, `FV >= 55`) draw probabilistically from a 3-regime Boom / Regular / Bust mixture calibrated via exact vectorized Newton-Raphson Martingale shifts so simulated expected WAR always matches displayed WAR. Non-guaranteed pre-arb/unproven paths that post two consecutive below-threshold seasons wash out (`0.0x`).
+- **Kalman means + continuous V3 batter spread:** Projected batter means (`K%`, `BB%`, `ISO`, `BABIP`, `HR/FB`, `wOBA`, `wRC+`, and FanGraphs park-adjusted slash lines) come directly from the injury-weighted Causal Kalman + Joint Ridge DAG + MiLB ensemble (`ν = 15`, `q² = [0.06, 0.12]`, `φ = 0.5`). For Monte Carlo uncertainty, permanent offensive spread around each batter's Kalman mean is sampled strictly zero-mean from a causal **V3 Residual Quantile Ensemble** (50/50 `QuantileRegressor` + `HistGradientBoostingRegressor` on park-neutral `wRC+`, PCHIP inverse-CDF over `q05..q95`), replacing hand-crafted Boom/Bust regimes. Pitchers keep their empirical permanent variance share (`0.50` SP, `0.336` RP) and `AR(1)` (`ρ = 0.75`) dynamics.
 - **Dynamic contracts:** Arbitration raises scale with simulated performance, unprofitable Arb years are non-tendered, club options are exercised only when positive-EV, player opt-outs trigger when open-market value beats remaining guaranteed salary, and deferred deals use CBA Article XVI escrow obligations.
-- **Discounting & debut blending:** Production and non-tenderable Arb cash flows discount at `7.0%`, guaranteed salaries at `5.5%`, with mild downside risk aversion (`λ ∈ [0.04, 0.14]`). Recent debutants blend linearly from prospect list value into MLB Monte Carlo over `375 PA` (batters), `90 IP` (SPs), or `40 IP` (RPs).
+- **Discounting & debut blending:** Production and non-tenderable Arb cash flows discount at `8.5%` (`4.33%` real), guaranteed salaries at `7.0%` (`1.5%` spread), with downside-only semi-deviation risk aversion (`λ ∈ [0.04, 0.14]`). Un-extended recent debutants blend linearly from prospect list value into MLB Monte Carlo over `600 PA` (batters), `90 IP` (SPs), or `40 IP` (RPs).
 
 ---
 

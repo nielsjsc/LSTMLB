@@ -289,6 +289,16 @@ def calculate_woba(
     return 0.0 if pa == 0 else float(numerator / pa)
 
 
+def _resolve_batter_park_factor(team: Any) -> float:
+    """Return 5-yr park factor (1.00 = neutral) for an assigned MLB club; FA/blank -> 1.00."""
+    if team is None or (isinstance(team, float) and pd.isna(team)):
+        return 1.0
+    t = str(team).strip().upper()
+    if not t or t in ("FA", "NAN", "NONE", "---"):
+        return 1.0
+    return float(get_park_factor(t))
+
+
 def calculate_wrc_plus(
     woba: float,
     team: str,
@@ -298,9 +308,11 @@ def calculate_wrc_plus(
     lg_woba: float = LG_WOBA,
     woba_scale: float = WOBA_SCALE,
 ) -> float:
-    """Calculate park-neutral wRC+ from park-neutral projected wOBA."""
+    """Calculate FanGraphs park-adjusted wRC+ from park-adjusted projected wOBA."""
+    pf = _resolve_batter_park_factor(team)
+    park_adj_per_pa = lg_runs_per_pa - pf * lg_runs_per_pa
     wraa_per_pa = (woba - lg_woba) / woba_scale
-    numerator = wraa_per_pa + lg_runs_per_pa
+    numerator = wraa_per_pa + lg_runs_per_pa + park_adj_per_pa
     return float((numerator / lg_wrc_per_pa) * 100.0)
 
 
@@ -410,9 +422,11 @@ def _compute_batter_war_from_lookups(
 
     team = row.get("Team", "")
     woba = float(row["wOBA"])
-    # Causal Kalman batter wOBA is park-neutral; compute batting_runs directly without
-    # double-penalizing hitter-friendly parks (BOS, COL, CIN) in WAR.
-    batting_runs = ((woba - LG_WOBA) / WOBA_SCALE) * pa
+    # Standard FanGraphs convention: displayed wOBA is re-parked to the player's home
+    # ballpark, and Bat applies the exact additive park adjustment so true talent is invariant.
+    pf = _resolve_batter_park_factor(team)
+    park_adj_per_pa = LG_RUNS_PER_PA - pf * LG_RUNS_PER_PA
+    batting_runs = ((woba - LG_WOBA) / WOBA_SCALE + park_adj_per_pa) * pa
 
     if bsr_entry is not None:
         bsr = calculate_baserunning_value(bsr_entry, games)
@@ -591,30 +605,48 @@ calculate_batter_war = calculate_batter_war_dataframe
 # =============================================================================
 
 def _apply_park_factors_to_batter_predictions(batter_df: pd.DataFrame) -> pd.DataFrame:
-    """Reapply park factors to park-neutral batter predictions when enabled in BatterConfig."""
-    try:
-        from configs.batter_config import BatterConfig
-        if not getattr(BatterConfig, "ENABLE_PARK_FACTOR_ADJUSTMENT", False):
-            return batter_df
-    except (ImportError, AttributeError):
-        return batter_df
+    """
+    Re-park park-neutral projected batter display stats to each player's home ballpark
+    using FanGraphs' exact additive wOBA park shift:
+        d_woba = WOBA_SCALE * LG_RUNS_PER_PA * (PF - 1.0)
+        wOBA_park = wOBA_neutral + d_woba
 
-    if "Team" not in batter_df.columns:
-        return batter_df
-
-    from configs.batter_config import BatterConfig
-    model_features = list(BatterConfig.FINETUNE_FEATURES) + list(BatterConfig.CLASSICAL_FEATURES)
-    seen = set()
-    model_features = [f for f in model_features if f not in seen and not seen.add(f)]
-    excluded = {"Age", "wRC+"}
-    adjustable = [f for f in model_features if f in batter_df.columns and f not in excluded]
-    if not adjustable:
+    Paired with `park_adj_per_pa = LG_RUNS_PER_PA * (1.0 - PF)` in `calculate_wrc_plus()`
+    and `_compute_batter_war_from_lookups()`, this guarantees exact algebraic invariance
+    for wRC+, Bat, WAR, and Trade Value while matching FanGraphs/OOPSY display convention.
+    """
+    if batter_df.empty or "Team" not in batter_df.columns or "wOBA" not in batter_df.columns:
         return batter_df
 
     df = batter_df.copy()
-    pf_series = df["Team"].map(get_park_factor)
-    for feat in adjustable:
-        df[feat] = df[feat] * pf_series
+    pf_series = df["Team"].map(_resolve_batter_park_factor).astype(float)
+    d_woba = WOBA_SCALE * LG_RUNS_PER_PA * (pf_series - 1.0)
+
+    df["wOBA"] = (pd.to_numeric(df["wOBA"], errors="coerce") + d_woba).clip(lower=0.100, upper=0.600)
+
+    # Shift slash-line components consistently with the wOBA park effect
+    if "AVG" in df.columns:
+        df["AVG"] = (pd.to_numeric(df["AVG"], errors="coerce") + 0.40 * d_woba).clip(lower=0.050, upper=0.450)
+    if "OBP" in df.columns:
+        df["OBP"] = (pd.to_numeric(df["OBP"], errors="coerce") + 0.40 * d_woba).clip(lower=0.100, upper=0.550)
+        if "AVG" in df.columns:
+            df["OBP"] = np.maximum(df["OBP"], df["AVG"])
+    if "ISO" in df.columns:
+        df["ISO"] = (pd.to_numeric(df["ISO"], errors="coerce") + 1.05 * d_woba).clip(lower=0.010, upper=0.450)
+    if "SLG" in df.columns:
+        if "AVG" in df.columns and "ISO" in df.columns:
+            df["SLG"] = (df["AVG"] + df["ISO"]).clip(lower=0.100, upper=0.850)
+        else:
+            df["SLG"] = (pd.to_numeric(df["SLG"], errors="coerce") + 1.45 * d_woba).clip(lower=0.100, upper=0.850)
+    if "OPS" in df.columns and "OBP" in df.columns and "SLG" in df.columns:
+        df["OPS"] = df["OBP"] + df["SLG"]
+    if "BABIP" in df.columns:
+        df["BABIP"] = (pd.to_numeric(df["BABIP"], errors="coerce") + 0.40 * d_woba).clip(lower=0.100, upper=0.450)
+
+    for col in ("HR", "2B", "3B", "R", "RBI"):
+        if col in df.columns:
+            df[col] = (pd.to_numeric(df[col], errors="coerce") * pf_series).clip(lower=0.0)
+
     return df
 
 
