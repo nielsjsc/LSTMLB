@@ -911,7 +911,8 @@ export default function TradeDetail() {
   const s1 = sortedSides[1];
   const s0War = isProjected ? (s0?.projected_total_war ?? s0?.total_war ?? 0) : (s0?.total_war ?? 0);
   const s1War = isProjected ? (s1?.projected_total_war ?? s1?.total_war ?? 0) : (s1?.total_war ?? 0);
-  const warAdv = s0War - s1War;
+  const warLeader = s0War >= s1War ? s0?.team : s1?.team;
+  const warGap = Math.abs(s0War - s1War);
 
   const surplusGap = Math.abs(
     isProjected ? (trade.projected_surplus_diff ?? trade.surplus_diff ?? 0) : (trade.surplus_diff ?? 0)
@@ -991,14 +992,10 @@ export default function TradeDetail() {
 
           <div>
             <div className="text-[10px] text-slate-400 uppercase tracking-wider font-semibold">
-              WAR Differential
+              WAR Advantage
             </div>
-            <div
-              className={`text-sm sm:text-base font-mono font-semibold tabular-nums mt-0.5 ${
-                warAdv > 0.2 ? 'text-gain' : warAdv < -0.2 ? 'text-loss' : 'text-ink'
-              }`}
-            >
-              {fmtWar(warAdv, true)} WAR
+            <div className="text-sm sm:text-base font-mono font-semibold tabular-nums mt-0.5 text-ink">
+              {warGap < 0.05 || !warLeader ? 'Even' : `${warLeader} +${warGap.toFixed(1)} WAR`}
             </div>
           </div>
 
