@@ -88,10 +88,14 @@ function TradeCard({ trade }: { trade: PastTradeSummary }) {
           )}
         </div>
 
-        <div className="flex items-center gap-2.5 text-xs tabular-nums">
-          <span className="text-slate-500 font-mono text-[11px]">
-            {fmtWar(trade.total_trade_war)} WAR
-          </span>
+        <div className="flex items-center gap-2 text-xs tabular-nums">
+          {Math.abs(trade.surplus_diff || 0) >= 2_500_000 && trade.winner ? (
+            <span className="font-mono text-[11px] font-semibold text-emerald-700">
+              {trade.winner} +{fmtDollars(Math.abs(trade.surplus_diff))}
+            </span>
+          ) : (
+            <span className="font-mono text-[11px] text-slate-400">Even</span>
+          )}
           <span className="text-slate-300 group-hover:text-ink transition-colors">&rarr;</span>
         </div>
       </div>
@@ -194,7 +198,8 @@ export default function PastTrades() {
   const teamFilter = searchParams.get('team') || '';
   const yearRaw = searchParams.get('year');
   const yearFilter: number | '' = yearRaw && !isNaN(Number(yearRaw)) ? Number(yearRaw) : '';
-  const notableOnly = searchParams.get('notable') === '1';
+  // Default to Notable trades; pass notable=0 to view all trades
+  const notableOnly = searchParams.get('notable') !== '0';
   const search = searchParams.get('q') || '';
   const page = Math.max(1, parseInt(searchParams.get('page') || '1', 10) || 1);
 
@@ -229,7 +234,7 @@ export default function PastTrades() {
   const hasFilters = Boolean(
     teamFilter ||
       yearFilter !== '' ||
-      notableOnly ||
+      !notableOnly ||
       search ||
       sortBy !== defaultSort ||
       sortDir !== 'desc'
@@ -333,14 +338,14 @@ export default function PastTrades() {
 
           <button
             type="button"
-            onClick={() => updateParams({ notable: notableOnly ? undefined : '1', page: undefined })}
+            onClick={() => updateParams({ notable: notableOnly ? '0' : undefined, page: undefined })}
             className={`px-2.5 py-1.5 rounded border text-xs font-medium transition-colors ${
               notableOnly
                 ? 'bg-navy-700 text-white border-navy-700'
                 : 'bg-white text-gray-700 border-gray-200 hover:border-gray-300'
             }`}
           >
-            Notable Only
+            {notableOnly ? 'Notable Only' : 'All Trades'}
           </button>
 
           {hasFilters && (

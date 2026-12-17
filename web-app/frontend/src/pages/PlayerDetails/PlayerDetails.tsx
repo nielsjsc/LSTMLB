@@ -1124,8 +1124,8 @@ const PlayerDetails: React.FC = () => {
   );
 
   const historicalPitchingBase = useMemo(
-    () => pitchingTableData.filter((d) => d.year < CURRENT_YEAR),
-    [pitchingTableData]
+    () => pitchingTableData.filter((d) => (isHistorical ? d.year <= CURRENT_YEAR : d.year < CURRENT_YEAR)),
+    [pitchingTableData, isHistorical]
   );
   const projectedPitching = useMemo(
     () =>
@@ -1135,8 +1135,8 @@ const PlayerDetails: React.FC = () => {
     [pitchingTableData, hasCurrentPitActuals]
   );
   const historicalHittingBase = useMemo(
-    () => hittingTableData.filter((d) => d.year < CURRENT_YEAR),
-    [hittingTableData]
+    () => hittingTableData.filter((d) => (isHistorical ? d.year <= CURRENT_YEAR : d.year < CURRENT_YEAR)),
+    [hittingTableData, isHistorical]
   );
   const projectedHitting = useMemo(
     () =>

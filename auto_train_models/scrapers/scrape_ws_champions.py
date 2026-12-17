@@ -111,12 +111,21 @@ def fetch_ws_champion_for_year(year: int) -> Optional[Dict[str, Any]]:
         raw_abbr = str(t_info["teams"][0].get("abbreviation") or "").upper()
     team_abbr = _MLB_ABBR_NORM.get(raw_abbr, raw_abbr)
 
-    # Fetch fullSeason + postseason rosters so every player who appeared for the champion in that year is included
+    # Fetch exact World Series / Postseason active roster (using WS game dates so
+    # ONLY players actually on the championship postseason roster are included —
+    # excludes regular-season-only depth call-ups like 9-game cup-of-coffee players).
     roster_ids: set[int] = set()
-    for rtype in ("fullSeason", "active"):
+    ws_dates = sorted({
+        str(g.get("officialDate") or str(g.get("gameDate", ""))[:10])
+        for g in final_games
+        if (g.get("officialDate") or g.get("gameDate"))
+    })
+    # Check first and last WS game dates (captures any mid-series injury replacements)
+    check_dates = sorted({ws_dates[0], ws_dates[-1]}) if ws_dates else [ws_end_date]
+    for d_str in check_dates:
         try:
             r_data = _fetch_json(
-                f"https://statsapi.mlb.com/api/v1/teams/{team_id}/roster?season={year}&rosterType={rtype}"
+                f"https://statsapi.mlb.com/api/v1/teams/{team_id}/roster?season={year}&rosterType=active&date={d_str}"
             )
             for p in r_data.get("roster") or []:
                 pid = (p.get("person") or {}).get("id")

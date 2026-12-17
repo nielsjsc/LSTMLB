@@ -748,7 +748,7 @@ def _augment_with_historical_war(trades: List[Dict[str, Any]]) -> None:
         for side in trade.get("sides", []):
             for player in side.get("players_received", []):
                 mlb_id = player.get("mlb_id")
-                if not mlb_id:
+                if not mlb_id or int(player.get("seasons_with_team") or 0) <= 0:
                     continue
 
                 # Look up historical data via MLBAM crosswalk
@@ -1200,8 +1200,10 @@ def _finalize_cumulative_and_stints(trades: List[Dict[str, Any]]) -> None:
        so PastTrades and TradeDetail display identical totals.
     """
     from datetime import date as _date
+    from app.routes.historical import _load_universal_salary
 
     projections = _load_surplus_projections()
+    univ_sal = _load_universal_salary() or {}
     prorated_count = 0
     cum_count = 0
 
@@ -1234,12 +1236,15 @@ def _finalize_cumulative_and_stints(trades: List[Dict[str, Any]]) -> None:
                     player["salary_with_team"] = 0
 
                 # 2. Prorate ONLY trade-year salary on mid-season 1-season stints where full-year min was charged
+                #    (also resolve pre-trade team Spotrac salaries like Luis Arraez $12M via team-agnostic lookup)
                 if post_frac is not None and seasons_wt == 1:
                     yearly_yrs = {int(yw["year"]) for yw in player.get("yearly_war", []) if yw.get("year")}
                     if trade_yr in yearly_yrs and sal_wt > 0:
-                        # Detect un-prorated full-year minimum (~$500k-$800k exact round minimum)
                         if sal_wt in (507500, 535000, 545000, 555000, 563500, 570500, 700000, 720000, 740000, 760000, 780000):
-                            sal_wt = int(round(sal_wt * post_frac))
+                            nm_low = str(player.get("name") or "").strip().lower()
+                            real_full_sal = univ_sal.get((nm_low, trade_yr))
+                            base_sal = int(real_full_sal) if (real_full_sal and float(real_full_sal) > sal_wt) else sal_wt
+                            sal_wt = int(round(base_sal * post_frac))
                             player["salary_with_team"] = sal_wt
                             prorated_count += 1
 
@@ -1332,7 +1337,7 @@ def _attach_ws_championships(trades: List[Dict[str, Any]]) -> None:
                 continue
             for player in side.get("players_received", []):
                 mlb_id = player.get("mlb_id")
-                if not mlb_id:
+                if not mlb_id or int(player.get("seasons_with_team") or 0) <= 0:
                     continue
                 mid = int(mlb_id)
                 dep_yr = player.get("departure_year")
