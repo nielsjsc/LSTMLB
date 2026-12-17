@@ -158,19 +158,19 @@ export function useTradeAssets() {
   const playersQuery = useQuery({
     queryKey: ['players', CURRENT_YEAR] as const,
     queryFn: () => getPlayers(CURRENT_YEAR),
-    staleTime: 15 * 60 * 1000, // 15 min — large, rarely-changing dataset
+    staleTime: 2 * 60 * 1000, // 2 min — revalidates via ETag (304) when unchanged
   });
 
   const hittersQuery = useQuery({
     queryKey: ['prospects', 'all', 'hitter', PROSPECT_DEFAULT_YEAR] as const,
     queryFn: () => getAllProspects('hitter', PROSPECT_DEFAULT_YEAR),
-    staleTime: 15 * 60 * 1000,
+    staleTime: 2 * 60 * 1000,
   });
 
   const pitchersQuery = useQuery({
     queryKey: ['prospects', 'all', 'pitcher', PROSPECT_DEFAULT_YEAR] as const,
     queryFn: () => getAllProspects('pitcher', PROSPECT_DEFAULT_YEAR),
-    staleTime: 15 * 60 * 1000,
+    staleTime: 2 * 60 * 1000,
   });
 
   const prospects = useMemo(() => {

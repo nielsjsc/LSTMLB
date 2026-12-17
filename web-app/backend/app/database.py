@@ -73,10 +73,14 @@ def _make_sqlite_engine(db_path: Path):
 
 
 def get_active_db_version() -> str:
-    """Return active SQLite snapshot filename (changes on Blue-Green hot-swap)."""
+    """Return active SQLite snapshot filename + mtime (changes on Blue-Green hot-swap or in-place reload)."""
     if _IS_SQLITE:
         check_and_reload_sqlite()
-        return _active_db_name
+        try:
+            mtime = int((BACKEND_DIR / _active_db_name).stat().st_mtime)
+            return f"{_active_db_name}:{mtime}"
+        except OSError:
+            return _active_db_name
     return "postgres"
 
 

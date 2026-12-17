@@ -65,7 +65,7 @@ async def lifespan(app: FastAPI):
 
 # ── Edge Caching, DB-Versioned In-Memory LRU Cache & Lightweight Rate Limiting ─
 _CACHEABLE_PREFIXES = ("/players", "/prospects", "/projections", "/trades", "/historical")
-_CACHE_CONTROL_HEADER = "public, max-age=300, s-maxage=3600, stale-while-revalidate=86400"
+_CACHE_CONTROL_HEADER = "public, max-age=60, must-revalidate"
 _RESPONSE_CACHE_MAX_ENTRIES = 512
 _RESPONSE_CACHE_TTL_SEC = 3600.0
 _RESPONSE_CACHE_MAX_BYTES = 2 * 1024 * 1024  # 2 MB cap per cached response
@@ -140,6 +140,16 @@ class CacheAndRateLimitMiddleware(BaseHTTPMiddleware):
 
         db_ver = get_active_db_version()
         cache_key = (path, tuple(sorted(request.query_params.multi_items())))
+        etag = f'W/"{db_ver}"'
+        if request.headers.get("if-none-match") == etag:
+            return Response(
+                status_code=304,
+                headers={
+                    "ETag": etag,
+                    "Cache-Control": _CACHE_CONTROL_HEADER,
+                    "X-Cache": "304",
+                },
+            )
         now = time.monotonic()
 
         with _cache_lock:
@@ -156,6 +166,7 @@ class CacheAndRateLimitMiddleware(BaseHTTPMiddleware):
                         status_code=200,
                         media_type=media_type,
                         headers={
+                            "ETag": etag,
                             "Cache-Control": _CACHE_CONTROL_HEADER,
                             "X-Cache": "HIT",
                         },
@@ -182,6 +193,7 @@ class CacheAndRateLimitMiddleware(BaseHTTPMiddleware):
 
             headers = dict(response.headers)
             headers.pop("content-length", None)
+            headers["ETag"] = etag
             headers["Cache-Control"] = _CACHE_CONTROL_HEADER
             headers["X-Cache"] = "MISS"
             return Response(
