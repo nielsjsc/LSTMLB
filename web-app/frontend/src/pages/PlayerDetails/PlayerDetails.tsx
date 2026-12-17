@@ -743,7 +743,10 @@ const GradeBar: React.FC<{ label: string; grade: string | null | undefined }> = 
 const MiniScoutingProfile: React.FC<{
   prospectData: NonNullable<PlayerStats['prospectData']>;
 }> = ({ prospectData }) => {
-  const { tools, history, fv, is_pitcher } = prospectData;
+  const tools = prospectData.tools ?? {};
+  const history = prospectData.history ?? [];
+  const { fv, is_pitcher } = prospectData;
+  if (fv == null && history.length === 0) return null;
   // History is newest-first; pick the most recent scouting list entry (e.g. 2026)
   const latest = history[0];
   const latestYear = latest?.year;
@@ -813,10 +816,19 @@ const MiniScoutingProfile: React.FC<{
 const ProspectProfile: React.FC<{
   prospectData: NonNullable<PlayerStats['prospectData']>;
 }> = ({ prospectData }) => {
-  const { tools, history, fv, is_pitcher } = prospectData;
+  const tools = prospectData.tools ?? {};
+  const history = prospectData.history ?? [];
+  const { fv, is_pitcher } = prospectData;
+  if (fv == null && history.length === 0) {
+    return (
+      <div className="py-3 text-xs text-slate-500">
+        Minor league player — no Top-30 scouting grades on file. See Minor League statistics and trade history below.
+      </div>
+    );
+  }
   const latest = history[0];
   const years = history.map((h) => h.year).sort((a, b) => a - b);
-  const yearLabel = years.length === 1 ? `${years[0]}` : `${years[0]}–${years[years.length - 1]}`;
+  const yearLabel = years.length === 0 ? '—' : years.length === 1 ? `${years[0]}` : `${years[0]}–${years[years.length - 1]}`;
 
   return (
     <div className="py-3 space-y-6">
@@ -1429,11 +1441,26 @@ const PlayerDetails: React.FC = () => {
                       <InfoTooltip term="trade_value">Trade Surplus</InfoTooltip>
                     </span>
                     {player.trade_value_rank != null && (
-                      <span className="text-xs font-mono font-semibold text-navy-700 tabular-nums">
-                        #{player.trade_value_rank} OVR
-                        {player.position_rank != null && player.primary_position
-                          ? ` · #${player.position_rank} ${player.primary_position}`
-                          : ''}
+                      <span className="text-xs font-mono font-semibold text-navy-700 tabular-nums inline-flex items-center gap-1">
+                        <Link
+                          to={`/trade-values?page=${Math.max(1, Math.ceil(player.trade_value_rank / 50))}`}
+                          className="hover:underline"
+                          title="View on Overall Trade Values leaderboard"
+                        >
+                          #{player.trade_value_rank} OVR
+                        </Link>
+                        {player.position_rank != null && player.primary_position && (
+                          <>
+                            <span className="text-slate-300">·</span>
+                            <Link
+                              to={`/trade-values?pos=${encodeURIComponent(player.primary_position)}&page=${Math.max(1, Math.ceil(player.position_rank / 50))}`}
+                              className="hover:underline"
+                              title={`View on ${player.primary_position} Trade Values leaderboard`}
+                            >
+                              #{player.position_rank} {player.primary_position}
+                            </Link>
+                          </>
+                        )}
                       </span>
                     )}
                   </div>

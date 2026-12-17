@@ -47,14 +47,55 @@ _name_index: List[Dict[str, Any]] = []
 _universal_salary_cache: Optional[Dict[tuple, int]] = None
 
 
-def _load_universal_salary() -> Dict[tuple, int]:
-    """Load universal_salary.csv → {(name_lower, year): salary_int}.
+_SALARY_FIRST_ALIASES: Dict[str, tuple[str, ...]] = {
+    "enrique": ("kike",), "kike": ("enrique",),
+    "michael": ("mike",), "mike": ("michael",),
+    "matthew": ("matt",), "matt": ("matthew",),
+    "nicholas": ("nick",), "nick": ("nicholas",),
+    "zachary": ("zach",), "zach": ("zachary",),
+    "peter": ("pete",), "pete": ("peter",),
+    "giovanny": ("gio",), "gio": ("giovanny",),
+    "jasrado": ("jazz",), "jazz": ("jasrado",),
+    "daniel": ("dan", "danny"), "dan": ("daniel",), "danny": ("daniel",),
+    "joshua": ("josh",), "josh": ("joshua",),
+    "jacob": ("jake",), "jake": ("jacob",),
+    "jonathan": ("jon",), "jon": ("jonathan",),
+    "christopher": ("chris",), "chris": ("christopher",),
+}
 
-    This is the single canonical salary source for the entire project.
-    The CSV is produced by ``scrapers/salary/build_universal_salary.py``
-    and already contains Lahman + Spotrac + Cot's data, de-duplicated
-    with proper priority ordering.
-    """
+
+def _salary_name_variants(raw_name: str) -> List[str]:
+    """Generate normalized ASCII/suffix/hyphen/nickname variants for salary matching."""
+    import unicodedata
+    s = (raw_name or "").strip().lower()
+    if not s:
+        return []
+    ascii_s = unicodedata.normalize("NFKD", s).encode("ascii", "ignore").decode("ascii")
+    ascii_s = " ".join(ascii_s.replace(".", "").split())
+    variants = {s, ascii_s}
+    # Strip trailing Jr/Sr/II/III
+    parts = ascii_s.split()
+    if len(parts) >= 3 and parts[-1] in ("jr", "sr", "ii", "iii", "iv"):
+        base = " ".join(parts[:-1])
+        variants.add(base)
+        parts = parts[:-1]
+    else:
+        base = ascii_s
+    # Hyphenated last name (e.g. "dee strange-gordon" -> "dee gordon")
+    if len(parts) >= 2 and "-" in parts[-1]:
+        sub = parts[-1].split("-")
+        variants.add(" ".join(parts[:-1] + [sub[-1]]))
+        variants.add(" ".join(parts[:-1] + [sub[0]]))
+    # Common first-name nickname aliases
+    if len(parts) >= 2 and parts[0] in _SALARY_FIRST_ALIASES:
+        rest = " ".join(parts[1:])
+        for alt in _SALARY_FIRST_ALIASES[parts[0]]:
+            variants.add(f"{alt} {rest}")
+    return list(variants)
+
+
+def _load_universal_salary() -> Dict[tuple, int]:
+    """Load universal_salary.csv → {(name_variant, year): salary_int, ('__mlbam__', id, year): salary_int}."""
     global _universal_salary_cache
     if _universal_salary_cache is not None:
         return _universal_salary_cache
@@ -71,6 +112,7 @@ def _load_universal_salary() -> Dict[tuple, int]:
             yr_str = row.get("year", "")
             sal_str = row.get("salary", "")
             team = (row.get("team") or "").strip()
+            mlbam_str = (row.get("mlbam_id") or "").strip()
             if not name or not yr_str or not sal_str:
                 continue
             try:
@@ -78,13 +120,20 @@ def _load_universal_salary() -> Dict[tuple, int]:
                 sal = int(float(sal_str))
             except (ValueError, TypeError):
                 continue
-            if sal > 0:
-                # Primary key: (name, year) — works for all consumers.
-                # Also store (name, team, year) for team-specific lookups.
-                name_yr = (name, yr)
+            if sal <= 0:
+                continue
+            if mlbam_str and mlbam_str.lower() != "nan":
+                try:
+                    mk = ("__mlbam__", int(float(mlbam_str)), yr)
+                    if mk not in lookup or sal > lookup[mk]:
+                        lookup[mk] = sal
+                except (ValueError, TypeError):
+                    pass
+            for nv in _salary_name_variants(name):
+                name_yr = (nv, yr)
                 if name_yr not in lookup or sal > lookup[name_yr]:
                     lookup[name_yr] = sal
-                lookup[(name, team, yr)] = sal
+                lookup[(nv, team, yr)] = sal
 
     logger.info(f"Loaded universal salary data: {len(lookup):,} entries")
     _universal_salary_cache = lookup

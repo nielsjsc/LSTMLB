@@ -1297,11 +1297,15 @@ def _finalize_cumulative_and_stints(trades: List[Dict[str, Any]]) -> None:
     logger.info(f"Finalized cumulative trade values for {cum_count:,} players ({prorated_count} mid-season salaries prorated)")
 
 
-def _attach_ws_championships(trades: List[Dict[str, Any]]) -> None:
+def _attach_ws_championships(trades: List[Dict[str, Any]], db=None) -> None:
     """
     Flag acquired players with `ws_championships: [year, ...]` when the acquiring
-    team won a World Series during that player's active stint (`trade_date <= ws_end_date[yr]`,
-    `departure_year is None or departure_year >= yr`, and player appeared on the winning club's roster).
+    team won a World Series while the player was continuously with the acquiring club
+    (`trade_date <= ws_end_date[yr]`, played on the WS postseason roster, and did not
+    play for another MLB club between `trade_year` and `ws_year` — so extended players
+    like Austin Barnes get [2020, 2024], while players who left and later returned in a
+    different trade like Enrique Hernández get [2020] on the 2014 trade and [2024, 2025]
+    on the 2023 trade).
     """
     ws_path = Path(__file__).resolve().parents[4] / "data" / "historic_mlb" / "ws_champions_2015_2026.json"
     if not ws_path.exists():
@@ -1313,6 +1317,37 @@ def _attach_ws_championships(trades: List[Dict[str, Any]]) -> None:
     except Exception as exc:
         logger.warning(f"Could not read WS champions JSON: {exc}")
         return
+
+    # Build mlbam_id -> {year: set(teams)} from HistoricalPlayer so we know if a player
+    # ever left the acquiring club for another team before a subsequent WS title.
+    player_teams_by_yr: Dict[int, Dict[int, set[str]]] = {}
+    if db is not None:
+        try:
+            from app.models.historical import HistoricalPlayer
+            for mid, bat_j, pit_j in db.query(HistoricalPlayer.mlbam, HistoricalPlayer.batting, HistoricalPlayer.pitching).all():
+                if not mid:
+                    continue
+                yr_map: Dict[int, set[str]] = {}
+                for sec in (bat_j, pit_j):
+                    if not sec:
+                        continue
+                    if isinstance(sec, str):
+                        try:
+                            sec = json.loads(sec)
+                        except Exception:
+                            continue
+                    for row in sec:
+                        yr_v = row.get("year")
+                        tm_v = str(row.get("team") or "")
+                        if yr_v and tm_v:
+                            for part in tm_v.split("/"):
+                                p_norm = _norm_team_code(part)
+                                if p_norm and p_norm not in ("2TM", "3TM", "TOT", "FA"):
+                                    yr_map.setdefault(int(yr_v), set()).add(p_norm)
+                if yr_map:
+                    player_teams_by_yr[int(mid)] = yr_map
+        except Exception:
+            pass
 
     ws_by_team: Dict[str, List[Dict[str, Any]]] = {}
     for yr_str, info in ws_raw.items():
@@ -1330,6 +1365,7 @@ def _attach_ws_championships(trades: List[Dict[str, Any]]) -> None:
         t_date = str(trade.get("date") or "")[:10]
         if len(t_date) < 10:
             continue
+        trade_yr = int(t_date[:4])
         for side in trade.get("sides", []):
             to_tm = _norm_team_code(side.get("team"))
             team_titles = ws_by_team.get(to_tm)
@@ -1341,12 +1377,24 @@ def _attach_ws_championships(trades: List[Dict[str, Any]]) -> None:
                     continue
                 mid = int(mlb_id)
                 dep_yr = player.get("departure_year")
+                yr_map = player_teams_by_yr.get(mid, {})
                 rings: List[int] = []
                 for title in team_titles:
                     yr = title["year"]
-                    if t_date <= title["ws_end_date"] and (dep_yr is None or int(dep_yr) >= yr):
-                        if mid in title["roster"]:
-                            rings.append(yr)
+                    if t_date > title["ws_end_date"] or mid not in title["roster"]:
+                        continue
+                    # Within acquired control window OR stayed continuously with `to_tm` without leaving
+                    within_ctrl = dep_yr is None or int(dep_yr) >= yr
+                    continuous_stay = False
+                    if not within_ctrl and yr_map:
+                        left_team = any(
+                            any(t != to_tm for t in tms)
+                            for y_check, tms in yr_map.items()
+                            if trade_yr < y_check <= yr
+                        )
+                        continuous_stay = not left_team
+                    if within_ctrl or continuous_stay:
+                        rings.append(yr)
                 if rings:
                     player["ws_championships"] = sorted(rings)
                     rings_attached += len(rings)
@@ -1365,7 +1413,7 @@ def _compute_confidence_and_featured(trades: List[Dict[str, Any]], db=None) -> N
     hist_t100_pairs: set[tuple[int, int]] = set()
     if db is not None:
         try:
-            from app.models.historical_player import HistoricalPlayer
+            from app.models.historical import HistoricalPlayer
             for (mid,) in db.query(HistoricalPlayer.mlbam).filter(HistoricalPlayer.mlbam.isnot(None)).all():
                 if str(mid).isdigit():
                     mlb_hist_ids.add(int(mid))

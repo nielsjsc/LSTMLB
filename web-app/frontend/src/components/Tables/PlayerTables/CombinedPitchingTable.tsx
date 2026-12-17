@@ -314,15 +314,20 @@ const CombinedPitchingTable: React.FC<CombinedPitchingTableProps> = ({
         _levelOrder: 10,
       });
       if (hasMultiTeam && expandedMlbYears.has(r.year)) {
+        const totalSplitIp = splits!.reduce((acc, s) => acc + (Number(s.ip) || 0), 0) || Number(r.ip) || 1;
         splits!.forEach((sp, idx) => {
+          const share = (Number(sp.ip) || 0) / totalSplitIp;
+          const spProd = r.production_value != null ? Math.round(r.production_value * share) : null;
+          const spSal = r.salary_cost != null ? Math.round(r.salary_cost * share) : null;
+          const spSurp = spProd != null && spSal != null ? spProd - spSal : (r.annual_surplus != null ? Math.round(r.annual_surplus * share) : null);
           mlbRows.push({
             year: sp.season,
             age: r.age,
             team: sp.team,
-            status: null as any,
-            production_value: null as any,
-            salary_cost: null as any,
-            annual_surplus: null as any,
+            status: r.status,
+            production_value: spProd as any,
+            salary_cost: spSal as any,
+            annual_surplus: spSurp as any,
             g_pit: (sp.g ?? null) as any,
             gs: (sp.gs ?? null) as any,
             ip: (sp.ip ?? null) as any,

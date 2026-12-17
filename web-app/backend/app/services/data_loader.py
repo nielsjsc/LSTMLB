@@ -556,7 +556,7 @@ class DataLoader:
                 logger.warning(f"  File not found: {json_path}")
                 return
 
-            from app.routes.historical import _load_universal_salary
+            from app.routes.historical import _load_universal_salary, _salary_name_variants
 
             with open(json_path, "r") as f:
                 data = _json.load(f)
@@ -565,22 +565,32 @@ class DataLoader:
             logger.info(f"    {len(players):,} players read from JSON")
 
             # ── Salary augmentation (single canonical source) ─────────────
-            salary = _load_universal_salary()  # {(name,yr): int, (name,team,yr): int}
+            salary = _load_universal_salary()  # {(name_variant,yr): int, ('__mlbam__',id,yr): int}
 
             filled = 0
             for pl in players.values():
-                name_lower = pl["name"].lower().strip()
+                name_variants = _salary_name_variants(pl.get("name", ""))
+                mlbam_raw = pl.get("mlbam")
+                mlbam_int = int(mlbam_raw) if (mlbam_raw is not None and str(mlbam_raw).isdigit()) else None
                 career_salary_add = 0
 
                 for section in ("batting", "pitching"):
                     for s in pl.get(section, []):
-                        if s.get("salary"):
+                        if s.get("salary") and float(s.get("salary") or 0) > 0:
                             continue
                         yr = s.get("year", 0)
                         team = s.get("team", "")
-                        sal = salary.get((name_lower, team, yr))
+                        sal = salary.get(("__mlbam__", mlbam_int, yr)) if mlbam_int else None
                         if sal is None:
-                            sal = salary.get((name_lower, yr))
+                            for nv in name_variants:
+                                sal = salary.get((nv, team, yr))
+                                if sal is not None:
+                                    break
+                        if sal is None:
+                            for nv in name_variants:
+                                sal = salary.get((nv, yr))
+                                if sal is not None:
+                                    break
                         if sal:
                             s["salary"] = sal
                             s["surplus"] = (s.get("war_value") or 0) - sal
@@ -883,7 +893,7 @@ class DataLoader:
             _augment_with_prospect_values(trades, db=self.db)
             _link_prospect_ids(trades, db=self.db)
             _finalize_cumulative_and_stints(trades)
-            _attach_ws_championships(trades)
+            _attach_ws_championships(trades, db=self.db)
             _add_has_data_flags(trades)
             _compute_confidence_and_featured(trades, db=self.db)
 

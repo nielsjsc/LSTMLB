@@ -5,20 +5,20 @@ import { getTeamColors } from '../utils/teamColors';
 
 // ── Type badge config ────────────────────────────────────────
 const TYPE_CONFIG: Record<string, { label: string; bg: string; text: string }> = {
-  TR:  { label: 'Trade',          bg: 'bg-amber-50 border border-amber-200',     text: 'text-amber-800'   },
-  SGN: { label: 'Signed',         bg: 'bg-emerald-50 border border-emerald-200', text: 'text-emerald-800' },
-  SFA: { label: 'Signed (FA)',    bg: 'bg-emerald-50 border border-emerald-200', text: 'text-emerald-800' },
-  DFA: { label: 'DFA',            bg: 'bg-red-50 border border-red-200',         text: 'text-red-700'     },
-  FA:  { label: 'Free Agent',     bg: 'bg-blue-50 border border-blue-200',       text: 'text-blue-800'    },
-  CL:  { label: 'Claimed',        bg: 'bg-purple-50 border border-purple-200',   text: 'text-purple-800'  },
-  WV:  { label: 'Waiver',         bg: 'bg-orange-50 border border-orange-200',   text: 'text-orange-800'  },
-  SC:  { label: 'Status Change',  bg: 'bg-gray-100 border border-gray-200',      text: 'text-gray-700'    },
-  SE:  { label: 'Selected',       bg: 'bg-sky-50 border border-sky-200',         text: 'text-sky-800'     },
-  RET: { label: 'Retired',        bg: 'bg-gray-100 border border-gray-200',      text: 'text-gray-600'    },
-  REL: { label: 'Released',       bg: 'bg-red-50 border border-red-200',         text: 'text-red-700'     },
+  TR:  { label: 'Trade',          bg: 'bg-amber-50/70 border border-amber-300',     text: 'text-amber-900'   },
+  SGN: { label: 'Signed',         bg: 'bg-emerald-50/70 border border-emerald-300', text: 'text-emerald-900' },
+  SFA: { label: 'Signed (FA)',    bg: 'bg-emerald-50/70 border border-emerald-300', text: 'text-emerald-900' },
+  DFA: { label: 'DFA',            bg: 'bg-rose-50/70 border border-rose-300',       text: 'text-rose-800'    },
+  FA:  { label: 'Free Agent',     bg: 'bg-slate-50 border border-slate-300',        text: 'text-slate-700'   },
+  CL:  { label: 'Claimed',        bg: 'bg-slate-50 border border-slate-300',        text: 'text-slate-700'   },
+  WV:  { label: 'Waiver',         bg: 'bg-slate-50 border border-slate-300',        text: 'text-slate-700'   },
+  SC:  { label: 'Status',         bg: 'bg-slate-50 border border-slate-200',        text: 'text-slate-600'   },
+  SE:  { label: 'Selected',       bg: 'bg-sky-50/70 border border-sky-300',         text: 'text-sky-900'     },
+  RET: { label: 'Retired',        bg: 'bg-slate-50 border border-slate-200',        text: 'text-slate-600'   },
+  REL: { label: 'Released',       bg: 'bg-rose-50/70 border border-rose-300',       text: 'text-rose-800'    },
 };
 
-const DEFAULT_TYPE = { label: 'Transaction', bg: 'bg-gray-100 border border-gray-200', text: 'text-gray-700' };
+const DEFAULT_TYPE = { label: 'Transaction', bg: 'bg-slate-50 border border-slate-200', text: 'text-slate-600' };
 
 // ── Helpers ──────────────────────────────────────────────────
 function formatDate(dateStr: string): string {
@@ -136,17 +136,21 @@ const TransactionHistory: React.FC<TransactionHistoryProps> = ({ transactions })
   }
 
   return (
-    <div className="space-y-1">
+    <div className="divide-y divide-hairline border border-hairline bg-white">
       {yearGroups.map((group) => (
         <div key={group.year}>
-          {/* Year divider */}
-          <div className="flex items-center gap-3 py-3 px-2">
-            <span className="text-xs font-bold text-gray-400 tracking-wider">{group.year}</span>
-            <div className="flex-1 h-px bg-gray-50" />
+          {/* Editorial year strip */}
+          <div className="px-3.5 py-1.5 bg-paper border-b border-hairline flex items-center justify-between">
+            <span className="text-[11px] font-mono font-bold text-slate-600 uppercase tracking-wider">
+              {group.year}
+            </span>
+            <span className="text-[10px] font-mono text-slate-400">
+              {group.items.length} {group.items.length === 1 ? 'entry' : 'entries'}
+            </span>
           </div>
 
-          {/* Transaction cards */}
-          <div className="space-y-2">
+          {/* Flat ledger rows */}
+          <div className="divide-y divide-hairline/70">
             {group.items.map((txn) => {
               const cfg = TYPE_CONFIG[txn.typeCode] ?? DEFAULT_TYPE;
               const isTrade = txn.typeCode === 'TR';
@@ -154,20 +158,14 @@ const TransactionHistory: React.FC<TransactionHistoryProps> = ({ transactions })
               return (
                 <div
                   key={txn.id}
-                  className={`
-                    relative rounded-lg border transition-colors
-                    ${isTrade
-                      ? 'border-amber-200 bg-amber-50/40 hover:bg-amber-50/70'
-                      : 'border-gray-200/80 bg-white hover:bg-gray-50'}
-                  `}
+                  className={`px-3.5 py-2.5 transition-colors ${
+                    isTrade ? 'bg-amber-50/20 hover:bg-amber-50/40' : 'bg-white hover:bg-paper/60'
+                  }`}
                 >
-                  <div className="px-4 py-3">
-                    {/* Header row: badge + date + teams */}
-                    <div className="flex items-center gap-2 mb-2 flex-wrap">
-                      {/* Type badge */}
-                      <span className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-semibold ${cfg.bg} ${cfg.text}`}>
-                        {cfg.label}
-                      </span>
+                  <div className="flex items-center gap-2 mb-1 flex-wrap">
+                    <span className={`text-[10px] font-mono uppercase tracking-wider px-1.5 py-px font-semibold ${cfg.bg} ${cfg.text}`}>
+                      {cfg.label}
+                    </span>
 
                       {/* Date */}
                       <span className="text-xs text-gray-500">{formatDate(txn.date)}</span>
@@ -196,14 +194,12 @@ const TransactionHistory: React.FC<TransactionHistoryProps> = ({ transactions })
                       )}
                     </div>
 
-                    {/* Description */}
-                    <p className="text-sm text-gray-600 leading-relaxed">
-                      <DescriptionWithLinks
-                        description={txn.description}
-                        linkedPlayers={txn.linkedPlayers}
-                      />
-                    </p>
-                  </div>
+                  <p className="text-[13px] text-slate-700 leading-relaxed">
+                    <DescriptionWithLinks
+                      description={txn.description}
+                      linkedPlayers={txn.linkedPlayers}
+                    />
+                  </p>
                 </div>
               );
             })}
