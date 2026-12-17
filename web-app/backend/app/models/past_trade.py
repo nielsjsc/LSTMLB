@@ -62,6 +62,12 @@ class PastTrade(Base):
 
     def to_summary_dict(self) -> dict:
         """Dict for the list endpoint (summaries + sides_json)."""
+        ws_years = sorted({
+            int(y)
+            for s in (self.sides_json or [])
+            for p in s.get("players_received", [])
+            for y in (p.get("ws_championships") or [])
+        })
         d = {
             "trade_id": self.trade_id,
             "date": self.date,
@@ -81,6 +87,7 @@ class PastTrade(Base):
             "evaluation_type": self.evaluation_type,
             "evaluation_confidence": self.evaluation_confidence or "definitive",
             "is_featured": self.is_featured or False,
+            "ws_championship_years": ws_years,
             "sides": self._build_sides_summary(),
         }
         if self.evaluation_type == "projected":
@@ -90,6 +97,12 @@ class PastTrade(Base):
 
     def to_full_dict(self) -> dict:
         """Complete dict for the detail endpoint (all fields + full sides)."""
+        ws_years = sorted({
+            int(y)
+            for s in (self.sides_json or [])
+            for p in s.get("players_received", [])
+            for y in (p.get("ws_championships") or [])
+        })
         d = {
             "trade_id": self.trade_id,
             "date": self.date,
@@ -109,6 +122,7 @@ class PastTrade(Base):
             "evaluation_type": self.evaluation_type,
             "evaluation_confidence": self.evaluation_confidence or "definitive",
             "is_featured": self.is_featured or False,
+            "ws_championship_years": ws_years,
             "sides": self.sides_json or [],
         }
         if self.evaluation_type == "projected":
@@ -133,6 +147,11 @@ class PastTrade(Base):
                     "name": p.get("name"),
                     "war_with_team": p.get("war_with_team", 0),
                     "surplus": p.get("surplus", 0),
+                    "realized_surplus": p.get("realized_surplus", p.get("surplus", 0)),
+                    "forward_trade_value": p.get("forward_trade_value", 0),
+                    "cumulative_value": p.get("cumulative_value", p.get("surplus", 0)),
+                    "still_on_team": p.get("still_on_team", False),
+                    "ws_championships": p.get("ws_championships") or [],
                     "prospect_fv": p.get("prospect_fv"),
                     "trade_prospect_fv": p.get("trade_prospect_fv"),
                     "from_team": p.get("from_team"),
@@ -142,6 +161,7 @@ class PastTrade(Base):
                     "has_projection": p.get("has_projection"),
                     "prospect_value": p.get("prospect_value"),
                     "prospect_id": p.get("prospect_id"),
+                    "has_player_page": p.get("has_player_page", bool(p.get("mlb_id"))),
                     "has_data": p.get("has_data", True),
                     "seasons_with_team": p.get("seasons_with_team", 0),
                 })
@@ -152,6 +172,8 @@ class PastTrade(Base):
                 "total_salary": s.get("total_salary", 0),
                 "total_war_value": s.get("total_war_value", 0),
                 "total_surplus": s.get("total_surplus", 0),
+                "total_realized_surplus": s.get("total_realized_surplus", s.get("total_surplus", 0)),
+                "total_forward_tv": s.get("total_forward_tv", 0),
                 "players_received": players_summary,
             }
             if "projected_total_war" in s:

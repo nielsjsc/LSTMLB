@@ -492,6 +492,7 @@ def _load_surplus_projections() -> Dict[int, Dict[str, Any]]:
 
                 entry = by_mlbam.setdefault(mlbam_id, {
                     "name": row.get("player_name", ""),
+                    "current_team": "",
                     "control_war": 0.0,
                     "control_production_value": 0.0,
                     "control_salary_cost": 0.0,
@@ -501,7 +502,16 @@ def _load_surplus_projections() -> Dict[int, Dict[str, Any]]:
                     "yearly_rows": [],
                 })
 
+                if yr == CURRENT_YEAR + 1:
+                    tm_next = str(row.get("team", "") or "").strip().upper()
+                    if tm_next and tm_next != "NAN":
+                        entry["current_team"] = tm_next
+
                 if yr == CURRENT_YEAR:
+                    if not entry["current_team"]:
+                        tm_cur = str(row.get("team", "") or "").strip().upper()
+                        if tm_cur and tm_cur != "NAN":
+                            entry["current_team"] = tm_cur
                     try:
                         entry["control_war"] = float(row.get("control_war") or 0.0)
                         entry["control_production_value"] = float(row.get("control_production_value") or 0.0)
@@ -537,6 +547,7 @@ def _load_surplus_projections() -> Dict[int, Dict[str, Any]]:
             sum_war = round(sum(yw["war"] for yw in yearly), 1) if yearly else round(entry["control_war"], 1)
             projections[mlbam_id] = {
                 "name": entry["name"],
+                "current_team": entry["current_team"],
                 "projected_war": sum_war,
                 "projected_war_value": int(round(entry["control_production_value"])),
                 "projected_salary": int(round(entry["control_salary_cost"])),
@@ -829,51 +840,83 @@ def _augment_with_historical_war(trades: List[Dict[str, Any]]) -> None:
     logger.info(f"Augmented {augmented} trade players with historical WAR data")
 
 
+_TEAM_NORM_MAP: Dict[str, str] = {
+    "AZ": "ARI", "ARI": "ARI", "ATL": "ATL", "BAL": "BAL", "BOS": "BOS",
+    "CHC": "CHC", "CIN": "CIN", "CLE": "CLE", "COL": "COL",
+    "CWS": "CHW", "CHW": "CHW", "DET": "DET", "HOU": "HOU",
+    "KC": "KC", "KCR": "KC", "LAA": "LAA", "LAD": "LAD", "MIA": "MIA",
+    "MIL": "MIL", "MIN": "MIN", "NYM": "NYM", "NYY": "NYY",
+    "OAK": "ATH", "ATH": "ATH", "PHI": "PHI", "PIT": "PIT",
+    "SD": "SD", "SDP": "SD", "SEA": "SEA", "SF": "SF", "SFG": "SF",
+    "STL": "STL", "TB": "TB", "TBR": "TB", "TEX": "TEX", "TOR": "TOR",
+    "WSH": "WSH", "WSN": "WSH", "FA": "FA",
+}
+
+
+def _norm_team_code(tm: Any) -> str:
+    s = str(tm or "").strip().upper()
+    return _TEAM_NORM_MAP.get(s, s)
+
+
 def _attach_future_projections(trades: List[Dict[str, Any]]) -> None:
     """
-    For actual (non-projected) trades, attach projected future WAR to players
-    who are still under team control.  This must run AFTER
-    _augment_with_historical_war so that still_on_team is already set.
+    For actual (non-projected) trades, enforce acquiring-team stint boundaries
+    and attach projected future WAR ONLY to players still with `to_team`.
     """
     projections = _load_surplus_projections()
     if not projections:
         return
 
     attached = 0
+    stints_closed = 0
     for trade in trades:
         if trade.get("evaluation_type") == "projected":
             continue  # already handled by _augment_with_projections
         for side in trade.get("sides", []):
+            to_tm = _norm_team_code(side.get("team"))
             for player in side.get("players_received", []):
                 if not player.get("still_on_team"):
                     continue
                 mlb_id = player.get("mlb_id")
                 proj = projections.get(mlb_id) if mlb_id else None
-                if not proj or not proj.get("projected_yearly_war"):
+                if not proj:
                     continue
-                # Only include projected years beyond the player's last actual year
-                actual_years = {yw["year"] for yw in player.get("yearly_war", [])}
-                
-                # Use control_through from trades.json (loaded from FA year data)
-                # If missing, don't show projections
-                control_through = player.get("control_through")
+
+                # Strict stint boundary: if live 2027 club != acquiring team (e.g. FA / re-trade),
+                # close the stint and zero out forward projected WAR on this trade.
+                cur_tm = _norm_team_code(proj.get("current_team"))
+                if cur_tm and to_tm and cur_tm != to_tm:
+                    player["still_on_team"] = False
+                    actual_years = [int(yw["year"]) for yw in player.get("yearly_war", []) if yw.get("year")]
+                    player["departure_year"] = max(actual_years) if actual_years else CURRENT_YEAR
+                    player["projected_yearly_war"] = []
+                    player["has_projection"] = False
+                    player["forward_trade_value"] = 0
+                    stints_closed += 1
+                    continue
+
+                if not proj.get("projected_yearly_war"):
+                    continue
+                actual_years_set = {yw["year"] for yw in player.get("yearly_war", [])}
+                control_through = proj.get("control_through") or player.get("control_through")
                 if not control_through:
                     continue
-                
+
                 max_proj_year = int(control_through)
-                
                 future = [
                     yw for yw in proj["projected_yearly_war"]
-                    if yw["year"] not in actual_years
+                    if yw["year"] not in actual_years_set
                     and yw["year"] <= max_proj_year
                 ]
                 if future:
                     player["projected_yearly_war"] = future
                     player["years_control"] = proj.get("years_control")
-                    # control_through already set from trades.json, keep it
+                    player["control_through"] = max_proj_year
                     player["has_projection"] = True
                     attached += 1
 
+    if stints_closed:
+        logger.info(f"Closed {stints_closed} departed-player stints (current_team != to_team)")
     if attached:
         logger.info(f"Attached future projections to {attached} still-under-control players")
 
@@ -1146,24 +1189,199 @@ def _augment_with_prospect_values(trades: List[Dict[str, Any]], db=None) -> None
     )
 
 
-def _compute_confidence_and_featured(trades: List[Dict[str, Any]]) -> None:
+def _finalize_cumulative_and_stints(trades: List[Dict[str, Any]]) -> None:
     """
-    Add evaluation_confidence tiers and is_featured flags to trades.
-    Modifies trades in-place.
-
-    Confidence tiers:
-      - "definitive" — trade year ≤ CURRENT_YEAR-4 (4+ years of data)
-      - "maturing"   — trade year ≤ CURRENT_YEAR-2 (2-3 years)
-      - "early"      — recent actual trades (1 year of data)
-      - "projected"  — evaluation_type == "projected" (no actual data)
-
-    Featured flag — set for notable/blockbuster trades based on heuristics.
+    1. Enforce strict acquiring-team stint boundaries across ALL trades.
+    2. Prorate ONLY trade-year salary (`year == trade_year`) for mid-season trades
+       when full-year minimum/salary was charged, and charge $0 MLB salary for
+       0-MLB-game MiLB players.
+    3. Compute Cumulative Acquisition Value per player & per side:
+       cumulative_value = realized_surplus + (forward_trade_value if still_on_team else 0)
+       so PastTrades and TradeDetail display identical totals.
     """
+    from datetime import date as _date
+
+    projections = _load_surplus_projections()
+    prorated_count = 0
+    cum_count = 0
+
     for trade in trades:
-        trade_year = trade.get("year", 0)
+        t_date_str = str(trade.get("date") or "")
+        trade_yr = int(trade.get("year") or (int(t_date_str[:4]) if len(t_date_str) >= 4 else 0))
+        post_frac: Optional[float] = None
+        if len(t_date_str) >= 10 and trade_yr > 0:
+            try:
+                td = _date.fromisoformat(t_date_str[:10])
+                season_start = _date(trade_yr, 3, 28)
+                season_end = _date(trade_yr, 9, 28)
+                if season_start < td < season_end:
+                    post_frac = max(0.0, min(1.0, (season_end - td).days / float((season_end - season_start).days)))
+            except ValueError:
+                pass
+
+        for side in trade.get("sides", []):
+            to_tm = _norm_team_code(side.get("team"))
+            for player in side.get("players_received", []):
+                mlb_id = player.get("mlb_id")
+                proj = projections.get(mlb_id) if mlb_id else None
+                seasons_wt = int(player.get("seasons_with_team") or 0)
+                war_val = int(round(player.get("war_value") or 0))
+                sal_wt = int(round(player.get("salary_with_team") or 0))
+
+                # 1. Zero MLB salary for 0-MLB-season MiLB prospects
+                if seasons_wt == 0 and abs(player.get("war_with_team") or 0) < 0.01 and sal_wt > 0:
+                    sal_wt = 0
+                    player["salary_with_team"] = 0
+
+                # 2. Prorate ONLY trade-year salary on mid-season 1-season stints where full-year min was charged
+                if post_frac is not None and seasons_wt == 1:
+                    yearly_yrs = {int(yw["year"]) for yw in player.get("yearly_war", []) if yw.get("year")}
+                    if trade_yr in yearly_yrs and sal_wt > 0:
+                        # Detect un-prorated full-year minimum (~$500k-$800k exact round minimum)
+                        if sal_wt in (507500, 535000, 545000, 555000, 563500, 570500, 700000, 720000, 740000, 760000, 780000):
+                            sal_wt = int(round(sal_wt * post_frac))
+                            player["salary_with_team"] = sal_wt
+                            prorated_count += 1
+
+                # Recompute realized surplus strictly from realized WAR value - realized salary
+                realized_surplus = int(war_val - sal_wt)
+
+                # 3. Verify still_on_team against live 2027 club
+                still_on = bool(player.get("still_on_team"))
+                if still_on and proj:
+                    cur_tm = _norm_team_code(proj.get("current_team"))
+                    if cur_tm and to_tm and cur_tm != to_tm:
+                        still_on = False
+                        player["still_on_team"] = False
+                        actual_years = [int(yw["year"]) for yw in player.get("yearly_war", []) if yw.get("year")]
+                        player["departure_year"] = max(actual_years) if actual_years else CURRENT_YEAR
+                        player["projected_yearly_war"] = []
+                        player["has_projection"] = False
+
+                # 4. Forward Trade Value (if still_on_team with acquiring club):
+                #    player_values_complete.csv first, fallback to prospect_values.csv
+                forward_tv = 0
+                if still_on:
+                    if proj is not None and proj.get("current_team") and _norm_team_code(proj.get("current_team")) == to_tm:
+                        forward_tv = int(round(proj.get("projected_surplus") or 0))
+                    elif player.get("prospect_value") is not None and (player.get("prospect_value") or 0) > 0:
+                        forward_tv = int(round(player["prospect_value"]))
+
+                cumulative_val = realized_surplus + forward_tv
+                player["realized_surplus"] = realized_surplus
+                player["forward_trade_value"] = forward_tv
+                player["cumulative_value"] = cumulative_val
+                player["surplus"] = cumulative_val
+                cum_count += 1
+
+            plist = side.get("players_received", [])
+            side["total_salary"] = sum(int(p.get("salary_with_team") or 0) for p in plist)
+            side["total_realized_surplus"] = sum(int(p.get("realized_surplus") or 0) for p in plist)
+            side["total_forward_tv"] = sum(int(p.get("forward_trade_value") or 0) for p in plist)
+            side["total_surplus"] = sum(int(p.get("cumulative_value") or 0) for p in plist)
+
+        sides = trade.get("sides", [])
+        if len(sides) >= 2:
+            sorted_sides = sorted(sides, key=lambda s: s.get("total_surplus", 0), reverse=True)
+            trade["winner"] = sorted_sides[0]["team"]
+            trade["winner_name"] = sorted_sides[0].get("team_name", sorted_sides[0]["team"])
+            trade["loser"] = sorted_sides[-1]["team"]
+            trade["loser_name"] = sorted_sides[-1].get("team_name", sorted_sides[-1]["team"])
+            trade["surplus_diff"] = int(sorted_sides[0].get("total_surplus", 0) - sorted_sides[-1].get("total_surplus", 0))
+
+    logger.info(f"Finalized cumulative trade values for {cum_count:,} players ({prorated_count} mid-season salaries prorated)")
+
+
+def _attach_ws_championships(trades: List[Dict[str, Any]]) -> None:
+    """
+    Flag acquired players with `ws_championships: [year, ...]` when the acquiring
+    team won a World Series during that player's active stint (`trade_date <= ws_end_date[yr]`,
+    `departure_year is None or departure_year >= yr`, and player appeared on the winning club's roster).
+    """
+    ws_path = Path(__file__).resolve().parents[4] / "data" / "historic_mlb" / "ws_champions_2015_2026.json"
+    if not ws_path.exists():
+        logger.warning(f"WS champions file not found: {ws_path}")
+        return
+
+    try:
+        ws_raw = json.loads(ws_path.read_text(encoding="utf-8"))
+    except Exception as exc:
+        logger.warning(f"Could not read WS champions JSON: {exc}")
+        return
+
+    ws_by_team: Dict[str, List[Dict[str, Any]]] = {}
+    for yr_str, info in ws_raw.items():
+        abbr = _norm_team_code(info.get("team_abbr"))
+        if not abbr:
+            continue
+        ws_by_team.setdefault(abbr, []).append({
+            "year": int(info["year"]),
+            "ws_end_date": str(info.get("ws_end_date") or f"{info['year']}-11-05"),
+            "roster": set(int(x) for x in (info.get("roster_mlbam_ids") or [])),
+        })
+
+    rings_attached = 0
+    for trade in trades:
+        t_date = str(trade.get("date") or "")[:10]
+        if len(t_date) < 10:
+            continue
+        for side in trade.get("sides", []):
+            to_tm = _norm_team_code(side.get("team"))
+            team_titles = ws_by_team.get(to_tm)
+            if not team_titles:
+                continue
+            for player in side.get("players_received", []):
+                mlb_id = player.get("mlb_id")
+                if not mlb_id:
+                    continue
+                mid = int(mlb_id)
+                dep_yr = player.get("departure_year")
+                rings: List[int] = []
+                for title in team_titles:
+                    yr = title["year"]
+                    if t_date <= title["ws_end_date"] and (dep_yr is None or int(dep_yr) >= yr):
+                        if mid in title["roster"]:
+                            rings.append(yr)
+                if rings:
+                    player["ws_championships"] = sorted(rings)
+                    rings_attached += len(rings)
+
+    logger.info(f"Attached {rings_attached} World Series championship indicators across trades")
+
+
+def _compute_confidence_and_featured(trades: List[Dict[str, Any]], db=None) -> None:
+    """
+    Add evaluation_confidence tiers and Notable (`is_featured`) flags to trades.
+    Notable rule: involves at least one actual MLB player (`seasons_with_team > 0`
+    or `abs(war_with_team) > 0.01` or MLB games played in `historical_players`)
+    OR at least one Top-100 prospect (`<= 100`).
+    """
+    mlb_hist_ids: set[int] = set()
+    hist_t100_pairs: set[tuple[int, int]] = set()
+    if db is not None:
+        try:
+            from app.models.historical_player import HistoricalPlayer
+            for (mid,) in db.query(HistoricalPlayer.mlbam).filter(HistoricalPlayer.mlbam.isnot(None)).all():
+                if str(mid).isdigit():
+                    mlb_hist_ids.add(int(mid))
+        except Exception:
+            pass
+        try:
+            from app.models.prospect import Prospect
+            for p_yr, p_mid in (
+                db.query(Prospect.year, Prospect.mlbam_id)
+                .filter(Prospect.mlbam_id.isnot(None), Prospect.top_100.isnot(None), Prospect.top_100 <= 100)
+                .all()
+            ):
+                if p_yr and p_mid:
+                    hist_t100_pairs.add((int(p_yr), int(p_mid)))
+        except Exception:
+            pass
+
+    for trade in trades:
+        trade_year = int(trade.get("year") or 0)
         eval_type = trade.get("evaluation_type", "actual")
 
-        # ── Confidence tier ───────────────────────────────────────────────
         if eval_type == "projected":
             trade["evaluation_confidence"] = "projected"
         elif trade_year <= CURRENT_YEAR - 4:
@@ -1173,34 +1391,32 @@ def _compute_confidence_and_featured(trades: List[Dict[str, Any]]) -> None:
         else:
             trade["evaluation_confidence"] = "early"
 
-    # ── Featured flag: top trades by absolute surplus differential ───────
-    sorted_by_surplus = sorted(
-        trades,
-        key=lambda t: abs(t.get("surplus_diff", 0)),
-        reverse=True,
-    )
-    featured_threshold = max(50, len(trades) // 10)
-    featured_set = set()
-    for t in sorted_by_surplus[:featured_threshold]:
-        featured_set.add(t.get("trade_id"))
-
-    # Also include any trade with very large surplus, many players,
-    # or a top prospect (FV >= 60)
-    for t in trades:
-        surplus = abs(t.get("surplus_diff", 0))
-        max_fv = t.get("max_prospect_fv") or 0
-        n_players = t.get("n_players", 0)
-        total_war = abs(t.get("total_trade_war", 0))
-        if surplus >= 30_000_000 or max_fv >= 60 or total_war >= 10 or n_players >= 5:
-            featured_set.add(t.get("trade_id"))
-
-    for t in trades:
-        t["is_featured"] = t.get("trade_id") in featured_set
+        is_notable = False
+        for side in trade.get("sides", []):
+            for p in side.get("players_received", []):
+                if p.get("is_cash") or p.get("is_ptbnl") or p.get("is_draft_pick"):
+                    continue
+                has_mlb_actual = (int(p.get("seasons_with_team") or 0) > 0) or (abs(float(p.get("war_with_team") or 0)) > 0.01)
+                mid = p.get("mlb_id")
+                mid_int = int(mid) if mid else None
+                in_mlb_hist = bool(mid_int and mid_int in mlb_hist_ids)
+                t100 = p.get("prospect_top_100")
+                is_t100 = (
+                    (t100 is True)
+                    or (isinstance(t100, (int, float)) and 1 <= t100 <= 100)
+                    or bool(mid_int and ((trade_year, mid_int) in hist_t100_pairs or (trade_year + 1, mid_int) in hist_t100_pairs))
+                )
+                if has_mlb_actual or in_mlb_hist or is_t100:
+                    is_notable = True
+                    break
+            if is_notable:
+                break
+        trade["is_featured"] = is_notable
 
     featured_count = sum(1 for t in trades if t.get("is_featured"))
     logger.info(
-        f"Computed confidence tiers and featured flags "
-        f"({featured_count} featured out of {len(trades)} trades)"
+        f"Computed confidence tiers and Notable flags "
+        f"({featured_count} notable out of {len(trades)} trades)"
     )
 
 
@@ -1369,7 +1585,7 @@ def _link_prospect_ids(trades: List[Dict[str, Any]], db=None) -> None:
                     trade_max_fv = hist_fv if trade_max_fv is None else max(trade_max_fv, hist_fv)
                 player["trade_prospect_fv"] = hist_fv
 
-                player["has_player_page"] = bool(mlb_id and int(mlb_id) in mlb_player_ids)
+                player["has_player_page"] = bool(mlb_id)
 
                 has_mlb_proj = bool(
                     player.get("has_projection")

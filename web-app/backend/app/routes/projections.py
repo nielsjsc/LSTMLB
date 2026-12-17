@@ -106,6 +106,7 @@ def get_projections(
                     "value": {
                         "production_value": p.production_value,
                         "salary_cost": p.salary_cost,
+                        "raw_salary_cost": p.raw_salary_cost,
                         "annual_surplus": p.annual_surplus,
                         "trade_value": p.trade_value,
                         "trade_value_p10": p.trade_value_p10,

@@ -120,7 +120,7 @@ const ProjectionsTable: React.FC<ProjectionsTableProps> = ({
     age: player.age,
     ...(playerType === 'hitter' ? player.hitting : player.pitching),
     production_value: player.value.production_value,
-    salary_cost: player.value.salary_cost,
+    salary_cost: (player.value as any).raw_salary_cost ?? player.value.salary_cost,
     annual_surplus: player.value.annual_surplus,
     status: player.status,
   })) as Array<Record<string, any>>;

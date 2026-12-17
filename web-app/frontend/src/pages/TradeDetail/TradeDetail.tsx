@@ -5,7 +5,6 @@ import {
   PastTradeDetail as PastTradeDetailType,
   TradeSideDetail,
   TradePlayerDetail,
-  EvaluationConfidence,
 } from '../../services/api';
 import TeamLogo from '../../components/TeamLogo';
 
@@ -31,13 +30,6 @@ const fmtWar = (n: number | null | undefined, signed = false) => {
   if (n == null || Number.isNaN(n)) return '—';
   const v = Number(n);
   return `${signed && v > 0 ? '+' : ''}${v.toFixed(1)}`;
-};
-
-const STAGE_LABEL: Record<EvaluationConfidence, string> = {
-  definitive: 'Final',
-  maturing: 'Developing',
-  early: 'Early',
-  projected: 'Projected',
 };
 
 // Restrained editorial ink palette: deep navy for leader, warm slate for counterparty
@@ -564,24 +556,20 @@ function PlayerRow({
   const milbSummary = !hasMlbProjection && player.seasons_with_team === 0 ? player.milb_summary : null;
   const noData = player.has_data === false && !milbSummary && !isPureProspect && !hasMlbProjection;
 
-  const canLinkPlayer = Boolean(
-    player.mlb_id &&
-      (player.has_player_page === true ||
-        (player.has_player_page === undefined && (hasMlbProjection || player.seasons_with_team > 0)))
-  );
+  const canLinkPlayer = Boolean(player.mlb_id);
   const linkTo =
-    canLinkPlayer && !isPureProspect
-      ? `/players/${player.mlb_id}`
-      : player.prospect_id
+    player.prospect_id && isPureProspect
       ? `/prospects/${player.prospect_id}`
       : canLinkPlayer
       ? `/players/${player.mlb_id}`
+      : player.prospect_id
+      ? `/prospects/${player.prospect_id}`
       : null;
 
   const remProjWar = projectedYears.reduce((acc, yw) => acc + Number(yw.war || 0), 0);
-  const netSurplus = isProjectedTrade
-    ? (player.projected_surplus ?? player.surplus)
-    : player.surplus;
+  const realizedSurplus = player.realized_surplus ?? (player.war_value - player.salary_with_team);
+  const forwardTv = player.forward_trade_value ?? 0;
+  const netSurplus = player.cumulative_value ?? player.surplus;
   const salaryShown = isProjectedTrade
     ? (player.projected_salary ?? player.salary_with_team)
     : player.salary_with_team;
@@ -602,6 +590,14 @@ function PlayerRow({
             </Link>
           ) : (
             <span className="text-[13.5px] font-semibold text-ink truncate">{player.name}</span>
+          )}
+          {player.ws_championships && player.ws_championships.length > 0 && (
+            <span
+              className="text-[10px] font-mono font-semibold px-1.5 py-px border border-amber-300 bg-amber-50 text-amber-800 shrink-0"
+              title={`Won World Series with acquiring team (${player.ws_championships.join(', ')})`}
+            >
+              ★ WS Champ {player.ws_championships.join(', ')}
+            </span>
           )}
           {(player.trade_prospect_fv ?? player.prospect_fv) && (
             <span className="text-[10px] font-mono px-1 py-px border border-slate-300 text-slate-600 shrink-0">
@@ -637,12 +633,14 @@ function PlayerRow({
           <div
             className="text-right font-mono tabular-nums shrink-0"
             title={
-              isPureProspect
+              forwardTv !== 0
+                ? `Cumulative Value = ${fmtDollars(realizedSurplus, true)} Realized + ${fmtDollars(forwardTv, true)} Forward TV`
+                : isPureProspect
                 ? 'Estimated prospect surplus value'
-                : `Net Surplus = ${fmtDollars(prodValShown ?? 0)} On-Field Value − ${fmtDollars(salaryShown ?? 0)} Salary`
+                : `Realized Surplus = ${fmtDollars(prodValShown ?? 0)} On-Field Value − ${fmtDollars(salaryShown ?? 0)} Salary`
             }
           >
-            <span
+            <div
               className={`text-xs font-semibold ${
                 netSurplus > 500_000
                   ? 'text-gain'
@@ -652,7 +650,12 @@ function PlayerRow({
               }`}
             >
               {fmtDollars(netSurplus, true)}
-            </span>
+            </div>
+            {forwardTv !== 0 && (
+              <div className="text-[10px] text-slate-400">
+                {fmtDollars(realizedSurplus, true)} real · {fmtDollars(forwardTv, true)} fwd
+              </div>
+            )}
           </div>
         )}
       </div>
@@ -893,8 +896,7 @@ export default function TradeDetail() {
     );
   }
 
-  const isProjected = trade.evaluation_type === 'projected';
-  const stageLabel = STAGE_LABEL[trade.evaluation_confidence || 'definitive'] || 'Final';
+  const isProjected = false;
   const cashReceiver = trade.has_cash ? parseCashReceiver(trade.description, trade.sides) : null;
 
   const sortedSides = [...trade.sides].sort((a, b) => {
@@ -942,10 +944,11 @@ export default function TradeDetail() {
       <div className="border-t-2 border-navy-700 pt-4 pb-5">
         <div className="flex flex-wrap items-center gap-2 mb-1.5 text-xs">
           <span className="font-mono text-slate-500">{fmtDate(trade.date)}</span>
-          <span className="text-slate-300">·</span>
-          <span className="text-[10px] font-mono uppercase tracking-wider px-1.5 py-px border border-slate-300 text-slate-600">
-            {stageLabel}
-          </span>
+          {trade.ws_championship_years && trade.ws_championship_years.length > 0 && (
+            <span className="text-[10px] font-mono uppercase tracking-wider px-1.5 py-px border border-amber-300 bg-amber-50 text-amber-800 font-semibold">
+              ★ WS Champ {trade.ws_championship_years.join(', ')}
+            </span>
+          )}
           {trade.has_ptbnl && (
             <span className="text-[10px] font-mono uppercase tracking-wider px-1.5 py-px border border-slate-200 text-slate-500">
               PTBNL
@@ -970,13 +973,7 @@ export default function TradeDetail() {
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 pt-3.5 border-t border-hairline">
           <div>
             <div className="text-[10px] text-slate-400 uppercase tracking-wider font-semibold">
-              {trade.evaluation_confidence === 'projected'
-                ? 'Projected Leader'
-                : trade.evaluation_confidence === 'early'
-                ? 'Early Leader'
-                : trade.evaluation_confidence === 'maturing'
-                ? 'Current Leader'
-                : 'Trade Winner'}
+              Trade Winner
             </div>
             <div className="text-sm sm:text-base font-bold text-ink mt-0.5">
               {!isClose && trade.winner_name ? trade.winner_name : 'Even'}
@@ -1016,8 +1013,8 @@ export default function TradeDetail() {
         </div>
 
         <p className="mt-3 pt-2.5 border-t border-hairline/70 text-[11px] text-slate-500 leading-snug">
-          <span className="font-mono font-medium text-ink">Net Surplus = On-Field WAR Value − Salary Paid</span>
-          {' '}over the player&apos;s acquired team-control window (excluding subsequent free-agent extensions).
+          <span className="font-mono font-medium text-ink">Cumulative Value = Realized Surplus + Forward Trade Value</span>
+          {' '}accrued strictly while on the acquiring club (forward TV is $0 once a player departs).
         </p>
       </div>
 

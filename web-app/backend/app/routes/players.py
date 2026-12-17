@@ -700,6 +700,55 @@ def get_player_details(player_id: int, db: Session = Depends(get_db)):
                     "projections": [],
                 }
 
+            # Fallback for MiLB-only depth players (e.g. Javier Rivas) & trade-only bios
+            from app.models.milb_stats import MiLBHittingStats, MiLBPitchingStats
+            milb_h = db.query(MiLBHittingStats).filter(MiLBHittingStats.mlbam_id == player_id).order_by(MiLBHittingStats.season.desc()).first()
+            milb_p = db.query(MiLBPitchingStats).filter(MiLBPitchingStats.mlbam_id == player_id).order_by(MiLBPitchingStats.season.desc()).first()
+            bio_rec = None
+            bios_json_path = Path(__file__).resolve().parents[4] / "data" / "player_info" / "trade_player_bios.json"
+            if bios_json_path.exists():
+                try:
+                    import json as _json
+                    bio_map = _json.loads(bios_json_path.read_text(encoding="utf-8"))
+                    bio_rec = bio_map.get(str(player_id))
+                except Exception:
+                    bio_rec = None
+
+            if milb_h is not None or milb_p is not None or bio_rec is not None:
+                src = milb_h or milb_p
+                p_name = (bio_rec.get("name") if bio_rec else None) or (src.name if src else f"Player {player_id}")
+                p_team = (src.team if src and getattr(src, "team", None) else None) or (bio_rec.get("team") if bio_rec else "") or ""
+                p_pos = (bio_rec.get("position") if bio_rec else None) or ("P" if (milb_p is not None and milb_h is None) else "Pos")
+                p_lvl = getattr(src, "level", None) if src else None
+                p_age = getattr(src, "age", None) if src else (bio_rec.get("age") if bio_rec else None)
+                headshot_url = (
+                    f"https://img.mlbstatic.com/mlb-photos/image/upload/"
+                    f"w_213,d_people:generic:headshot:silo:current.png,"
+                    f"q_auto:best,f_auto/v1/people/{player_id}/headshot/67/current"
+                )
+                return {
+                    "name": p_name,
+                    "team": p_team,
+                    "position": p_pos,
+                    "mlbam_id": player_id,
+                    "isProspectOnly": True,
+                    "prospectData": {
+                        "name": p_name,
+                        "org": p_team,
+                        "position": p_pos,
+                        "level": p_lvl,
+                        "age": p_age,
+                        "fv": None,
+                        "top_100": None,
+                        "org_rank": None,
+                        "trade_value": None,
+                        "eta": None,
+                        "values_by_year": {},
+                    },
+                    "headshot_url": headshot_url,
+                    "projections": [],
+                }
+
             raise HTTPException(
                 status_code=404,
                 detail=f"Player not found with ID: {player_id}",

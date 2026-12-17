@@ -208,7 +208,7 @@ const CombinedHittingTable: React.FC<CombinedHittingTableProps> = ({
         : null,
     proj_accuracy_prob: row.value?.proj_accuracy_prob ?? null,
     production_value: row.value.production_value,
-    salary_cost: row.value.salary_cost,
+    salary_cost: (row.value as any).raw_salary_cost ?? row.value.salary_cost,
     annual_surplus: row.value.annual_surplus,
     status: row.status,
     ...row.hitting

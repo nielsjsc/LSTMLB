@@ -310,43 +310,68 @@ class DataLoader:
 
     @staticmethod
     def _augment_player_salary(df: pd.DataFrame) -> None:
-        """Fill NaN ``salary_cost`` from the universal salary CSV (in-place)."""
+        """
+        1. Fill NaN ``salary_cost`` from the universal salary CSV (in-place).
+        2. For completed CURRENT_YEAR rows where ROS proration zeroed ``raw_salary_cost``,
+           populate ``raw_salary_cost`` with actual CURRENT_YEAR salary from
+           universal_salary.csv (without altering ``salary_cost``, ``control_salary_cost``,
+           or ``trade_value``).
+        """
         if "salary_cost" not in df.columns:
             return
 
-        mask = df["salary_cost"].isna()
-        if not mask.any():
-            return
-
+        from app.config import CURRENT_YEAR
         from app.routes.historical import _load_universal_salary
 
         salary_lookup = _load_universal_salary()
         if not salary_lookup:
             return
 
+        mask = df["salary_cost"].isna()
         filled = 0
-        idxs = df.index[mask]
-        for idx in idxs:
-            row = df.loc[idx]
-            nm = str(row.get("name", "")).lower().strip()
-            team = str(row.get("team", "")).strip()
-            yr = row.get("year")
-            if pd.isna(yr) or not nm:
-                continue
-            yr = int(yr)
+        if mask.any():
+            for idx in df.index[mask]:
+                row = df.loc[idx]
+                nm = str(row.get("name", "")).lower().strip()
+                team = str(row.get("team", "")).strip()
+                yr = row.get("year")
+                if pd.isna(yr) or not nm:
+                    continue
+                yr = int(yr)
 
-            sal = salary_lookup.get((nm, team, yr))
-            if sal is None:
-                sal = salary_lookup.get((nm, yr))
-            if sal is not None:
-                df.at[idx, "salary_cost"] = float(sal)
-                pv = row.get("production_value")
-                if pd.notna(pv):
-                    df.at[idx, "annual_surplus"] = float(pv) - float(sal)
-                filled += 1
+                sal = salary_lookup.get((nm, team, yr))
+                if sal is None:
+                    sal = salary_lookup.get((nm, yr))
+                if sal is not None:
+                    df.at[idx, "salary_cost"] = float(sal)
+                    if "raw_salary_cost" in df.columns and pd.isna(df.at[idx, "raw_salary_cost"]):
+                        df.at[idx, "raw_salary_cost"] = float(sal)
+                    pv = row.get("production_value")
+                    if pd.notna(pv):
+                        df.at[idx, "annual_surplus"] = float(pv) - float(sal)
+                    filled += 1
 
         if filled:
             logger.info(f"    Salary augmentation: filled {filled:,}/{mask.sum():,} missing salary_cost rows")
+
+        # Populate nominal CURRENT_YEAR raw_salary_cost when ROS proration zeroed it out
+        if "raw_salary_cost" in df.columns and "year" in df.columns:
+            cur_mask = (df["year"] == CURRENT_YEAR) & (df["raw_salary_cost"].isna() | (df["raw_salary_cost"] == 0))
+            cur_filled = 0
+            for idx in df.index[cur_mask]:
+                row = df.loc[idx]
+                nm = str(row.get("name", "")).lower().strip()
+                team = str(row.get("team", "")).strip()
+                if not nm:
+                    continue
+                sal = salary_lookup.get((nm, team, CURRENT_YEAR))
+                if sal is None:
+                    sal = salary_lookup.get((nm, CURRENT_YEAR))
+                if sal is not None and float(sal) > 0:
+                    df.at[idx, "raw_salary_cost"] = float(sal)
+                    cur_filled += 1
+            if cur_filled:
+                logger.info(f"    Nominal {CURRENT_YEAR} salary backfill: filled {cur_filled:,} raw_salary_cost rows")
 
     # ── Prospects ─────────────────────────────────────────────────────────
 
@@ -838,6 +863,8 @@ class DataLoader:
                 _attach_contract_remaining,
                 _augment_with_prospect_values,
                 _link_prospect_ids,
+                _finalize_cumulative_and_stints,
+                _attach_ws_championships,
                 _add_has_data_flags,
                 _compute_confidence_and_featured,
             )
@@ -855,8 +882,10 @@ class DataLoader:
             _attach_contract_remaining(trades)
             _augment_with_prospect_values(trades, db=self.db)
             _link_prospect_ids(trades, db=self.db)
+            _finalize_cumulative_and_stints(trades)
+            _attach_ws_championships(trades)
             _add_has_data_flags(trades)
-            _compute_confidence_and_featured(trades)
+            _compute_confidence_and_featured(trades, db=self.db)
 
             # ── Build records ─────────────────────────────────────────────
             records = []

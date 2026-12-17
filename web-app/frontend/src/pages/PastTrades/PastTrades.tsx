@@ -58,6 +58,19 @@ function TradeCard({ trade }: { trade: PastTradeSummary }) {
           <span className="text-xs font-semibold text-ink tabular-nums">
             {fmtDate(trade.date)}
           </span>
+          {trade.is_featured && (
+            <span className="text-[10px] font-mono uppercase tracking-wider px-1.5 py-px border border-navy-300 text-navy-700 bg-navy-50/70 font-semibold">
+              Notable
+            </span>
+          )}
+          {trade.ws_championship_years && trade.ws_championship_years.length > 0 && (
+            <span
+              className="text-[10px] font-mono uppercase tracking-wider px-1.5 py-px border border-amber-300 text-amber-800 bg-amber-50 font-semibold"
+              title="Acquiring team won the World Series during an acquired player's stint"
+            >
+              ★ WS Champ {trade.ws_championship_years.join(', ')}
+            </span>
+          )}
           {trade.n_teams > 2 && (
             <span className="text-[10px] font-mono uppercase tracking-wider px-1.5 py-px border border-slate-300 text-slate-600 bg-white">
               {trade.n_teams}-Team
@@ -134,6 +147,14 @@ function TradeCard({ trade }: { trade: PastTradeSummary }) {
                     >
                       <div className="flex items-center gap-1.5 min-w-0">
                         <span className="text-gray-800 font-medium truncate">{p.name}</span>
+                        {p.ws_championships && p.ws_championships.length > 0 && (
+                          <span
+                            className="text-[10px] font-mono font-semibold px-1 py-px border border-amber-300 bg-amber-50 text-amber-800 shrink-0"
+                            title={`Won World Series with acquiring team (${p.ws_championships.join(', ')})`}
+                          >
+                            ★ {p.ws_championships.join('/')}
+                          </span>
+                        )}
                         {fvBadge && (
                           <span className="text-[10px] font-mono font-medium px-1 py-px border border-slate-300 text-slate-600 shrink-0">
                             FV {fvBadge}
@@ -173,6 +194,7 @@ export default function PastTrades() {
   const teamFilter = searchParams.get('team') || '';
   const yearRaw = searchParams.get('year');
   const yearFilter: number | '' = yearRaw && !isNaN(Number(yearRaw)) ? Number(yearRaw) : '';
+  const notableOnly = searchParams.get('notable') === '1';
   const search = searchParams.get('q') || '';
   const page = Math.max(1, parseInt(searchParams.get('page') || '1', 10) || 1);
 
@@ -207,6 +229,7 @@ export default function PastTrades() {
   const hasFilters = Boolean(
     teamFilter ||
       yearFilter !== '' ||
+      notableOnly ||
       search ||
       sortBy !== defaultSort ||
       sortDir !== 'desc'
@@ -225,6 +248,7 @@ export default function PastTrades() {
     team: teamFilter,
     year: yearFilter,
     search,
+    featured: notableOnly ? true : undefined,
   });
 
   const trades = res?.trades ?? [];
@@ -306,6 +330,18 @@ export default function PastTrades() {
             <option value="date">Sort: Most Recent</option>
             <option value="max_prospect_fv">Sort: Top Prospect FV</option>
           </select>
+
+          <button
+            type="button"
+            onClick={() => updateParams({ notable: notableOnly ? undefined : '1', page: undefined })}
+            className={`px-2.5 py-1.5 rounded border text-xs font-medium transition-colors ${
+              notableOnly
+                ? 'bg-navy-700 text-white border-navy-700'
+                : 'bg-white text-gray-700 border-gray-200 hover:border-gray-300'
+            }`}
+          >
+            Notable Only
+          </button>
 
           {hasFilters && (
             <button

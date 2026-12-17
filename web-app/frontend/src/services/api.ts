@@ -1147,6 +1147,11 @@ export interface TradePlayerSummary {
   name: string;
   war_with_team: number;
   surplus: number;
+  realized_surplus?: number;
+  forward_trade_value?: number;
+  cumulative_value?: number;
+  still_on_team?: boolean;
+  ws_championships?: number[];
   prospect_fv: number | null;
   trade_prospect_fv?: number | null;
   from_team: string;
@@ -1154,7 +1159,9 @@ export interface TradePlayerSummary {
   // Prospect linking
   prospect_id?: number | null;
   prospect_value?: number | null;
+  has_player_page?: boolean;
   has_data?: boolean;
+  seasons_with_team?: number;
   // Projected fields (present for "projected" evaluation_type trades)
   projected_war?: number | null;
   projected_surplus?: number | null;
@@ -1242,6 +1249,7 @@ export interface PastTradeSummary {
   evaluation_type: EvaluationType;
   evaluation_confidence: EvaluationConfidence;
   is_featured: boolean;
+  ws_championship_years?: number[];
   projected_total_war?: number;
   projected_surplus_diff?: number;
   sides: TradeSideSummary[];
@@ -1266,6 +1274,7 @@ export interface PastTradeDetail {
   evaluation_type: EvaluationType;
   evaluation_confidence: EvaluationConfidence;
   is_featured: boolean;
+  ws_championship_years?: number[];
   projected_total_war?: number;
   projected_surplus_diff?: number;
   sides: TradeSideDetail[];

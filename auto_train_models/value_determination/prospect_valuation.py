@@ -326,6 +326,88 @@ def _load_milb_performance_lookup() -> tuple[dict[tuple[int, int], tuple[float, 
     return perf_map, highest_level
 
 
+def _rank_implied_fv(top_100: Any, org_rank: Any) -> float:
+    """Empirical MLB Pipeline Top-100 / org-rank -> FV tier mapping."""
+    if top_100 is not None and pd.notna(top_100) and 1 <= float(top_100) <= 100:
+        r = float(top_100)
+        if r <= 2:
+            return 70.0
+        if r <= 10:
+            return 65.0
+        if r <= 25:
+            return 60.0
+        if r <= 65:
+            return 55.0
+        return 50.0
+    if org_rank is not None and pd.notna(org_rank):
+        orank = float(org_rank)
+        if orank <= 5:
+            return 50.0
+        if orank <= 15:
+            return 45.0
+    return 40.0
+
+
+def _backfill_missing_fv(df: pd.DataFrame) -> pd.DataFrame:
+    """
+    Fill ONLY missing (`NaN`) `grade_overall` rows (never overwrites existing grades).
+    1. Same-player prior-year carry when `top_100` (or org rank) stayed flat or improved;
+       if rank dropped materially, fall back to `rank_implied_fv`.
+    2. Empirical `top_100` rank -> FV mapping (`#1-2 -> 70`, `#3-10 -> 65`, `#11-25 -> 60`,
+       `#26-65 -> 55`, `#66-100 -> 50`).
+    3. Org-rank fallback (`1-5 -> 50`, `6-15 -> 45`, `16-30 -> 40`).
+    """
+    out = df.copy()
+    if "grade_overall" not in out.columns:
+        return out
+    out["_fv_num"] = out["grade_overall"].map(parse_fv_numeric)
+    if out["_fv_num"].notna().all():
+        return out.drop(columns=["_fv_num"])
+
+    # Sort chronologically so prior-year lookups are strictly causal
+    out = out.sort_values("year", kind="mergesort")
+    prior_by_pid: dict[int, tuple[int, float, Optional[float], Optional[float]]] = {}
+    filled = 0
+    for idx, row in out.iterrows():
+        pid = row.get("mlbam_id")
+        pid_int = int(pid) if pd.notna(pid) else None
+        yr = int(row["year"])
+        t100 = float(row["top_100"]) if pd.notna(row.get("top_100")) else None
+        orank = float(row["org_rank"]) if pd.notna(row.get("org_rank")) else None
+        cur_fv = row["_fv_num"]
+
+        if pd.isna(cur_fv):
+            implied = _rank_implied_fv(t100, orank)
+            chosen = implied
+            if pid_int is not None and pid_int in prior_by_pid:
+                p_yr, p_fv, p_t100, p_orank = prior_by_pid[pid_int]
+                if yr - p_yr <= 2:
+                    if t100 is not None and p_t100 is not None:
+                        # Carry prior FV only if Top-100 rank stayed flat or improved
+                        if t100 <= p_t100:
+                            chosen = max(p_fv, implied)
+                        else:
+                            chosen = implied
+                    elif t100 is not None and p_t100 is None:
+                        # Promoted into Top-100
+                        chosen = max(p_fv, implied)
+                    elif t100 is None and p_t100 is not None:
+                        # Dropped out of Top-100 -> use implied org-rank FV
+                        chosen = implied
+                    elif orank is not None and p_orank is not None and orank <= p_orank:
+                        chosen = max(p_fv, implied)
+            out.at[idx, "grade_overall"] = chosen
+            cur_fv = chosen
+            filled += 1
+
+        if pid_int is not None and pd.notna(cur_fv):
+            prior_by_pid[pid_int] = (yr, float(cur_fv), t100, orank)
+
+    if filled:
+        logger.info("Backfilled %d missing historical grade_overall (FV) rows", filled)
+    return out.drop(columns=["_fv_num"])
+
+
 def generate_prospect_values(
     prospect_csv: Optional[Path] = None,
     output_csv: Optional[Path] = None,
@@ -372,6 +454,7 @@ def generate_prospect_values(
     df["org_rank"] = pd.to_numeric(df.get("rank"), errors="coerce")
     df["top_100"] = pd.to_numeric(df.get("top_100"), errors="coerce")
     df["eta_num"] = pd.to_numeric(df.get("eta"), errors="coerce")
+    df = _backfill_missing_fv(df)
 
     rows = []
     for _, row in df.iterrows():
