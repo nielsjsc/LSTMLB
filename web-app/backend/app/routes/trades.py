@@ -1200,11 +1200,11 @@ def _finalize_cumulative_and_stints(trades: List[Dict[str, Any]]) -> None:
        so PastTrades and TradeDetail display identical totals.
     """
     from datetime import date as _date
-    from app.routes.historical import _load_universal_salary
+    from app.routes.historical import _load_universal_salary, _salary_name_variants
 
     projections = _load_surplus_projections()
     univ_sal = _load_universal_salary() or {}
-    prorated_count = 0
+    recomputed_sal_count = 0
     cum_count = 0
 
     for trade in trades:
@@ -1225,30 +1225,70 @@ def _finalize_cumulative_and_stints(trades: List[Dict[str, Any]]) -> None:
             to_tm = _norm_team_code(side.get("team"))
             for player in side.get("players_received", []):
                 mlb_id = player.get("mlb_id")
-                proj = projections.get(mlb_id) if mlb_id else None
+                mlb_int = int(mlb_id) if mlb_id else None
+                proj = projections.get(mlb_int) if mlb_int else None
                 seasons_wt = int(player.get("seasons_with_team") or 0)
-                # Production value floors at $0 (negative WAR = $0 production, never negative $)
-                war_val = max(0, int(round(player.get("war_value") or 0)))
-                player["war_value"] = war_val
-                sal_wt = int(round(player.get("salary_with_team") or 0))
+                yearly_war = player.get("yearly_war") or []
 
-                # 1. Zero MLB salary for 0-MLB-season MiLB prospects
-                if seasons_wt == 0 and abs(player.get("war_with_team") or 0) < 0.01 and sal_wt > 0:
+                # 1. Recompute realized WAR value with a strict $0 per-season floor
+                if yearly_war:
+                    war_val = int(round(sum(
+                        max(0.0, float(yw.get("war") or 0.0)) * _DOLLAR_PER_WAR.get(int(yw.get("year") or CURRENT_YEAR), 8_500_000)
+                        for yw in yearly_war
+                        if yw.get("year")
+                    )))
+                else:
+                    war_val = max(0, int(round(player.get("war_value") or 0)))
+                player["war_value"] = war_val
+
+                # 2. Recompute realized salary across all seasons in yearly_war using canonical universal_salary
+                #    (fixes hyphenated/accented/nickname mismatches like Dee Strange-Gordon and pre-trade Spotrac
+                #    rows like Luis Arraez), prorating ONLY the trade year for mid-season acquisitions.
+                sal_wt = int(round(player.get("salary_with_team") or 0))
+                if seasons_wt == 0 and abs(player.get("war_with_team") or 0) < 0.01:
                     sal_wt = 0
                     player["salary_with_team"] = 0
-
-                # 2. Prorate ONLY trade-year salary on mid-season 1-season stints where full-year min was charged
-                #    (also resolve pre-trade team Spotrac salaries like Luis Arraez $12M via team-agnostic lookup)
-                if post_frac is not None and seasons_wt == 1:
-                    yearly_yrs = {int(yw["year"]) for yw in player.get("yearly_war", []) if yw.get("year")}
-                    if trade_yr in yearly_yrs and sal_wt > 0:
-                        if sal_wt in (507500, 535000, 545000, 555000, 563500, 570500, 700000, 720000, 740000, 760000, 780000):
-                            nm_low = str(player.get("name") or "").strip().lower()
-                            real_full_sal = univ_sal.get((nm_low, trade_yr))
-                            base_sal = int(real_full_sal) if (real_full_sal and float(real_full_sal) > sal_wt) else sal_wt
-                            sal_wt = int(round(base_sal * post_frac))
-                            player["salary_with_team"] = sal_wt
-                            prorated_count += 1
+                elif yearly_war:
+                    nm_variants = _salary_name_variants(str(player.get("name") or ""))
+                    total_looked_up = 0
+                    matched_any = False
+                    for yw in yearly_war:
+                        yr_v = yw.get("year")
+                        if not yr_v:
+                            continue
+                        yr_i = int(yr_v)
+                        yr_sal = univ_sal.get(("__mlbam__", mlb_int, yr_i)) if mlb_int else None
+                        if yr_sal is None:
+                            for nv in nm_variants:
+                                yr_sal = univ_sal.get((nv, to_tm, yr_i))
+                                if yr_sal is not None:
+                                    break
+                        if yr_sal is None:
+                            for nv in nm_variants:
+                                yr_sal = univ_sal.get((nv, yr_i))
+                                if yr_sal is not None:
+                                    break
+                        if yr_sal is not None and yr_sal > 0:
+                            matched_any = True
+                            if yr_i == trade_yr and post_frac is not None:
+                                total_looked_up += int(round(float(yr_sal) * post_frac))
+                            else:
+                                total_looked_up += int(yr_sal)
+                        else:
+                            # Fallback to MLB minimum for that year (prorated if mid-season trade year)
+                            min_s = 780_000 if yr_i >= 2026 else (760_000 if yr_i == 2025 else (740_000 if yr_i == 2024 else 700_000))
+                            if yr_i == trade_yr and post_frac is not None:
+                                total_looked_up += int(round(min_s * post_frac))
+                            else:
+                                total_looked_up += min_s
+                    if matched_any:
+                        sal_wt = total_looked_up
+                        player["salary_with_team"] = sal_wt
+                        recomputed_sal_count += 1
+                    elif post_frac is not None and seasons_wt == 1 and sal_wt in (507500, 535000, 545000, 555000, 563500, 570500, 700000, 720000, 740000, 760000, 780000):
+                        sal_wt = int(round(sal_wt * post_frac))
+                        player["salary_with_team"] = sal_wt
+                        recomputed_sal_count += 1
 
                 # Recompute realized surplus strictly from realized WAR value - realized salary
                 realized_surplus = int(war_val - sal_wt)
@@ -1297,7 +1337,7 @@ def _finalize_cumulative_and_stints(trades: List[Dict[str, Any]]) -> None:
             trade["loser_name"] = sorted_sides[-1].get("team_name", sorted_sides[-1]["team"])
             trade["surplus_diff"] = int(sorted_sides[0].get("total_surplus", 0) - sorted_sides[-1].get("total_surplus", 0))
 
-    logger.info(f"Finalized cumulative trade values for {cum_count:,} players ({prorated_count} mid-season salaries prorated)")
+    logger.info(f"Finalized cumulative trade values for {cum_count:,} players ({recomputed_sal_count:,} trade salaries recomputed from universal_salary)")
 
 
 def _attach_ws_championships(trades: List[Dict[str, Any]], db=None) -> None:
