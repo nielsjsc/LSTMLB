@@ -244,6 +244,15 @@ const TradeValues = () => {
                 {pos}
               </button>
             ))}
+            {position && !visiblePositions.includes(position) && (
+              <button
+                onClick={() => updateParams({ pos: undefined, page: undefined })}
+                className="px-2 py-0.5 rounded-sm text-xs font-semibold bg-slate-900 text-white transition-colors"
+                title={`Clear ${position} filter`}
+              >
+                {position} ×
+              </button>
+            )}
           </div>
         </div>
       </div>

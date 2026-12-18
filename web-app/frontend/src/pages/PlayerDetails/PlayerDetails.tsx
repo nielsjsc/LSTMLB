@@ -1443,7 +1443,7 @@ const PlayerDetails: React.FC = () => {
                     {player.trade_value_rank != null && (
                       <span className="text-xs font-mono font-semibold text-navy-700 tabular-nums inline-flex items-center gap-1">
                         <Link
-                          to={`/trade-values?page=${Math.max(1, Math.ceil(player.trade_value_rank / 50))}`}
+                          to={`/tradevalues?page=${Math.max(1, Math.ceil(player.trade_value_rank / 50))}`}
                           className="hover:underline"
                           title="View on Overall Trade Values leaderboard"
                         >
@@ -1453,7 +1453,7 @@ const PlayerDetails: React.FC = () => {
                           <>
                             <span className="text-slate-300">·</span>
                             <Link
-                              to={`/trade-values?pos=${encodeURIComponent(player.primary_position)}&page=${Math.max(1, Math.ceil(player.position_rank / 50))}`}
+                              to={`/tradevalues?pos=${encodeURIComponent(player.primary_position)}&page=${Math.max(1, Math.ceil(player.position_rank / 50))}`}
                               className="hover:underline"
                               title={`View on ${player.primary_position} Trade Values leaderboard`}
                             >
