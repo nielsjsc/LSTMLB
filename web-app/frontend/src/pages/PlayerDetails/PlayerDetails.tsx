@@ -1280,7 +1280,12 @@ const PlayerDetails: React.FC = () => {
   const v = cur?.value;
   const prospectEntry = player.prospectData?.history.find((entry) => entry.trade_value != null);
   const latestProspectHist = player.prospectData?.history?.[0];
-  const displayTradeValue = v?.trade_value ?? prospectEntry?.trade_value ?? null;
+  const isFreeAgent = !player.isProspectOnly && team.toUpperCase() === 'FA';
+  const displayTradeValue = player.isProspectOnly
+    ? (prospectEntry?.trade_value ?? null)
+    : isFreeAgent
+    ? null
+    : (v?.trade_value ?? null);
   const projWar = isHistorical ? histMeta?.career_war ?? 0 : v?.control_war ?? 0;
 
   const teamLower = team.toLowerCase();
@@ -1426,20 +1431,28 @@ const PlayerDetails: React.FC = () => {
                 <>
                   {/* Primary Surplus Headline + Rank */}
                   <div className="flex flex-wrap items-baseline lg:justify-end gap-x-3 gap-y-0.5">
-                    <span
-                      className={`text-3xl font-extrabold tabular-nums leading-none ${
-                        displayTradeValue == null
-                          ? 'text-slate-400'
-                          : displayTradeValue >= 0
-                          ? 'text-emerald-700'
-                          : 'text-red-700'
-                      }`}
-                    >
-                      {fmt.dollar(displayTradeValue, true)}
-                    </span>
-                    <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                      <InfoTooltip term="trade_value">Trade Surplus</InfoTooltip>
-                    </span>
+                    {isFreeAgent ? (
+                      <span className="text-xl font-bold text-slate-500 leading-none">
+                        Free Agent
+                      </span>
+                    ) : (
+                      <>
+                        <span
+                          className={`text-3xl font-extrabold tabular-nums leading-none ${
+                            displayTradeValue == null
+                              ? 'text-slate-400'
+                              : displayTradeValue >= 0
+                              ? 'text-emerald-700'
+                              : 'text-red-700'
+                          }`}
+                        >
+                          {fmt.dollar(displayTradeValue, true)}
+                        </span>
+                        <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                          <InfoTooltip term="trade_value">Trade Surplus</InfoTooltip>
+                        </span>
+                      </>
+                    )}
                     {player.trade_value_rank != null && (
                       <span className="text-xs font-mono font-semibold text-navy-700 tabular-nums inline-flex items-center gap-1">
                         <Link
