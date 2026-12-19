@@ -90,6 +90,7 @@ coverage/
 /data/
 web-app/backend/longball_local.db-journal
 web-app/backend/active_db.txt
+web-app/backend/_db_uploads/
 
 # Scratch experiments & archived research scrapes
 scratch/

@@ -23,7 +23,7 @@ if str(backend_dir) not in sys.path:
     sys.path.append(str(backend_dir))
 
 # Change relative imports to absolute
-from app.routes import players, trades, projections, prospects, historical
+from app.routes import players, trades, projections, prospects, historical, admin
 from app.database import SessionLocal, engine, get_active_db_version
 from app.auth import require_api_key
 
@@ -272,6 +272,7 @@ app.include_router(prospects.router, prefix="/prospects", tags=["prospects"], de
 app.include_router(trades.router, prefix="/trades", tags=["trades"], dependencies=[Depends(require_api_key)])
 app.include_router(projections.router, prefix="/projections", tags=["projections"], dependencies=[Depends(require_api_key)])
 app.include_router(historical.router, prefix="/historical", tags=["historical"], dependencies=[Depends(require_api_key)])
+app.include_router(admin.router, prefix="/admin", tags=["admin"])
 
 # Headshot images endpoint
 HEADSHOTS_DIR = Path(__file__).resolve().parent.parent.parent.parent / "data" / "headshots"

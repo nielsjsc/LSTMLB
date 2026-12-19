@@ -149,6 +149,112 @@ class TestOpsStudioAndGuardrails(unittest.TestCase):
                 db_mod._active_db_name = orig_name
                 db_mod.SessionLocal.configure(bind=orig_engine)
 
+    def test_07_admin_chunked_https_db_deploy(self):
+        import asyncio
+        import gzip
+        import hashlib
+        import os
+        import sqlite3
+        import tempfile
+        from fastapi import HTTPException
+
+        backend_dir = PROJECT_ROOT / "web-app" / "backend"
+        if str(backend_dir) not in sys.path:
+            sys.path.insert(0, str(backend_dir))
+        import app.database as db_mod
+        import app.routes.admin as admin_mod
+
+        class _FakeStreamRequest:
+            def __init__(self, payload: bytes):
+                self._payload = payload
+
+            async def stream(self):
+                yield self._payload
+
+        orig_env = os.environ.get("DB_DEPLOY_TOKEN")
+        orig_dir = db_mod.BACKEND_DIR
+        orig_ptr = db_mod.ACTIVE_DB_POINTER
+        orig_engine = db_mod.engine
+        orig_name = db_mod._active_db_name
+        orig_admin_dir = admin_mod.BACKEND_DIR
+        orig_admin_ptr = admin_mod.ACTIVE_DB_POINTER
+        orig_upload_dir = admin_mod._UPLOAD_DIR
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tdir = Path(tmp)
+            src_db = tdir / "src.db"
+            conn = sqlite3.connect(str(src_db))
+            conn.execute("CREATE TABLE players (id INTEGER PRIMARY KEY, name TEXT)")
+            conn.executemany("INSERT INTO players VALUES (?, ?)", [(i, f"P{i}") for i in range(15)])
+            conn.commit()
+            conn.close()
+
+            raw_bytes = src_db.read_bytes()
+            sha256_hex = hashlib.sha256(raw_bytes).hexdigest()
+            gz_bytes = gzip.compress(raw_bytes)
+            mid = len(gz_bytes) // 2
+
+            async def _run():
+                # 1. Fail-closed when DB_DEPLOY_TOKEN is unset -> 503
+                os.environ.pop("DB_DEPLOY_TOKEN", None)
+                with self.assertRaises(HTTPException) as ctx:
+                    await admin_mod.require_deploy_token("anything")
+                self.assertEqual(ctx.exception.status_code, 503)
+
+                # 2. Wrong token -> 401
+                os.environ["DB_DEPLOY_TOKEN"] = "super-secret-test-token"
+                with self.assertRaises(HTTPException) as ctx:
+                    await admin_mod.require_deploy_token("wrong")
+                self.assertEqual(ctx.exception.status_code, 401)
+                tok = await admin_mod.require_deploy_token("super-secret-test-token")
+
+                # 3. Bad SHA-256 rejected -> 400
+                uid_bad = (await admin_mod.init_db_upload(tok))["upload_id"]
+                await admin_mod.upload_db_chunk(_FakeStreamRequest(gz_bytes), uid_bad, 0, tok)
+                with self.assertRaises(HTTPException) as ctx:
+                    await admin_mod.commit_db_upload(uid_bad, 10, "0" * 64, tok)
+                self.assertEqual(ctx.exception.status_code, 400)
+
+                # 4. Full chunked upload + commit + hot-swap
+                uid = (await admin_mod.init_db_upload(tok))["upload_id"]
+                r1 = await admin_mod.upload_db_chunk(_FakeStreamRequest(gz_bytes[:mid]), uid, 0, tok)
+                r2 = await admin_mod.upload_db_chunk(_FakeStreamRequest(gz_bytes[mid:]), uid, 1, tok)
+                self.assertEqual(r1["bytes_received"], mid)
+                self.assertEqual(r2["total_bytes"], len(gz_bytes))
+
+                body = await admin_mod.commit_db_upload(uid, 10, sha256_hex, tok)
+                self.assertEqual(body["status"], "deployed")
+                self.assertEqual(body["players_count"], 15)
+                self.assertTrue(body["hot_swapped"])
+                self.assertEqual((tdir / "active_db.txt").read_text(encoding="utf-8").strip(), body["active_db"])
+
+                # 5. Status reflects deployed snapshot
+                st = await admin_mod.get_db_status(tok)
+                self.assertEqual(st["active_db"], body["active_db"])
+                self.assertEqual(st["players_count"], 15)
+
+            try:
+                db_mod.BACKEND_DIR = tdir
+                db_mod.ACTIVE_DB_POINTER = tdir / "active_db.txt"
+                admin_mod.BACKEND_DIR = tdir
+                admin_mod.ACTIVE_DB_POINTER = tdir / "active_db.txt"
+                admin_mod._UPLOAD_DIR = tdir / "_db_uploads"
+                asyncio.run(_run())
+            finally:
+                db_mod.engine.dispose()
+                db_mod.BACKEND_DIR = orig_dir
+                db_mod.ACTIVE_DB_POINTER = orig_ptr
+                db_mod.engine = orig_engine
+                db_mod._active_db_name = orig_name
+                db_mod.SessionLocal.configure(bind=orig_engine)
+                admin_mod.BACKEND_DIR = orig_admin_dir
+                admin_mod.ACTIVE_DB_POINTER = orig_admin_ptr
+                admin_mod._UPLOAD_DIR = orig_upload_dir
+                if orig_env is None:
+                    os.environ.pop("DB_DEPLOY_TOKEN", None)
+                else:
+                    os.environ["DB_DEPLOY_TOKEN"] = orig_env
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
