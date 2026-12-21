@@ -658,8 +658,8 @@ def load_current_season_actuals(current_year=None):
             return pd.read_csv(current_path, low_memory=False)
         return pd.read_csv(hist_dir / filename, low_memory=False)
 
-    batting  = _read_actual_source('mlb_batting_data_1950_2025_with_statcast.csv')
-    pitching = _read_actual_source('mlb_pitching_data_1950_2025_with_statcast.csv')
+    batting  = _read_actual_source('mlb_batting_with_statcast.csv')
+    pitching = _read_actual_source('mlb_pitching_with_statcast.csv')
 
     actual_year  = current_year
     bat_current  = batting[batting['Season'] == current_year]

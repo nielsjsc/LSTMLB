@@ -31,8 +31,8 @@ import numpy as np
 from collections import defaultdict
 
 # ── Paths ────────────────────────────────────────────────────────────────
-HISTORIC_BATTING = DATA_DIR / "historic_mlb" / "mlb_batting_data_1950_2025.csv"
-HISTORIC_PITCHING = DATA_DIR / "historic_mlb" / "mlb_pitching_data_1950_2025.csv"
+HISTORIC_BATTING = DATA_DIR / "historic_mlb" / "mlb_batting.csv"
+HISTORIC_PITCHING = DATA_DIR / "historic_mlb" / "mlb_pitching.csv"
 SPOTRAC_TRANSACTIONS = DATA_DIR / "salary" / "spotrac_transactions.csv"
 PROJECTIONS_DIR = DATA_DIR / "generated" / "historical_values" / "projections"
 CROSSWALK = DATA_DIR / "generated" / "player_id_crosswalk.csv"

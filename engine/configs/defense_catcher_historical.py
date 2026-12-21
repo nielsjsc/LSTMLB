@@ -17,7 +17,7 @@ class DefenseCatcherHistoricalConfig:
     """LSTM config for historical catcher defense — DRS/150 based."""
 
     # ── Data ──────────────────────────────────────────────────────────────────
-    DATA_FILE = '../data/historic_mlb/mlb_fielding_data_2000_2025_with_statcast.csv'
+    DATA_FILE = '../data/historic_mlb/mlb_fielding_with_statcast.csv'
     SCALER_FILE = 'data/defense_catcher_historical_pretrain_scaler.pkl'
     CHECKPOINT_DIR = './checkpoints/historical'
     CHECKPOINT_FILE = 'C_fielding_historical.pth'

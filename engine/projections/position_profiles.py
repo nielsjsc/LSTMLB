@@ -215,7 +215,7 @@ def build_position_profiles(
     whose elevated DH share came from an IL-shortened season.
     
     Args:
-        fielding_df: Historical fielding data (mlb_fielding_data_2000_2025_with_statcast.csv)
+        fielding_df: Historical fielding data (mlb_fielding_with_statcast.csv)
         batting_df: Historical batting data (for total games to infer DH)
         player_ids: List of mlbam_id values to build profiles for
         cutoff_year: Most recent year to consider
@@ -490,7 +490,7 @@ def load_fielding_history(data_dir: Optional[Path] = None) -> pd.DataFrame:
     if data_dir is None:
         data_dir = Path(__file__).resolve().parents[2] / 'data' / 'historic_mlb'
     
-    path = data_dir / 'mlb_fielding_data_2000_2025_with_statcast.csv'
+    path = data_dir / 'mlb_fielding_with_statcast.csv'
     return pd.read_csv(path)
 
 
@@ -499,6 +499,6 @@ def load_batting_for_games(data_dir: Optional[Path] = None) -> pd.DataFrame:
     if data_dir is None:
         data_dir = Path(__file__).resolve().parents[2] / 'data' / 'historic_mlb'
     
-    path = data_dir / 'mlb_batting_data_1950_2025.csv'
+    path = data_dir / 'mlb_batting.csv'
     df = pd.read_csv(path, usecols=['mlbam_id', 'Season', 'G'], low_memory=False)
     return df

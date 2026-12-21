@@ -698,9 +698,9 @@
     "baserunning_min_pairs_per_age": 15,
     "batting_min_pairs_per_age": 30,
     "pitching_min_pairs_per_age": 20,
-    "fielding_data_source": "mlb_fielding_data_2000_2025_with_statcast.csv",
-    "baserunning_data_source": "mlb_batting_data_1950_2025_with_statcast.csv (2016+)",
-    "batting_data_source": "mlb_batting_data_1950_2025_with_statcast.csv",
-    "pitching_data_source": "mlb_pitching_data_1950_2025_with_statcast.csv"
+    "fielding_data_source": "mlb_fielding_with_statcast.csv",
+    "baserunning_data_source": "mlb_batting_with_statcast.csv (2016+)",
+    "batting_data_source": "mlb_batting_with_statcast.csv",
+    "pitching_data_source": "mlb_pitching_with_statcast.csv"
   }
 }

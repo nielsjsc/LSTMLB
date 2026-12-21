@@ -6,7 +6,7 @@ class DefenseInfieldConfig:
     """Configuration for defense infield model"""
     
     # Data configuration
-    DATA_FILE = '../data/historic_mlb/mlb_fielding_data_2000_2025_with_statcast.csv'
+    DATA_FILE = '../data/historic_mlb/mlb_fielding_with_statcast.csv'
     SCALER_FILE = 'data/defense_infield_scaler.pkl'
     CHECKPOINT_DIR = './checkpoints'
     CHECKPOINT_FILE = 'IF_fielding_model.pth'

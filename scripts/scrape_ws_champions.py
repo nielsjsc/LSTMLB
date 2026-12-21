@@ -2,7 +2,7 @@
 Scrape Official World Series Champions & Winning Rosters (2015-2026) from MLB Stats API.
 
 Outputs:
-    data/historic_mlb/ws_champions_2015_2026.json
+    data/historic_mlb/ws_champions.json
 
 Schema per year:
 {

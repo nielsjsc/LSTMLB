@@ -1,8 +1,8 @@
 """Centralized filesystem paths for the BaseballValues repository.
 
 Single source of truth for locating repository roots, data directories,
-configuration files, and the local SQLite database without fragile
-``Path(__file__).parents[N]`` depth assumptions.
+configuration files, rolling master CSV/JSON datasets, and the local
+SQLite database without fragile ``Path(__file__).parents[N]`` depth assumptions.
 """
 
 from __future__ import annotations
@@ -49,10 +49,35 @@ DAILY_ROS_DIR: Path = ENGINE_DIR / "daily_ros"
 DAILY_ROS_SNAPSHOTS_DIR: Path = DAILY_ROS_DIR / "snapshots"
 ANALYSIS_DIR: Path = ENGINE_DIR / "analysis"
 
-# Key canonical files
+# Rolling master MLB datasets (yearless evergreen filenames)
+MLB_BATTING_CSV: Path = HISTORIC_MLB_DIR / "mlb_batting.csv"
+MLB_BATTING_STATCAST_CSV: Path = HISTORIC_MLB_DIR / "mlb_batting_with_statcast.csv"
+MLB_PITCHING_CSV: Path = HISTORIC_MLB_DIR / "mlb_pitching.csv"
+MLB_PITCHING_STATCAST_CSV: Path = HISTORIC_MLB_DIR / "mlb_pitching_with_statcast.csv"
+MLB_FIELDING_CSV: Path = HISTORIC_MLB_DIR / "mlb_fielding.csv"
+MLB_FIELDING_STATCAST_CSV: Path = HISTORIC_MLB_DIR / "mlb_fielding_with_statcast.csv"
+WS_CHAMPIONS_JSON: Path = HISTORIC_MLB_DIR / "ws_champions.json"
+
+# Rolling master Statcast datasets (yearless evergreen filenames)
+STATCAST_FILES: dict[str, Path] = {
+    "batter_exitvelo": STATCAST_DIR / "statcast_batter_exitvelo_barrels.csv",
+    "batter_expected": STATCAST_DIR / "statcast_batter_expected_stats.csv",
+    "batter_percentile": STATCAST_DIR / "statcast_batter_percentile_ranks.csv",
+    "sprint_speed": STATCAST_DIR / "statcast_sprint_speed.csv",
+    "baserunning": STATCAST_DIR / "statcast_baserunning_run_value.csv",
+    "pitcher_exitvelo": STATCAST_DIR / "statcast_pitcher_exitvelo_barrels.csv",
+    "pitcher_expected": STATCAST_DIR / "statcast_pitcher_expected_stats.csv",
+    "pitcher_percentile": STATCAST_DIR / "statcast_pitcher_percentile_ranks.csv",
+    "pitcher_arsenal_speed": STATCAST_DIR / "statcast_pitcher_arsenal_speed.csv",
+    "pitcher_arsenal_spin": STATCAST_DIR / "statcast_pitcher_arsenal_spin.csv",
+    "fielding_run_value": STATCAST_DIR / "statcast_fielding_run_value.csv",
+}
+
+# Rolling master Prospect, Injury, Salary & Generated datasets
+PROSPECTS_CSV: Path = PROSPECT_DATA_DIR / "prospects_with_top100.csv"
+MLB_IL_STINTS_CSV: Path = INJURY_DIR / "mlb_api_il_stints.csv"
+MLB_API_IL_STINTS_CSV: Path = MLB_IL_STINTS_CSV  # Backwards-compatible alias
+MLB_SALARY_CSV: Path = SALARY_DIR / "mlb_salary_data.csv"
 PLAYER_VALUES_COMPLETE_CSV: Path = VALUE_DETERMINATION_DIR / "player_values_complete.csv"
 PROSPECT_VALUES_CSV: Path = VALUE_DETERMINATION_DIR / "prospect_values.csv"
-MLB_SALARY_CSV: Path = SALARY_DIR / "mlb_salary_data.csv"
-MLB_API_IL_STINTS_CSV: Path = INJURY_DIR / "mlb_api_il_stints_2015_2026.csv"
-WS_CHAMPIONS_JSON: Path = HISTORIC_MLB_DIR / "ws_champions_2015_2026.json"
 TRADE_PLAYER_BIOS_JSON: Path = PLAYER_INFO_DIR / "trade_player_bios.json"

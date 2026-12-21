@@ -355,7 +355,7 @@ _RP_STUFF_CACHE: dict[int, dict[int, dict[str, float]]] = {}
 def _load_rp_stuff_lookup(as_of_year: int) -> dict[int, dict[str, float]]:
     """
     Causally compute latest physical Stuff Ceiling Index (`stuff_z`) and `stuff_gap`
-    for MLB relievers (`Season <= as_of_year`) from `mlb_pitching_data_1950_2025_with_statcast.csv`.
+    for MLB relievers (`Season <= as_of_year`) from `mlb_pitching_with_statcast.csv`.
     Formula: `stuff_z = 0.45 * z(vFA/FBv) + 0.35 * z(SwStr%) + 0.20 * z(K%)` (standardized on RPs).
     """
     yr_key = int(as_of_year)
@@ -363,7 +363,7 @@ def _load_rp_stuff_lookup(as_of_year: int) -> dict[int, dict[str, float]]:
         return _RP_STUFF_CACHE[yr_key]
 
     out: dict[int, dict[str, float]] = {}
-    pit_path = Config.Paths.DATA_DIR / "historic_mlb" / "mlb_pitching_data_1950_2025_with_statcast.csv"
+    pit_path = Config.Paths.DATA_DIR / "historic_mlb" / "mlb_pitching_with_statcast.csv"
     if not pit_path.exists():
         _RP_STUFF_CACHE[yr_key] = out
         return out

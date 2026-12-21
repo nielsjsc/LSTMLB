@@ -1350,7 +1350,7 @@ def _attach_ws_championships(trades: List[Dict[str, Any]], db=None) -> None:
     different trade like Enrique Hernández get [2020] on the 2014 trade and [2024, 2025]
     on the 2023 trade).
     """
-    ws_path = Path(__file__).resolve().parents[4] / "data" / "historic_mlb" / "ws_champions_2015_2026.json"
+    from engine.paths import WS_CHAMPIONS_JSON as ws_path
     if not ws_path.exists():
         logger.warning(f"WS champions file not found: {ws_path}")
         return

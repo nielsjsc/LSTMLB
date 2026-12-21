@@ -32,17 +32,17 @@ class ModelFactory:
     
     # Data file mapping for each model type
     DATA_FILES = {
-        'baserunning': '../data/historic_mlb/mlb_batting_data_1950_2025_with_statcast.csv',
-        'defense_infield': '../data/historic_mlb/mlb_fielding_data_2000_2025_with_statcast.csv',
-        'defense_outfield': '../data/historic_mlb/mlb_fielding_data_2000_2025_with_statcast.csv', 
-        'defense_catcher': '../data/historic_mlb/mlb_fielding_data_2000_2025_with_statcast.csv',
-        'pitcher_sp': '../data/historic_mlb/mlb_pitching_data_1950_2025_with_statcast.csv',
-        'pitcher_rp': '../data/historic_mlb/mlb_pitching_data_1950_2025_with_statcast.csv',
-        'batter': '../data/historic_mlb/mlb_batting_data_1950_2025_with_statcast.csv',
-        'defense_infield_historical': '../data/historic_mlb/mlb_fielding_data_2000_2025_with_statcast.csv',
-        'defense_outfield_historical': '../data/historic_mlb/mlb_fielding_data_2000_2025_with_statcast.csv',
-        'defense_catcher_historical': '../data/historic_mlb/mlb_fielding_data_2000_2025_with_statcast.csv',
-        'baserunning_historical': '../data/historic_mlb/mlb_batting_data_1950_2025_with_statcast.csv',
+        'baserunning': '../data/historic_mlb/mlb_batting_with_statcast.csv',
+        'defense_infield': '../data/historic_mlb/mlb_fielding_with_statcast.csv',
+        'defense_outfield': '../data/historic_mlb/mlb_fielding_with_statcast.csv', 
+        'defense_catcher': '../data/historic_mlb/mlb_fielding_with_statcast.csv',
+        'pitcher_sp': '../data/historic_mlb/mlb_pitching_with_statcast.csv',
+        'pitcher_rp': '../data/historic_mlb/mlb_pitching_with_statcast.csv',
+        'batter': '../data/historic_mlb/mlb_batting_with_statcast.csv',
+        'defense_infield_historical': '../data/historic_mlb/mlb_fielding_with_statcast.csv',
+        'defense_outfield_historical': '../data/historic_mlb/mlb_fielding_with_statcast.csv',
+        'defense_catcher_historical': '../data/historic_mlb/mlb_fielding_with_statcast.csv',
+        'baserunning_historical': '../data/historic_mlb/mlb_batting_with_statcast.csv',
     }
     
     # Convenience mapping for multi-model types

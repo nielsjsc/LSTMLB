@@ -184,7 +184,7 @@ For prospects: apply prospect adjustment (FV + experience weight blend)
 | `batter_predictions.csv` | `data/generated/pipeline/` | Batter projections with wOBA, WAR |
 | `pitcher_predictions.csv` | `data/generated/pipeline/` | SP/RP projections with FIP |
 | `mlb_salary_data.csv` | `data/salary/` | Contract/salary data |
-| `prospects_2014_2026_with_top100.csv` | `data/prospect_data/` | FV grades and rankings |
+| `prospects_with_top100.csv` | `data/prospect_data/` | FV grades and rankings |
 | `current_rosters.csv` | `data/active_roster/` | Team assignments for park factors |
 
 ## Output

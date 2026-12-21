@@ -195,7 +195,7 @@ def generate_batter_v3_distributions(
     pre2015_pa = bat_dedup[bat_dedup["Season"] < 2015].groupby("mlbam_id")["PA"].sum().to_dict()
 
     # Stage-1 IL records (strictly <= cutoff_year)
-    il_path = _ROOT_DIR / "data" / "injury" / "mlb_api_il_stints_2015_2026.csv"
+    from engine.paths import MLB_IL_STINTS_CSV as il_path
     il_map = {}
     if il_path.exists():
         il_df = pd.read_csv(il_path)

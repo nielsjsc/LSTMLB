@@ -148,12 +148,12 @@ TASKS: List[TaskSpec] = [
         label="MLB Stats API IL Stints",
         stage="ingest",
         stage_order=1,
-        description="Fast MLB Stats API refresh of IL/DL placements, 60-day transfers, and body-part taxonomy for the selected season (upserted into mlb_api_il_stints_2015_2026.csv).",
+        description="Fast MLB Stats API refresh of IL/DL placements, 60-day transfers, and body-part taxonomy for the selected season (upserted into mlb_api_il_stints.csv).",
         est_seconds=8,
         parallel_safe=True,
         requires_selenium=False,
         category="daily",
-        outputs=["data/injury/mlb_api_il_stints_2015_2026.csv"],
+        outputs=["data/injury/mlb_api_il_stints.csv"],
     ),
     TaskSpec(
         id="scrape_prospects",
@@ -165,7 +165,7 @@ TASKS: List[TaskSpec] = [
         parallel_safe=True,
         requires_selenium=False,
         category="full",
-        outputs=["data/prospect_data/prospects_2014_2026_with_top100.csv"],
+        outputs=["data/prospect_data/prospects_with_top100.csv"],
     ),
     TaskSpec(
         id="scrape_cots",
@@ -208,9 +208,9 @@ TASKS: List[TaskSpec] = [
         dependencies=["scrape_stats", "scrape_rosters"],
         est_seconds=45,
         outputs=[
-            "data/historic_mlb/mlb_batting_data_1950_2025_with_statcast.csv",
-            "data/historic_mlb/mlb_pitching_data_1950_2025_with_statcast.csv",
-            "data/historic_mlb/mlb_fielding_data_2000_2025_with_statcast.csv",
+            "data/historic_mlb/mlb_batting_with_statcast.csv",
+            "data/historic_mlb/mlb_pitching_with_statcast.csv",
+            "data/historic_mlb/mlb_fielding_with_statcast.csv",
         ],
     ),
 

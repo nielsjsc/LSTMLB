@@ -14,7 +14,7 @@ class BaserunningConfig:
     PREDICTION_METHOD = 'marcel'
 
     # Data configuration
-    DATA_FILE = '../data/historic_mlb/mlb_batting_data_1950_2025_with_statcast.csv'
+    DATA_FILE = '../data/historic_mlb/mlb_batting_with_statcast.csv'
     SCALER_FILE = 'data/baserunning_scaler.pkl'
     CHECKPOINT_DIR = './checkpoints'
     CHECKPOINT_FILE = 'baserunning_model.pth'

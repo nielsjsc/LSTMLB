@@ -38,8 +38,8 @@ logger = logging.getLogger(__name__)
 _ROOT = Path(__file__).resolve().parents[2]
 _MILB_PITCHERS_PATH = _ROOT / "data" / "MiLB" / "MiLB_Pitchers.csv"
 _MILB_HITTERS_PATH = _ROOT / "data" / "MiLB" / "MiLB_Hitters.csv"
-_MLB_PITCHING_PATH = _ROOT / "data" / "historic_mlb" / "mlb_pitching_data_1950_2025.csv"
-_MLB_BATTING_PATH = _ROOT / "data" / "historic_mlb" / "mlb_batting_data_1950_2025.csv"
+_MLB_PITCHING_PATH = _ROOT / "data" / "historic_mlb" / "mlb_pitching.csv"
+_MLB_BATTING_PATH = _ROOT / "data" / "historic_mlb" / "mlb_batting.csv"
 _PROSPECTS_PATH = _ROOT / "data" / "generated" / "MiLB" / "prospect_values.csv"
 
 _LEVEL_MAP = {"A": 1.0, "A+": 2.0, "AA": 3.0, "AAA": 4.0}

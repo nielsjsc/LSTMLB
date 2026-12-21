@@ -141,17 +141,17 @@ def calculate_fielding_rate_stats(df: pd.DataFrame) -> pd.DataFrame:
 def load_data(data_type: str, min_year: int, position_filter: List[str] = None) -> pd.DataFrame:
     """Load and filter data by type."""
     if data_type == 'batting':
-        path = DATA_DIR / "mlb_batting_data_1950_2025_with_statcast.csv"
+        path = DATA_DIR / "mlb_batting_with_statcast.csv"
         df = pd.read_csv(path, low_memory=False)
         df = df[(df['Season'] >= min_year) & (df['PA'] >= MIN_PA_BATTER)]
         logger.info(f"Loaded {len(df):,} batter-seasons")
     elif data_type == 'pitching':
-        path = DATA_DIR / "mlb_pitching_data_1950_2025_with_statcast.csv"
+        path = DATA_DIR / "mlb_pitching_with_statcast.csv"
         df = pd.read_csv(path, low_memory=False)
         df = df[(df['Season'] >= min_year) & (df['IP'] >= MIN_IP_PITCHER)]
         logger.info(f"Loaded {len(df):,} pitcher-seasons")
     elif data_type == 'fielding':
-        path = DATA_DIR / "mlb_fielding_data_2000_2025_with_statcast.csv"
+        path = DATA_DIR / "mlb_fielding_with_statcast.csv"
         df = pd.read_csv(path, low_memory=False)
         df = df[(df['Season'] >= min_year) & (df['Inn'] >= MIN_INN_FIELDER)]
         

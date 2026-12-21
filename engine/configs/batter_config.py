@@ -33,7 +33,7 @@ class BatterConfig:
     """
     
     # Data configuration
-    DATA_FILE = '../data/historic_mlb/mlb_batting_data_1950_2025_with_statcast.csv'
+    DATA_FILE = '../data/historic_mlb/mlb_batting_with_statcast.csv'
     
     
     OUTPUT_FILE = '../data/generated/pipeline/batter_predictions.csv'

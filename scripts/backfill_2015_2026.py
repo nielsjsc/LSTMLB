@@ -35,7 +35,7 @@ from scrapers.daily.ingest import (
     scrape_standard_stats,
     scrape_statcast,
 )
-from scrapers.daily.merge import STATCAST_FILES, STATCAST_YEAR_RANGE, rejoin_statcast
+from scrapers.daily.merge import STATCAST_FILES, rejoin_statcast
 
 logging.basicConfig(
     level=logging.INFO,
@@ -66,9 +66,9 @@ def scrape_all_years(years: list[int]) -> None:
 def assemble_master_mlb_files(years: list[int]) -> None:
     logger.info("=== Assembling 1950-2026 Master MLB CSVs (100%% mlbam_id) ===")
     specs = [
-        ("batting", ARCHIVE_DIR / "mlb_batting_1950_2014.csv", HISTORIC_DIR / "mlb_batting_data_1950_2025.csv", "mlb_batting_data_{y}_{y}.csv"),
-        ("pitching", ARCHIVE_DIR / "mlb_pitching_1950_2014.csv", HISTORIC_DIR / "mlb_pitching_data_1950_2025.csv", "mlb_pitching_data_{y}_{y}.csv"),
-        ("fielding", ARCHIVE_DIR / "mlb_fielding_2000_2014.csv", HISTORIC_DIR / "mlb_fielding_data_2000_2025.csv", "mlb_fielding_data_{y}_{y}.csv"),
+        ("batting", ARCHIVE_DIR / "mlb_batting_1950_2014.csv", HISTORIC_DIR / "mlb_batting.csv", "mlb_batting_data_{y}_{y}.csv"),
+        ("pitching", ARCHIVE_DIR / "mlb_pitching_1950_2014.csv", HISTORIC_DIR / "mlb_pitching.csv", "mlb_pitching_data_{y}_{y}.csv"),
+        ("fielding", ARCHIVE_DIR / "mlb_fielding_2000_2014.csv", HISTORIC_DIR / "mlb_fielding.csv", "mlb_fielding_data_{y}_{y}.csv"),
     ]
     for name, arch_path, out_path, pat in specs:
         frames = [pd.read_csv(arch_path, low_memory=False)]
@@ -114,11 +114,7 @@ def assemble_cumulative_statcast(years: list[int]) -> None:
         if not frames:
             logger.warning("  No files found for statcast %s", name)
             continue
-        out_path = (
-            STATCAST_DIR / f"{stem}.csv"
-            if name == "baserunning"
-            else STATCAST_DIR / f"{stem}_{STATCAST_YEAR_RANGE}.csv"
-        )
+        out_path = STATCAST_DIR / f"{stem}.csv"
         out = pd.concat(frames, ignore_index=True, sort=False)
         out.to_csv(out_path, index=False)
         logger.info("  ✓ %s -> %s (%d rows)", name, out_path.name, len(out))

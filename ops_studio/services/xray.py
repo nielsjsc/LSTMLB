@@ -182,17 +182,17 @@ def get_player_xray(mlbam_id: int) -> Dict[str, Any]:
 
     # Layer 2: Raw Historic CSVs
     hist_bat = _load_csv_for_player(
-        HISTORIC_DIR / "mlb_batting_data_1950_2025_with_statcast.csv",
+        HISTORIC_DIR / "mlb_batting_with_statcast.csv",
         mlbam_id,
         ["mlbam_id", "Season", "Team", "Age", "G", "PA", "HR", "SB", "BB%", "K%", "wOBA", "wRC+", "WAR"],
     )
     hist_pit = _load_csv_for_player(
-        HISTORIC_DIR / "mlb_pitching_data_1950_2025_with_statcast.csv",
+        HISTORIC_DIR / "mlb_pitching_with_statcast.csv",
         mlbam_id,
         ["mlbam_id", "Season", "Team", "Age", "G", "GS", "IP", "ERA", "FIP", "K%", "BB%", "WAR", "sc_ff_avg_speed"],
     )
     hist_fld = _load_csv_for_player(
-        HISTORIC_DIR / "mlb_fielding_data_2000_2025_with_statcast.csv",
+        HISTORIC_DIR / "mlb_fielding_with_statcast.csv",
         mlbam_id,
         ["mlbam_id", "Season", "Team", "Pos", "G", "Inn", "OAA", "Def", "sc_total_runs", "sc_range_runs", "sc_arm_runs"],
     )

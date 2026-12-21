@@ -16,7 +16,7 @@ class DefenseInfieldHistoricalConfig:
     """LSTM config for historical infield defense — UZR/150 based."""
 
     # ── Data ──────────────────────────────────────────────────────────────────
-    DATA_FILE = '../data/historic_mlb/mlb_fielding_data_2000_2025_with_statcast.csv'
+    DATA_FILE = '../data/historic_mlb/mlb_fielding_with_statcast.csv'
     SCALER_FILE = 'data/defense_infield_historical_pretrain_scaler.pkl'
     CHECKPOINT_DIR = './checkpoints/historical'
     CHECKPOINT_FILE = 'IF_fielding_historical.pth'

@@ -2,7 +2,7 @@
 import pandas as pd
 import numpy as np
 
-pit = pd.read_csv("data/historic_mlb/mlb_pitching_data_1950_2025.csv", low_memory=False)
+pit = pd.read_csv("data/historic_mlb/mlb_pitching.csv", low_memory=False)
 
 def analyze_role(df, role_name, gs_min, gs_max, ip_min):
     sub = df[(df["Season"] >= 2014) & (df["Season"] != 2020)].copy()

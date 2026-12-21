@@ -3,7 +3,7 @@ import pandas as pd
 import numpy as np
 
 df = pd.read_csv("data/injury/fangraphs_injury_data.csv")
-pit = pd.read_csv("data/historic_mlb/mlb_pitching_data_1950_2025.csv", low_memory=False)
+pit = pd.read_csv("data/historic_mlb/mlb_pitching.csv", low_memory=False)
 
 # ── Build per-pitcher-season injury summary ──────────────────────────────
 inj = df[df["position"].isin(["SP", "RP", "SP/RP", "RP/SP"])].copy()

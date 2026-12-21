@@ -88,7 +88,7 @@ def _find_latest_preseason(directory: Path) -> Optional[Path]:
 # Single source of truth for every data file the loader touches.
 # All paths relative to the project root (LSTMLB/).
 
-PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent.parent.parent
+from engine.paths import MLB_FIELDING_STATCAST_CSV, PROJECT_ROOT, STATCAST_FILES
 
 DATA_PATHS: Dict[str, Path] = {
     # ── Generated / processed ─────────────────────────────────────────
@@ -102,11 +102,11 @@ DATA_PATHS: Dict[str, Path] = {
     "milb_pitchers": PROJECT_ROOT / "data" / "MiLB" / "MiLB_Pitchers.csv",
     # ── Supplementary (migrated from lazy-loaded CSVs) ────────────────
     "trade_value_history": PROJECT_ROOT / "data" / "generated" / "value_by_year" / "trade_value_history.csv",
-    "statcast_batter":     PROJECT_ROOT / "data" / "statcast" / "statcast_batter_expected_stats_2015_2025.csv",
-    "statcast_pitcher":    PROJECT_ROOT / "data" / "statcast" / "statcast_pitcher_expected_stats_2015_2025.csv",
+    "statcast_batter":     STATCAST_FILES["batter_expected"],
+    "statcast_pitcher":    STATCAST_FILES["pitcher_expected"],
     "spotrac_transactions": PROJECT_ROOT / "data" / "salary" / "spotrac_transactions.csv",
     # ── Fielding ───────────────────────────────────────────────────
-    "fielding_historical": PROJECT_ROOT / "data" / "historic_mlb" / "mlb_fielding_data_2000_2025_with_statcast.csv",
+    "fielding_historical": MLB_FIELDING_STATCAST_CSV,
     "fielding_projections": PROJECT_ROOT / "data" / "generated" / "value_by_year" / "fielding_projections_complete.csv",
     # ── Multi-team MLB splits ──────────────────────────────────────
     "mlb_team_splits": PROJECT_ROOT / "data" / "historic_mlb" / "mlb_team_split_stats.csv",

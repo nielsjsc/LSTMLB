@@ -1814,8 +1814,8 @@ def _get_primary_batter_ids(cutoff_year: int) -> Set[int]:
 
     data_dir = Path(__file__).resolve().parents[2] / 'data' / 'historic_mlb'
     cand_files = [
-        data_dir / 'mlb_batting_data_1950_2025_with_statcast.csv',
-        data_dir / 'mlb_batting_data_1950_2025.csv',
+        data_dir / 'mlb_batting_with_statcast.csv',
+        data_dir / 'mlb_batting.csv',
     ]
     b_ids: Set[int] = set()
     for p in cand_files:

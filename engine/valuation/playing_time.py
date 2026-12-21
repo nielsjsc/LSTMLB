@@ -33,10 +33,10 @@ logger = logging.getLogger(__name__)
 
 # ── Paths ────────────────────────────────────────────────────────────────────
 _ROOT = Path(__file__).resolve().parent.parent.parent
-_HIST_PITCHING_SC = _ROOT / "data" / "historic_mlb" / "mlb_pitching_data_1950_2025_with_statcast.csv"
-_HIST_BATTING_SC = _ROOT / "data" / "historic_mlb" / "mlb_batting_data_1950_2025_with_statcast.csv"
-_HIST_PITCHING = _HIST_PITCHING_SC if _HIST_PITCHING_SC.exists() else (_ROOT / "data" / "historic_mlb" / "mlb_pitching_data_1950_2025.csv")
-_HIST_BATTING = _HIST_BATTING_SC if _HIST_BATTING_SC.exists() else (_ROOT / "data" / "historic_mlb" / "mlb_batting_data_1950_2025.csv")
+_HIST_PITCHING_SC = _ROOT / "data" / "historic_mlb" / "mlb_pitching_with_statcast.csv"
+_HIST_BATTING_SC = _ROOT / "data" / "historic_mlb" / "mlb_batting_with_statcast.csv"
+_HIST_PITCHING = _HIST_PITCHING_SC if _HIST_PITCHING_SC.exists() else (_ROOT / "data" / "historic_mlb" / "mlb_pitching.csv")
+_HIST_BATTING = _HIST_BATTING_SC if _HIST_BATTING_SC.exists() else (_ROOT / "data" / "historic_mlb" / "mlb_batting.csv")
 _INJURY_CSV = _ROOT / "data" / "injury" / "fangraphs_injury_data.csv"
 
 # ── Season length ────────────────────────────────────────────────────────────

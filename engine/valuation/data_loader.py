@@ -154,13 +154,13 @@ def merge_prediction_data(
 
 def load_historical_data() -> Tuple[pd.DataFrame, pd.DataFrame]:
     """Load historical MLB batting and pitching leaderboards (preferring `_with_statcast`)."""
-    batting_file = HISTORIC_MLB_DIR / "mlb_batting_data_1950_2025_with_statcast.csv"
-    pitching_file = HISTORIC_MLB_DIR / "mlb_pitching_data_1950_2025_with_statcast.csv"
+    batting_file = HISTORIC_MLB_DIR / "mlb_batting_with_statcast.csv"
+    pitching_file = HISTORIC_MLB_DIR / "mlb_pitching_with_statcast.csv"
 
     if not batting_file.exists():
-        batting_file = HISTORIC_MLB_DIR / "mlb_batting_data_1950_2025.csv"
+        batting_file = HISTORIC_MLB_DIR / "mlb_batting.csv"
     if not pitching_file.exists():
-        pitching_file = HISTORIC_MLB_DIR / "mlb_pitching_data_1950_2025.csv"
+        pitching_file = HISTORIC_MLB_DIR / "mlb_pitching.csv"
 
     batting_history = pd.read_csv(batting_file, low_memory=False)
     pitching_history = pd.read_csv(pitching_file, low_memory=False)

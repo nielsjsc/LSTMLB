@@ -18,7 +18,17 @@ import math
 from enum import Enum
 from pathlib import Path
 
-from engine.paths import DATA_DIR as _DATA_DIR, ENGINE_DIR as _ENGINE_DIR, PROJECT_ROOT as _PROJECT_ROOT
+from engine.paths import (
+    DATA_DIR as _DATA_DIR,
+    ENGINE_DIR as _ENGINE_DIR,
+    MLB_BATTING_CSV as _MLB_BATTING_CSV,
+    MLB_BATTING_STATCAST_CSV as _MLB_BATTING_STATCAST_CSV,
+    MLB_FIELDING_STATCAST_CSV as _MLB_FIELDING_STATCAST_CSV,
+    MLB_PITCHING_CSV as _MLB_PITCHING_CSV,
+    MLB_PITCHING_STATCAST_CSV as _MLB_PITCHING_STATCAST_CSV,
+    PROJECT_ROOT as _PROJECT_ROOT,
+    PROSPECTS_CSV as _PROSPECTS_CSV,
+)
 from engine.projections.park_factors import PARK_FACTORS_5YR, TEAM_CODE_ALIASES, get_park_factor  # noqa: F401
 
 CURRENT_YEAR = 2026
@@ -59,17 +69,17 @@ class Paths:
     ROSTER_FILE = ROSTER_DIR / "current_rosters.csv"
     SALARY_FILE = SALARY_DIR / "mlb_salary_data.csv"
     UNIVERSAL_SALARY_FILE = SALARY_DIR / "universal_salary.csv"
-    PROSPECT_FILE = PROSPECT_DIR / "prospects_2014_2026_with_top100.csv"
+    PROSPECT_FILE = _PROSPECTS_CSV
     PROSPECT_VALUES_FILE = MILB_GENERATED_DIR / "prospect_values.csv"
     VALUATION_CALIBRATION_FILE = GENERATED_DIR / "valuation_calibration.json"
 
     # Historical trade-value pipeline paths
     COTS_BY_YEAR_DIR = SALARY_DIR / "by_year"
-    HISTORIC_BATTING_FILE = HISTORIC_MLB_DIR / "mlb_batting_data_1950_2025_with_statcast.csv"
-    HISTORIC_PITCHING_FILE = HISTORIC_MLB_DIR / "mlb_pitching_data_1950_2025_with_statcast.csv"
-    HISTORIC_BATTING_FILE_CLASSIC = HISTORIC_MLB_DIR / "mlb_batting_data_1950_2025.csv"
-    HISTORIC_PITCHING_FILE_CLASSIC = HISTORIC_MLB_DIR / "mlb_pitching_data_1950_2025.csv"
-    HISTORIC_FIELDING_FILE = HISTORIC_MLB_DIR / "mlb_fielding_data_2000_2025_with_statcast.csv"
+    HISTORIC_BATTING_FILE = _MLB_BATTING_STATCAST_CSV
+    HISTORIC_PITCHING_FILE = _MLB_PITCHING_STATCAST_CSV
+    HISTORIC_BATTING_FILE_CLASSIC = _MLB_BATTING_CSV
+    HISTORIC_PITCHING_FILE_CLASSIC = _MLB_PITCHING_CSV
+    HISTORIC_FIELDING_FILE = _MLB_FIELDING_STATCAST_CSV
     CROSSWALK_FILE = GENERATED_DIR / "player_id_crosswalk.csv"
     PLAYER_VALUES_FILE = OUTPUT_DIR / "player_values_complete.csv"
     SPOTRAC_TRANSACTIONS_FILE = SALARY_DIR / "spotrac_transactions.csv"

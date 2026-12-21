@@ -343,7 +343,7 @@ if __name__ == '__main__':
     print("DERIVING FIELDING AGING CURVES")
     print("=" * 60)
     
-    fielding_df = pd.read_csv('../data/historic_mlb/mlb_fielding_data_2000_2025_with_statcast.csv')
+    fielding_df = pd.read_csv('../data/historic_mlb/mlb_fielding_with_statcast.csv')
     fielding_df = calculate_rate_stats(fielding_df)
     fielding_curves = derive_fielding_aging_curves(fielding_df, min_inn=200)
     
@@ -351,7 +351,7 @@ if __name__ == '__main__':
     print("DERIVING BASERUNNING AGING CURVES")
     print("=" * 60)
     
-    batting_df = pd.read_csv('../data/historic_mlb/mlb_batting_data_1950_2025_with_statcast.csv')
+    batting_df = pd.read_csv('../data/historic_mlb/mlb_batting_with_statcast.csv')
     batting_df = calculate_rate_stats(batting_df)
     # Only use statcast era for baserunning (sc_ columns)
     batting_statcast = batting_df[batting_df['Season'] >= 2016].copy()
@@ -367,7 +367,7 @@ if __name__ == '__main__':
     print("DERIVING PITCHING AGING CURVES")
     print("=" * 60)
 
-    pitching_df = pd.read_csv('../data/historic_mlb/mlb_pitching_data_1950_2025_with_statcast.csv')
+    pitching_df = pd.read_csv('../data/historic_mlb/mlb_pitching_with_statcast.csv')
     pitching_df = calculate_rate_stats(pitching_df)
     pitching_curves = derive_pitching_aging_curves(pitching_df, min_ip=50)
     
@@ -387,10 +387,10 @@ if __name__ == '__main__':
             'baserunning_min_pairs_per_age': 15,
             'batting_min_pairs_per_age': 30,
             'pitching_min_pairs_per_age': 20,
-            'fielding_data_source': 'mlb_fielding_data_2000_2025_with_statcast.csv',
-            'baserunning_data_source': 'mlb_batting_data_1950_2025_with_statcast.csv (2016+)',
-            'batting_data_source': 'mlb_batting_data_1950_2025_with_statcast.csv',
-            'pitching_data_source': 'mlb_pitching_data_1950_2025_with_statcast.csv',
+            'fielding_data_source': 'mlb_fielding_with_statcast.csv',
+            'baserunning_data_source': 'mlb_batting_with_statcast.csv (2016+)',
+            'batting_data_source': 'mlb_batting_with_statcast.csv',
+            'pitching_data_source': 'mlb_pitching_with_statcast.csv',
         }
     }
     

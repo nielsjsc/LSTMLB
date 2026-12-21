@@ -199,7 +199,7 @@ export default function PlayerXRay({ initialPlayerId, onEditOverride }: Props) {
           {/* Layer 2: Raw Historic CSVs */}
           <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm space-y-4">
             <h3 className="text-xs font-bold uppercase tracking-wider text-[#0C2340] flex items-center gap-1.5">
-              <FileSpreadsheet className="w-4 h-4 text-sky-600" /> Layer 2 · Raw Historic CSVs (`mlb_*_1950_2025_with_statcast.csv`)
+              <FileSpreadsheet className="w-4 h-4 text-sky-600" /> Layer 2 · Raw Historic CSVs (`mlb_*_with_statcast.csv`)
             </h3>
             {data.historic.pitching.length > 0 && (
               <div>

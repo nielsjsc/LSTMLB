@@ -488,7 +488,7 @@ def _load_batter_il_phi_map() -> Dict[Tuple[int, int], float]:
     if _IL_PHI_CACHE is not None:
         return _IL_PHI_CACHE
     phi_map: Dict[Tuple[int, int], float] = {}
-    il_path = Path(__file__).resolve().parents[2] / "data" / "injury" / "mlb_api_il_stints_2015_2026.csv"
+    from engine.paths import MLB_IL_STINTS_CSV as il_path
     if il_path.exists():
         try:
             il_df = pd.read_csv(il_path)

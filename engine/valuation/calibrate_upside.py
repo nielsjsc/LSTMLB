@@ -33,8 +33,8 @@ from engine.paths import DATA_DIR, DB_PATH, PROJECT_ROOT as ROOT_DIR
 from engine.projections.player_utils import parse_fv_grade
 from engine.valuation.config import Config
 
-BAT_CSV = DATA_DIR / "historic_mlb" / "mlb_batting_data_1950_2025.csv"
-PIT_CSV = DATA_DIR / "historic_mlb" / "mlb_pitching_data_1950_2025.csv"
+BAT_CSV = DATA_DIR / "historic_mlb" / "mlb_batting.csv"
+PIT_CSV = DATA_DIR / "historic_mlb" / "mlb_pitching.csv"
 OUT_JSON = DATA_DIR / "generated" / "upside_calibration.json"
 
 Z_90 = 1.2815515655446004  # Phi^{-1}(0.90)
