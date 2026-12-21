@@ -212,7 +212,7 @@ WORKERS = int(os.getenv("WEB_CONCURRENCY", 4))
 FRONTEND_URL = os.getenv("FRONTEND_URL", "http://localhost:5173")
 
 app = FastAPI(
-    title="LongBall API",
+    title="BaseballValues API",
     description="API for baseball projections and trade analysis",
     version="1.0.0",
     lifespan=lifespan,
@@ -272,7 +272,7 @@ app.include_router(admin.router, prefix="/admin", tags=["admin"])
 @app.get("/")
 async def root():
     return {
-        "message": "LongBall API",
+        "message": "BaseballValues API",
         "version": "1.0.0",
         "status": "active",
         "timestamp": datetime.now().isoformat()

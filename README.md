@@ -74,32 +74,38 @@ Every controlled player is simulated across **1,000 deterministic career paths**
 ## Repository Layout & Quick Start
 
 ```text
-auto_train_models/
-├── core/                 # Causal Kalman, MiLB ensemble, Marcel FRV/BsR, park & position profiles
-├── value_determination/  # Config, playing time, fWAR, 1,000-path Monte Carlo, prospects, pipelines
-└── scripts/              # predict_models.py CLI
+engine/
+├── paths.py              # Single source of truth for repo/data/DB paths
+├── projections/          # Causal Kalman, MiLB ensemble, Marcel FRV/BsR, V3 batter spread, park & position profiles
+├── valuation/            # Config, playing time, fWAR, 1,000-path Monte Carlo, prospects, pipelines
+├── cli/                  # predict.py, run_daily_values.py, run_valuation.py
+├── configs/              # Per-model stat & feature configs
+└── analysis/             # Aging curves & calibration scripts
+ops_studio/               # Local BaseballValues Data Ops Studio (FastAPI + React)
+scripts/                  # Standalone utility & API scrapers (IL stints, WS champions, park factors)
 web-app/
-├── backend/              # FastAPI + SQLAlchemy API
+├── backend/              # FastAPI + SQLAlchemy API (baseballvalues.db)
 └── frontend/             # React 18 + TypeScript + Vite + TailwindCSS
 docs/methodology.md       # Full mathematical specification & 6 worked player examples
-tests/test_v2_valuation.py
+tests/test_valuation.py
 ```
 
 ```bash
-# 1. Install dependencies
+# 1. Install dependencies & editable engine package
 python -m venv .venv
 pip install -r requirements.txt
+pip install -e . --no-deps --no-build-isolation
 
 # 2. Generate 15-year projections (2026 cutoff)
-python auto_train_models/scripts/predict_models.py --model-type batter --cutoff-year 2026
-python auto_train_models/scripts/predict_models.py --model-type pitcher --cutoff-year 2026
-python auto_train_models/scripts/predict_models.py --model-type fielding --cutoff-year 2026
+python -m engine.cli.predict --model-type batter --cutoff-year 2026
+python -m engine.cli.predict --model-type pitcher --cutoff-year 2026
+python -m engine.cli.predict --model-type fielding --cutoff-year 2026
 
 # 3. Run full ROS valuation pipeline
-python -c "import sys; sys.path.insert(0, 'auto_train_models'); from value_determination.pipelines.valuation_pipeline import run_valuation_pipeline; run_valuation_pipeline(mode='ros')"
+python -m engine.cli.run_daily_values
 
 # 4. Run verification tests
-python -m unittest discover -s tests -p "test_v2_valuation.py" -v
+python -m unittest discover -s tests -p "*.py" -v
 
 # 5. Run the web app locally
 cd web-app/backend && uvicorn app.main:app --reload

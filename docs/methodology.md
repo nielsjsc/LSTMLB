@@ -19,11 +19,11 @@ flowchart TD
 
 ---
 
-## 2. Projection Engine (`auto_train_models/core/`)
+## 2. Projection Engine (`engine/projections/`)
 
 ### 2.1 Era-Neutral Centering & Upstream Park Neutralization
 - **Era Centering:** Every historical MLB season is centered against its league-year mean (`d_{i,t} = y_{i,t} - \bar{y}_t`) before entering the Kalman filter so dead-ball, juiced-ball (2019), and modern run environments share a stationary scale.
-- **Upstream Park Neutralization (`causal_kalman_projections.py`):** Historical batting `ISO`, `BABIP`, and `HR/FB` are divided unconditionally by Baseball Savant residual park factors `get_woba_residual_factor(Team)` from `core/park_factors.py` (including Sutter Health Park `'ATH': 109`, Coors Field `'COL': 112`, T-Mobile Park `'SEA': 94`). Because Causal Kalman outputs are park-neutral, `war_engine.py` computes `wRC+` and batting runs directly without double-adjusting (`ENABLE_PARK_FACTOR_ADJUSTMENT = False`).
+- **Upstream Park Neutralization (`causal_kalman.py`):** Historical batting `ISO`, `BABIP`, and `HR/FB` are divided unconditionally by Baseball Savant residual park factors `get_woba_residual_factor(Team)` from `engine/projections/park_factors.py` (including Sutter Health Park `'ATH': 109`, Coors Field `'COL': 112`, T-Mobile Park `'SEA': 94`). Because Causal Kalman outputs are park-neutral, `war_engine.py` computes `wRC+` and batting runs directly without double-adjusting (`ENABLE_PARK_FACTOR_ADJUSTMENT = False`).
 
 ### 2.2 Hierarchical Fay-Herriot Priors & Student-t Robust Kalman Filter
 - **Fay-Herriot Prior:** Each player initializes at debut from a hierarchical prior conditioned on scouting peak `FV` and age:
@@ -47,13 +47,13 @@ flowchart TD
   - Pitchers: $\kappa = 0.850 + 0.135 \cdot \text{clip}(\text{c\_ip} / V_{\text{stab}}, 0, 1)$ with $V_{\text{stab}} = 350\text{ IP}$ (SP) / $140\text{ IP}$ (RP).
 
 ### 2.4 Fielding, Baserunning, Position Profiles & Playing Time
-- **Marcel Fielding (`marcel_projections.py`):** 5/4/3 season weighting with Statcast reliability shrinkage (`OAA`, framing, arm, blocking) plus an additional **`0.65x`** reliability multiplier when `len(seasons_data) == 1` so single-season rookies do not lock in extreme `Fld` runs for 6–8 years.
+- **Marcel Fielding (`projection_engine.py`):** 5/4/3 season weighting with Statcast reliability shrinkage (`OAA`, framing, arm, blocking) plus an additional **`0.65x`** reliability multiplier when `len(seasons_data) == 1` so single-season rookies do not lock in extreme `Fld` runs for 6–8 years.
 - **`G`-Based Injury-Aware Position Profiles (`position_profiles.py`):** Trailing 1–2 qualifying seasons blended `0.65 / 0.35`, with duplicate `(mlbam_id, Season, Pos)` rows deduplicated. DH games are inferred via fielding **games played (`G`)** (`dh_games = max(0, total_games - total_field_g)`) while field splits weight by `GS`. For young primary defenders (`Age <= 26.5`, primary pos not in `{C, 1B, DH}`, defensive share `>= 45%`, `DH > 12%`) with `il_days >= 20` or `total_games <= 105`, temporary injury-DH inflation regresses toward `10%`: `new_dh = 0.10 + 0.15 * (dh - 0.10)`.
 - **Individualized Playing Time (`playing_time.py`):** Combines 3-year revealed usage, durability recovery, catcher workload rules, and 1-season rookie caps (`515 PA` for `FV <= 45` / unranked; `635 PA` general) with no league-wide conservation distortion.
 
 ---
 
-## 3. Market Pricing & Monte Carlo Valuation (`auto_train_models/value_determination/`)
+## 3. Market Pricing & Monte Carlo Valuation (`engine/valuation/`)
 
 ### 3.1 Asymmetric Hedonic `W_econ` & Analytical `softplus` Contender S-Curve
 For batters, open-market pricing rewards offense at `1.0x`, discounts positive glove-only value (`0.72x` `Pos` non-`C`, `0.85x` `Pos` primary `C`, `0.55x` `Fld`), and applies `0.80x` to negative defensive/DH adjustments:
@@ -73,7 +73,7 @@ This pays a modest depth floor (`m0`) below `2.0 WAR`, ramps steeply through the
 | FIP / Dominance Kicker | — | `+\$1.45M` per run below `4.05 FIP` above `2.00 WAR` | `+\$4.0M` per run below `3.75 FIP` (gated `0.30 -> 0.75 WAR`) |
 | Two-Way (`SP/DH`) | Priced on `max(Batter, SP)` with smooth `c1` shift `0.75 * clip(min(WAR_bat, WAR_pit) / 1.5, 0, 1)` and pitching-only `FIP` kicker | | |
 
-### 3.2 1,000-Path Vectorized Monte Carlo (`monte_carlo_valuation.py`, `SEED = 42`)
+### 3.2 1,000-Path Vectorized Monte Carlo (`monte_carlo.py`, `SEED = 42`)
 - **Strict Mean Alignment:** `career_prior` mean overwrite is disabled (`alpha0 = 0.0`). Simulated expected WAR matches displayed projected WAR.
 - **Empirical Permanent Variance Share (`w_perm`, 2015–2026 ICC study):**
   - Batters: `0.54` through age 28, tapering linearly to `0.44` at age 34.
@@ -86,7 +86,7 @@ This pays a modest depth floor (`m0`) below `2.0 WAR`, ramps steeply through the
   - **Exact Empirical Martingale Shift:** For mixture-active players, `m_loc` is solved directly on simulated draws via 12 vectorized Newton-Raphson iterations so `mean(max(m + Z, 0)) == mu_+` to machine precision.
 - **Low-FV Unproven Skew Calibration:** For unproven players (`<= 52.5 FV` / unranked, blended by `unproven_w`), `sig_up` scales down (`0.55x -> 1.0x`) and `sig_dn` scales up (`1.12x -> 1.0x`) across `FV 45 -> 55` to reflect empirical downside skew.
 - **Endogenous Washout (`0.0x`):** Non-guaranteed pre-arb/unproven paths that finish below threshold (`1.15 WAR` Bat/SP, `0.40 WAR` RP) for two consecutive seasons suffer permanent `0.0x` DFA/demotion washout.
-- **V3 Continuous Batter Offensive Distributions (`v3_distributional_batters.py`):**
+- **V3 Continuous Batter Offensive Distributions (`batter_spread.py`):**
   - Batter Kalman filter uses validated `ν = 15.0` Student-t df, `q² ∈ [0.06, 0.12] · cov1`, and Stage-1 MLB Stats API IL observation-noise inflation (`φ = 1 + 0.5 · excess`).
   - **Kalman Means + Zero-Mean V3 Uncertainty Spread:** Projected batter means (`K%`, `BB%`, `ISO`, `BABIP`, `HR/FB`, `wOBA`, `wRC+`) come directly from the injury-weighted Causal Kalman + Joint Ridge DAG + MiLB ensemble (`ν = 15`, `q² ∈ [0.06, 0.12]`, `φ = 0.5`). Strictly for Monte Carlo uncertainty spread, a causal 50/50 `QuantileRegressor(α=0.008)` + `HistGradientBoostingRegressor(depth=4, leaf=22)` residual ensemble predicts monotone non-crossing park-neutral `wRC+` quantiles (`q05..q95`; `79.8%` overall / `78.9%` young-prospect `[q10, q90]` coverage), centered strictly to zero mean (`F_i^{-1}(u) - mean_v3_i`) around each batter's Kalman mean.
   - Inside Monte Carlo, each batter path draws `u ~ Uniform(0.01, 0.99)` through the PCHIP `[0.05, 0.95]` + monotone linear-tail inverse CDF (`delta_bat_war = (delta_wrc / 100) * 0.117 * PA / 9.774`) plus zero-mean permanent defensive uncertainty (`0.35 * pt_full`) and transitory `AR(1)` (`ρ = 0.75`), completely replacing legacy batter `upside_calibration.json` and 3-regime Boom/Bust heuristics (with exact Newton-Raphson Martingale calibration).

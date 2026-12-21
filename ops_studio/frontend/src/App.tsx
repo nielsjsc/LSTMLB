@@ -289,7 +289,7 @@ export default function App() {
                 <div>
                   <h4 className="font-semibold text-slate-900 mb-1">Local First, Prod Explicit</h4>
                   <p className="text-slate-600">
-                    All tasks write to <code>longball_local.db</code> first. Production (<code>\\Nielsthinkpad</code>) only updates via blue-green hot-swap when <strong>Push DB to Production Server</strong> is selected.
+                    All tasks write to <code>baseballvalues.db</code> first. Production (<code>\\Nielsthinkpad</code>) only updates via blue-green hot-swap when <strong>Push DB to Production Server</strong> is selected.
                   </p>
                 </div>
                 <div>

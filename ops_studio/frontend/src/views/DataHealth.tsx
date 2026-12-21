@@ -293,7 +293,7 @@ export default function DataHealth() {
               <ShieldCheck className="w-4 h-4 text-emerald-600" /> Data-Quality Gate & V2 Valuation Unit Tests
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              Runs strict DB invariants on `longball_local.db` + all 9 valuation unit tests.
+              Runs strict DB invariants on `baseballvalues.db` + all 9 valuation unit tests.
             </p>
           </div>
           <button

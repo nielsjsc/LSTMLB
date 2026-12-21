@@ -119,9 +119,10 @@ class TestOpsStudioAndGuardrails(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmp:
             tdir = Path(tmp)
-            db1 = tdir / "longball_20261208_010000.db"
-            db2 = tdir / "longball_20261208_020000.db"
-            for db_file, marker in ((db1, "v1"), (db2, "v2")):
+            legacy_db = tdir / "longball_20261207_010000.db"
+            db1 = tdir / "baseballvalues_20261208_010000.db"
+            db2 = tdir / "baseballvalues_20261208_020000.db"
+            for db_file, marker in ((legacy_db, "v0"), (db1, "v1"), (db2, "v2")):
                 c = sqlite3.connect(str(db_file))
                 c.execute("CREATE TABLE meta (ver TEXT)")
                 c.execute("INSERT INTO meta VALUES (?)", (marker,))
@@ -141,6 +142,8 @@ class TestOpsStudioAndGuardrails(unittest.TestCase):
                 self.assertTrue(db_mod.check_and_reload_sqlite(force=True))
                 with db_mod.SessionLocal() as s:
                     self.assertEqual(s.execute(sa_text("SELECT ver FROM meta")).scalar(), "v2")
+                # Legacy longball_20*.db should be auto-pruned when > 2 snapshots exist
+                self.assertFalse(legacy_db.exists())
             finally:
                 db_mod.engine.dispose()
                 db_mod.BACKEND_DIR = orig_dir

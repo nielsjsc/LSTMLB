@@ -317,7 +317,7 @@ export default function PlayerXRay({ initialPlayerId, onEditOverride }: Props) {
 
             <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm space-y-3">
               <h3 className="text-xs font-bold uppercase tracking-wider text-[#0C2340] flex items-center gap-1.5">
-                <Database className="w-4 h-4 text-emerald-600" /> Layer 6 · Final SQLite DB (`longball_local.db` ROS)
+                <Database className="w-4 h-4 text-emerald-600" /> Layer 6 · Final SQLite DB (`baseballvalues.db` ROS)
               </h3>
               <DataTable
                 rows={data.db_ros}

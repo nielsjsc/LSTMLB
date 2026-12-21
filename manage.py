@@ -59,12 +59,11 @@ def run_step(label: str, cmd: List[str], cwd: Path = PROJECT_ROOT, extra_env: Di
 
 
 def cmd_check(strict: bool = True) -> None:
-    env = {"PYTHONPATH": str(PROJECT_ROOT / "auto_train_models")}
-    gate_cmd = [PYTHON, "-m", "value_determination.validate_data_quality"]
+    gate_cmd = [PYTHON, "-m", "engine.valuation.validate_data_quality"]
     if strict:
         gate_cmd.append("--strict")
-    run_step("Data-quality validation gate", gate_cmd, extra_env=env)
-    run_step("V2 valuation unit tests (9 tests)", [PYTHON, str(PROJECT_ROOT / "tests" / "test_v2_valuation.py")], extra_env=env)
+    run_step("Data-quality validation gate", gate_cmd)
+    run_step("Valuation unit tests (9 tests)", [PYTHON, str(PROJECT_ROOT / "tests" / "test_valuation.py")])
 
 
 def cmd_db_reload() -> None:
@@ -78,14 +77,13 @@ def cmd_db_reload() -> None:
 def cmd_ros_value() -> None:
     run_step(
         "Daily ROS valuation (applies config/contract_overrides.yaml)",
-        [PYTHON, "run_daily_values.py"],
-        cwd=PROJECT_ROOT / "auto_train_models",
+        [PYTHON, "-m", "engine.cli.run_daily_values"],
     )
 
 
 def cmd_push() -> None:
     run_step(
-        "Push longball_local.db to production server",
+        "Push baseballvalues.db to production server",
         [PYTHON, str(PROJECT_ROOT / "scrapers" / "daily_pipeline.py"), "--push"],
     )
 
@@ -106,8 +104,7 @@ def cmd_daily(args: argparse.Namespace, cfg: Dict[str, Any]) -> None:
         cutoff = int(cfg.get("season", {}).get("current_year", 2026))
         run_step(
             f"Phase 2: Refresh all projection models (cutoff={cutoff})",
-            [PYTHON, "scripts/predict_models.py", "--model-type", "all", "--cutoff-year", str(cutoff)],
-            cwd=PROJECT_ROOT / "auto_train_models",
+            [PYTHON, "-m", "engine.cli.predict", "--model-type", "all", "--cutoff-year", str(cutoff)],
         )
 
     if daily_cfg.get("run_preseason_on_daily", False):
@@ -137,8 +134,7 @@ def cmd_apply_overrides(args: argparse.Namespace, cfg: Dict[str, Any]) -> None:
 def cmd_rebuild_all(args: argparse.Namespace, cfg: Dict[str, Any]) -> None:
     run_step(
         "Preseason value determination",
-        [PYTHON, "run_value_determination.py"],
-        cwd=PROJECT_ROOT / "auto_train_models",
+        [PYTHON, "-m", "engine.cli.run_valuation"],
     )
     cmd_ros_value()
     cmd_db_reload()

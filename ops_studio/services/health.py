@@ -15,13 +15,13 @@ from typing import Any, Dict, List, Optional
 
 import pandas as pd
 
-from ..engine.registry import AUTO_TRAIN_DIR, DATA_DIR, PROJECT_ROOT
+from engine.paths import DB_PATH
+from ..engine.registry import DATA_DIR, PROJECT_ROOT
 
 HISTORIC_DIR = DATA_DIR / "historic_mlb"
 STATCAST_DIR = DATA_DIR / "statcast"
 MILB_DIR = DATA_DIR / "MiLB"
-DB_PATH = PROJECT_ROOT / "web-app" / "backend" / "longball_local.db"
-REMOTE_DB = Path(r"\\Nielsthinkpad\lstmlb\web-app\backend\longball_local.db")
+REMOTE_DB = Path(r"\\Nielsthinkpad\lstmlb\web-app\backend\baseballvalues.db")
 
 DATASET_CONFIGS: Dict[str, Dict[str, Any]] = {
     "mlb_batting": {
@@ -457,19 +457,15 @@ def list_backups_with_diff(dataset_key: str, season: int, limit: int = 12) -> Di
 
 
 def run_quality_suite() -> Dict[str, Any]:
-    """Execute validate_data_quality + test_v2_valuation.py and return structured results."""
-    sys.path.insert(0, str(AUTO_TRAIN_DIR))
-    from value_determination.validate_data_quality import validate_database
+    """Execute validate_data_quality + test_valuation.py and return structured results."""
+    from engine.valuation.validate_data_quality import validate_database
 
     errors, warnings = validate_database(DB_PATH)
 
     # Run the 9 unit tests via subprocess to keep memory clean
-    env = os.environ.copy()
-    env["PYTHONPATH"] = str(AUTO_TRAIN_DIR)
     proc = subprocess.run(
-        [sys.executable, str(PROJECT_ROOT / "tests" / "test_v2_valuation.py"), "-v"],
+        [sys.executable, str(PROJECT_ROOT / "tests" / "test_valuation.py"), "-v"],
         cwd=str(PROJECT_ROOT),
-        env=env,
         capture_output=True,
         text=True,
         timeout=120,

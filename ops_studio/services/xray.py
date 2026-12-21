@@ -21,10 +21,10 @@ from typing import Any, Dict, List, Optional
 
 import pandas as pd
 
+from engine.paths import DB_PATH
 from ..engine.registry import DATA_DIR, PROJECT_ROOT
 from .overrides import get_overrides
 
-DB_PATH = PROJECT_ROOT / "web-app" / "backend" / "longball_local.db"
 HISTORIC_DIR = DATA_DIR / "historic_mlb"
 PIPELINE_DIR = DATA_DIR / "generated" / "pipeline"
 SALARY_FILE = DATA_DIR / "salary" / "mlb_salary_data.csv"

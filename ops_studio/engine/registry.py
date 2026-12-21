@@ -15,11 +15,8 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 import sys
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
-AUTO_TRAIN_DIR = PROJECT_ROOT / "auto_train_models"
-SCRAPERS_DIR = PROJECT_ROOT / "scrapers"
-BACKEND_DIR = PROJECT_ROOT / "web-app" / "backend"
-DATA_DIR = PROJECT_ROOT / "data"
+from engine.paths import BACKEND_DIR, DATA_DIR, ENGINE_DIR, PROJECT_ROOT, SCRAPERS_DIR, SCRIPTS_DIR
+
 PYTHON = sys.executable
 
 
@@ -312,11 +309,11 @@ TASKS: List[TaskSpec] = [
         label="Reload Local SQLite DB",
         stage="database",
         stage_order=5,
-        description="Ingest all generated CSVs, snapshots, fielding, MiLB & Statcast into longball_local.db.",
+        description="Ingest all generated CSVs, snapshots, fielding, MiLB & Statcast into baseballvalues.db.",
         dependencies=["value_daily_ros", "value_preseason", "value_historical_timeline"],
         est_seconds=24,
         touches_values=True,
-        outputs=["web-app/backend/longball_local.db"],
+        outputs=["web-app/backend/baseballvalues.db"],
     ),
     TaskSpec(
         id="quality_gate",
@@ -334,7 +331,7 @@ TASKS: List[TaskSpec] = [
         label="Push DB to Production Server",
         stage="deploy",
         stage_order=6,
-        description="Atomic .db.tmp copy + rename to \\\\Nielsthinkpad\\lstmlb\\web-app\\backend\\longball_local.db.",
+        description="Atomic .db.tmp copy + rename (or HTTPS chunked deploy) to production baseballvalues.db.",
         dependencies=["quality_gate"],
         est_seconds=12,
         category="deploy",
@@ -421,7 +418,7 @@ PRESETS: List[Dict[str, Any]] = [
     {
         "id": "quality_and_push",
         "label": "Verify & Push to Prod",
-        "description": "Run strict quality gate + 9 unit tests, then push longball_local.db to production server.",
+        "description": "Run strict quality gate + 9 unit tests, then push baseballvalues.db to production server.",
         "tasks": ["quality_gate", "push_remote_db"],
     },
 ]
@@ -524,7 +521,7 @@ def build_task_command(task_id: str, params: Dict[str, Any]) -> tuple[List[str],
 
     if task_id == "scrape_injuries":
         return (
-            [PYTHON, str(AUTO_TRAIN_DIR / "scrapers" / "scrape_mlb_injuries.py"), "--year", str(cutoff_year)],
+            [PYTHON, str(SCRIPTS_DIR / "scrape_mlb_injuries.py"), "--year", str(cutoff_year)],
             PROJECT_ROOT,
             base_env,
         )
@@ -591,39 +588,37 @@ def build_task_command(task_id: str, params: Dict[str, Any]) -> tuple[List[str],
             "predict_baserunning": "baserunning",
         }
         return (
-            [PYTHON, "scripts/predict_models.py", "--model-type", model_map[task_id], "--cutoff-year", str(cutoff_year)],
-            AUTO_TRAIN_DIR,
+            [PYTHON, "-m", "engine.cli.predict", "--model-type", model_map[task_id], "--cutoff-year", str(cutoff_year)],
+            PROJECT_ROOT,
             base_env,
         )
 
     if task_id == "value_daily_ros":
-        return ([PYTHON, "run_daily_values.py"], AUTO_TRAIN_DIR, base_env)
+        return ([PYTHON, "-m", "engine.cli.run_daily_values"], PROJECT_ROOT, base_env)
 
     if task_id == "value_preseason":
-        return ([PYTHON, "run_value_determination.py"], AUTO_TRAIN_DIR, base_env)
+        return ([PYTHON, "-m", "engine.cli.run_valuation"], PROJECT_ROOT, base_env)
 
     if task_id == "value_historical_backfill":
         hist_repredict = bool(params.get("hist_repredict", False))
         skip_flag = "" if hist_repredict else ", '--skip-predictions'"
         return _py_inline(
             f"import subprocess, sys\n"
-            f"cmd = [sys.executable, '-m', 'historical_values.main', '--start', '{hist_start}', '--end', '{hist_end}'{skip_flag}]\n"
+            f"cmd = [sys.executable, '-m', 'engine.valuation.pipelines.trade_history', '--start', '{hist_start}', '--end', '{hist_end}'{skip_flag}]\n"
             f"print('Running:', ' '.join(cmd))\n"
-            f"r = subprocess.run(cmd, cwd=r'{AUTO_TRAIN_DIR}')\n"
+            f"r = subprocess.run(cmd, cwd=r'{PROJECT_ROOT}')\n"
             f"if r.returncode != 0:\n"
             f"    sys.exit(r.returncode)\n"
-            f"sys.path.insert(0, r'{AUTO_TRAIN_DIR}')\n"
-            f"from value_determination.pipelines.history_timeline import generate_timeline\n"
+            f"from engine.valuation.pipelines.history_timeline import generate_timeline\n"
             f"df = generate_timeline()\n"
             f"print(f'Timeline rebuilt: {{len(df):,}} rows ({hist_start}-{hist_end})')\n"
         )
 
     if task_id == "value_historical_timeline":
         return _py_inline(
-            f"import logging, sys\n"
-            f"sys.path.insert(0, 'auto_train_models')\n"
+            f"import logging\n"
             f"logging.basicConfig(level=logging.INFO, format='%(asctime)s [%(levelname)s] %(message)s')\n"
-            f"from value_determination.pipelines.history_timeline import generate_timeline\n"
+            f"from engine.valuation.pipelines.history_timeline import generate_timeline\n"
             f"df = generate_timeline()\n"
             f"print(f'Timeline rebuilt: {{len(df):,}} rows ({hist_start}-{hist_end})')\n"
         )
@@ -634,14 +629,12 @@ def build_task_command(task_id: str, params: Dict[str, Any]) -> tuple[List[str],
     if task_id == "quality_gate":
         strict_flag = ", '--strict'" if strict_gate else ""
         return _py_inline(
-            f"import subprocess, sys, os\n"
-            f"env = os.environ.copy()\n"
-            f"env['PYTHONPATH'] = r'{AUTO_TRAIN_DIR}'\n"
-            f"cmd1 = [sys.executable, '-m', 'value_determination.validate_data_quality'{strict_flag}]\n"
-            f"r1 = subprocess.run(cmd1, env=env)\n"
+            f"import subprocess, sys\n"
+            f"cmd1 = [sys.executable, '-m', 'engine.valuation.validate_data_quality'{strict_flag}]\n"
+            f"r1 = subprocess.run(cmd1)\n"
             f"if r1.returncode != 0:\n"
             f"    sys.exit(r1.returncode)\n"
-            f"r2 = subprocess.run([sys.executable, r'{PROJECT_ROOT / 'tests' / 'test_v2_valuation.py'}'], env=env)\n"
+            f"r2 = subprocess.run([sys.executable, r'{PROJECT_ROOT / 'tests' / 'test_valuation.py'}'])\n"
             f"sys.exit(r2.returncode)\n"
         )
 

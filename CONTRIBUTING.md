@@ -4,22 +4,22 @@
 
 ### Projection Methodology
 
-The projection engine lives in `auto_train_models/core/causal_kalman_projections.py` (batting/pitching), `auto_train_models/core/milb_translations.py` (MiLB-to-MLB), and `auto_train_models/core/marcel_projections.py` (fielding/baserunning).
+The projection engine lives in `engine/projections/causal_kalman.py` (batting/pitching), `engine/projections/milb_translations.py` (MiLB-to-MLB), `engine/projections/batter_spread.py` (V3 batter distributions), and `engine/projections/projection_engine.py` (fielding/baserunning).
 
 Key files:
-- `auto_train_models/configs/` — Per-model configuration (features, regression targets, aging parameters)
-- `auto_train_models/core/marcel_projections.py` — Marcel weighting, regression, aging application
-- `auto_train_models/analysis/marcel_aging_curves.json` — Aging curve parameters by stat
+- `engine/configs/` — Per-model configuration (features, regression targets, aging parameters)
+- `engine/projections/projection_engine.py` — Marcel weighting, regression, aging application
+- `engine/analysis/marcel_aging_curves.json` — Aging curve parameters by stat
 
 ### Value Determination
 
 The trade value pipeline converts projected WAR into dollar values:
-- `auto_train_models/value_determination/config.py` — Convex model parameters, WAR constants, contract tables
-- `auto_train_models/value_determination/pipelines/` — Surplus calculation, contract processing, history timeline
+- `engine/valuation/config.py` — Contender S-curve parameters, WAR constants, contract tables
+- `engine/valuation/pipelines/` — Surplus calculation, contract processing, history timeline
 
 ### Web Application
 
-- `web-app/backend/` — FastAPI routes and data loading
+- `web-app/backend/` — FastAPI routes and data loading (`baseballvalues.db`)
 - `web-app/frontend/` — React 18 + TypeScript + TailwindCSS
 
 ## Getting Started
@@ -28,12 +28,12 @@ The trade value pipeline converts projected WAR into dollar values:
 git clone https://github.com/your-username/LSTMLB.git
 cd LSTMLB
 pip install -r requirements.txt
+pip install -e . --no-deps --no-build-isolation
 ```
 
 Run the pipeline:
 ```bash
-cd auto_train_models
-python scripts/pipeline.py
+python manage.py daily
 ```
 
 Run the web app:

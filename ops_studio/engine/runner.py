@@ -27,8 +27,9 @@ from .registry import (
     resolve_execution_order,
 )
 
+from engine.paths import DB_PATH
+
 RUN_HISTORY_FILE = DATA_DIR / "logs" / "ops_runs.jsonl"
-DB_PATH = PROJECT_ROOT / "web-app" / "backend" / "longball_local.db"
 
 
 def _snapshot_valuations() -> Dict[int, Dict[str, Any]]:

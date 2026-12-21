@@ -211,13 +211,13 @@ async def commit_db_upload(
         raise HTTPException(status_code=400, detail="Invalid X-DB-SHA256 header (expected 64-char hex).")
 
     ts = datetime.now().strftime("%Y%m%d_%H%M%S")
-    versioned_name = f"longball_{ts}.db"
+    versioned_name = f"baseballvalues_{ts}.db"
     tmp_db_path = BACKEND_DIR / f"{versioned_name}.tmp"
     final_db_path = BACKEND_DIR / versioned_name
 
     # Avoid filename collision if two deploys happen in the same second
     if final_db_path.exists():
-        versioned_name = f"longball_{ts}_{secrets.token_hex(2)}.db"
+        versioned_name = f"baseballvalues_{ts}_{secrets.token_hex(2)}.db"
         tmp_db_path = BACKEND_DIR / f"{versioned_name}.tmp"
         final_db_path = BACKEND_DIR / versioned_name
 

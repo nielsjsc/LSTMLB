@@ -197,10 +197,7 @@ def _load_current_season_stats(idfg: int, db: Session = None) -> Optional[Dict[s
 
         calc_fn = None
         try:
-            auto_train_dir = _PROJECT_ROOT / "auto_train_models"
-            if auto_train_dir.exists() and str(auto_train_dir) not in sys.path:
-                sys.path.insert(0, str(auto_train_dir))
-            from value_determination.config import Config
+            from engine.valuation.config import Config
             calc_fn = Config.Market.calculate_production_value
         except Exception:
             calc_fn = None

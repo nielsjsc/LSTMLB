@@ -10,7 +10,7 @@ Steps:
   2. Assemble unified mlb_{batting,pitching,fielding}_data_*_2025.csv by concatenating
      the frozen 1950-2014 mlbam_id archive with the freshly scraped 2015-2026 seasons.
   3. Assemble cumulative 2015-2026 Statcast CSVs (incl. statcast_baserunning_run_value.csv).
-  4. Run data/historic_mlb/join_statcast_data.py (pure mlbam_id join).
+  4. Run scrapers/daily/join_statcast_data.py (pure mlbam_id join).
   5. Add explicit integer `mlbam_id` column to all data/prospect_data/prospects_*.csv.
 """
 from __future__ import annotations
@@ -22,11 +22,9 @@ from pathlib import Path
 
 import pandas as pd
 
-ROOT = Path(__file__).resolve().parents[1]
+from engine.paths import PROJECT_ROOT as ROOT
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-if str(ROOT / "auto_train_models") not in sys.path:
-    sys.path.insert(0, str(ROOT / "auto_train_models"))
 
 from scrapers.daily.ingest import (
     CURRENT_SEASON_DIR,

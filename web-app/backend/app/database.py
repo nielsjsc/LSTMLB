@@ -18,7 +18,7 @@ BACKEND_DIR = Path(__file__).resolve().parent.parent
 ACTIVE_DB_POINTER = BACKEND_DIR / "active_db.txt"
 
 # Get DATABASE_URL from environment variable
-DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///./longball_local.db")
+DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///./baseballvalues.db")
 
 if DATABASE_URL and DATABASE_URL.startswith("postgres://"):
     DATABASE_URL = DATABASE_URL.replace("postgres://", "postgresql://", 1)
@@ -85,9 +85,13 @@ def get_active_db_version() -> str:
 
 
 def _cleanup_old_versioned_dbs(keep_names: set[str]) -> None:
-    """Remove older versioned `longball_20*.db` files (keeping active + 1 rollback copy)."""
+    """Remove older versioned `baseballvalues_20*.db` and legacy `longball_20*.db` files (keeping active + 1 rollback copy)."""
     try:
-        versioned = sorted(BACKEND_DIR.glob("longball_20*.db"), key=lambda p: p.name, reverse=True)
+        versioned = sorted(
+            list(BACKEND_DIR.glob("baseballvalues_20*.db")) + list(BACKEND_DIR.glob("longball_20*.db")),
+            key=lambda p: p.stem.split("_", 1)[1] if "_" in p.stem else p.name,
+            reverse=True,
+        )
         for old_file in versioned[2:]:
             if old_file.name in keep_names:
                 continue
