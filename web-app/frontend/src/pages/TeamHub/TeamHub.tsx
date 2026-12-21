@@ -153,7 +153,7 @@ const TeamDetail = ({ teamCode }: { teamCode: string }) => {
   if (!teamMeta) {
     return (
       <div className="max-w-3xl mx-auto px-4 py-12 text-center">
-        <h1 className="text-xl font-bold text-gray-900 font-display mb-2">
+        <h1 className="text-xl font-bold text-slate-900 font-display mb-2">
           Team &ldquo;{codeUpper}&rdquo; not found
         </h1>
         <Link to="/teams" className="text-xs font-semibold text-accent-blue hover:underline">
@@ -211,7 +211,7 @@ const TeamDetail = ({ teamCode }: { teamCode: string }) => {
               </span>
               <span
                 className={`text-2xl font-bold tabular-nums ${
-                  totals.mlbSurplus >= 0 ? 'text-emerald-700' : 'text-red-700'
+                  totals.mlbSurplus >= 0 ? 'text-gain' : 'text-loss'
                 }`}
               >
                 {fmtM(totals.mlbSurplus, true)}
@@ -289,13 +289,13 @@ const TeamDetail = ({ teamCode }: { teamCode: string }) => {
         (mlbLoading && mlbPlayers.length === 0 ? (
           <TableSkeleton rows={10} cols={8} />
         ) : (
-          <div className="bg-white rounded-md border border-gray-200 shadow-card overflow-hidden">
+          <div className="bg-white rounded-sm border border-slate-200 shadow-card overflow-hidden">
             <div className="overflow-x-auto">
               <table className="min-w-full border-collapse text-xs">
                 <thead>
-                  <tr className="bg-gray-50 border-b border-gray-200 text-[10px] uppercase tracking-wider text-gray-500">
+                  <tr className="bg-slate-50 border-b border-slate-200 text-[10px] uppercase tracking-wider text-slate-500">
                     <th className="pl-4 pr-2 py-2.5 text-right w-10">#</th>
-                    <th className="px-3 py-2.5 text-left sticky left-0 z-10 bg-gray-50 shadow-[1px_0_0_rgba(0,0,0,0.06)]">
+                    <th className="px-3 py-2.5 text-left sticky left-0 z-10 bg-slate-50 shadow-[1px_0_0_rgba(0,0,0,0.06)]">
                       Player
                     </th>
                     <th className="px-3 py-2.5 text-left">Pos</th>
@@ -307,22 +307,22 @@ const TeamDetail = ({ teamCode }: { teamCode: string }) => {
                     <th className="px-3 pr-4 py-2.5 text-right">Surplus</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-gray-100">
+                <tbody className="divide-y divide-slate-100">
                   {mlbPlayers.map((p, idx) => {
                     const isEven = idx % 2 === 1;
                     const isNeg = p.trade_value < 0;
                     return (
                       <tr
                         key={p.fg_id || idx}
-                        className={`group hover:bg-gray-50 ${isEven ? 'bg-[#FAF9F6]' : 'bg-white'}`}
+                        className={`group hover:bg-slate-50 ${isEven ? 'bg-paper/60' : 'bg-white'}`}
                       >
-                        <td className="pl-4 pr-2 py-2 text-right font-mono text-gray-400 tabular-nums">
+                        <td className="pl-4 pr-2 py-2 text-right font-mono text-slate-400 tabular-nums">
                           {idx + 1}
                         </td>
                         <td
                           className={`px-3 py-2 whitespace-nowrap sticky left-0 z-[1] shadow-[1px_0_0_rgba(0,0,0,0.06)] ${
-                            isEven ? 'bg-[#FAF9F6]' : 'bg-white'
-                          } group-hover:bg-gray-50`}
+                            isEven ? 'bg-paper/60' : 'bg-white'
+                          } group-hover:bg-slate-50`}
                         >
                           <Link
                             to={`/players/${p.mlbam_id || p.fg_id}`}
@@ -331,25 +331,25 @@ const TeamDetail = ({ teamCode }: { teamCode: string }) => {
                             {p.name}
                           </Link>
                         </td>
-                        <td className="px-3 py-2 text-gray-600">{p.position}</td>
-                        <td className="px-3 py-2 text-right tabular-nums text-gray-600">
+                        <td className="px-3 py-2 text-slate-600">{p.position}</td>
+                        <td className="px-3 py-2 text-right tabular-nums text-slate-600">
                           {p.age != null ? Math.round(p.age) : '—'}
                         </td>
-                        <td className="px-3 py-2 text-right tabular-nums text-gray-600">
+                        <td className="px-3 py-2 text-right tabular-nums text-slate-600">
                           {p.years_control}y
                         </td>
-                        <td className="px-3 py-2 text-right tabular-nums font-medium text-gray-900">
+                        <td className="px-3 py-2 text-right tabular-nums font-medium text-slate-900">
                           {p.control_war.toFixed(1)}
                         </td>
-                        <td className="px-3 py-2 text-right tabular-nums text-gray-700">
+                        <td className="px-3 py-2 text-right tabular-nums text-slate-700">
                           {fmtM(p.control_production_value)}
                         </td>
-                        <td className="px-3 py-2 text-right tabular-nums text-gray-600">
+                        <td className="px-3 py-2 text-right tabular-nums text-slate-600">
                           {fmtM(p.control_salary_cost)}
                         </td>
                         <td
                           className={`px-3 pr-4 py-2 text-right tabular-nums font-semibold ${
-                            isNeg ? 'text-red-700' : 'text-emerald-700'
+                            isNeg ? 'text-loss' : 'text-gain'
                           }`}
                         >
                           {fmtM(p.trade_value, true)}
@@ -367,13 +367,13 @@ const TeamDetail = ({ teamCode }: { teamCode: string }) => {
         ((hitProsLoading || pitProsLoading) && mergedProspects.length === 0 ? (
           <TableSkeleton rows={10} cols={7} />
         ) : (
-          <div className="bg-white rounded-md border border-gray-200 shadow-card overflow-hidden">
+          <div className="bg-white rounded-sm border border-slate-200 shadow-card overflow-hidden">
             <div className="overflow-x-auto">
               <table className="min-w-full border-collapse text-xs">
                 <thead>
-                  <tr className="bg-gray-50 border-b border-gray-200 text-[10px] uppercase tracking-wider text-gray-500">
+                  <tr className="bg-slate-50 border-b border-slate-200 text-[10px] uppercase tracking-wider text-slate-500">
                     <th className="pl-4 pr-2 py-2.5 text-right w-10">#</th>
-                    <th className="px-3 py-2.5 text-left sticky left-0 z-10 bg-gray-50 shadow-[1px_0_0_rgba(0,0,0,0.06)]">
+                    <th className="px-3 py-2.5 text-left sticky left-0 z-10 bg-slate-50 shadow-[1px_0_0_rgba(0,0,0,0.06)]">
                       Prospect
                     </th>
                     <th className="px-3 py-2.5 text-left">Pos</th>
@@ -384,41 +384,41 @@ const TeamDetail = ({ teamCode }: { teamCode: string }) => {
                     <th className="px-3 pr-4 py-2.5 text-right">Value</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-gray-100">
+                <tbody className="divide-y divide-slate-100">
                   {mergedProspects.map((pr, idx) => {
                     const isEven = idx % 2 === 1;
                     const href = pr.mlbam_id ? `/players/${pr.mlbam_id}` : `/prospects/${pr.id}`;
                     return (
                       <tr
                         key={`${pr.id}-${idx}`}
-                        className={`group hover:bg-gray-50 ${isEven ? 'bg-[#FAF9F6]' : 'bg-white'}`}
+                        className={`group hover:bg-slate-50 ${isEven ? 'bg-paper/60' : 'bg-white'}`}
                       >
-                        <td className="pl-4 pr-2 py-2 text-right font-mono text-gray-400 tabular-nums">
+                        <td className="pl-4 pr-2 py-2 text-right font-mono text-slate-400 tabular-nums">
                           {idx + 1}
                         </td>
                         <td
                           className={`px-3 py-2 whitespace-nowrap sticky left-0 z-[1] shadow-[1px_0_0_rgba(0,0,0,0.06)] ${
-                            isEven ? 'bg-[#FAF9F6]' : 'bg-white'
-                          } group-hover:bg-gray-50`}
+                            isEven ? 'bg-paper/60' : 'bg-white'
+                          } group-hover:bg-slate-50`}
                         >
                           <Link to={href} className="font-semibold text-accent-blue hover:underline">
                             {pr.name}
                           </Link>
                         </td>
-                        <td className="px-3 py-2 text-gray-600">{pr.position}</td>
-                        <td className="px-3 py-2 font-mono text-[11px] text-gray-500">
+                        <td className="px-3 py-2 text-slate-600">{pr.position}</td>
+                        <td className="px-3 py-2 font-mono text-[11px] text-slate-500">
                           {pr.level || '—'}
                         </td>
-                        <td className="px-3 py-2 text-right tabular-nums text-gray-600">
+                        <td className="px-3 py-2 text-right tabular-nums text-slate-600">
                           {pr.age != null ? Math.floor(pr.age) : '—'}
                         </td>
-                        <td className="px-3 py-2 text-right font-semibold text-gray-900 tabular-nums">
+                        <td className="px-3 py-2 text-right font-semibold text-slate-900 tabular-nums">
                           {pr.fv || '—'}
                         </td>
-                        <td className="px-3 py-2 text-right text-gray-500 tabular-nums">
+                        <td className="px-3 py-2 text-right text-slate-500 tabular-nums">
                           {pr.top_100 ? `#${pr.top_100}` : '—'}
                         </td>
-                        <td className="px-3 pr-4 py-2 text-right font-semibold text-gray-900 tabular-nums">
+                        <td className="px-3 pr-4 py-2 text-right font-semibold text-slate-900 tabular-nums">
                           {fmtM(pr.trade_value)}
                         </td>
                       </tr>
@@ -434,26 +434,26 @@ const TeamDetail = ({ teamCode }: { teamCode: string }) => {
         (tradesLoading && !tradesData ? (
           <TableSkeleton rows={6} cols={4} />
         ) : (tradesData?.trades ?? []).length === 0 ? (
-          <div className="bg-white rounded-md border border-gray-200 p-10 text-center text-xs text-gray-400">
+          <div className="bg-white rounded-sm border border-slate-200 p-10 text-center text-xs text-slate-400">
             No recent trades recorded for {teamMeta.name}.
           </div>
         ) : (
-          <div className="bg-white rounded-md border border-gray-200 shadow-card divide-y divide-gray-100">
+          <div className="bg-white rounded-sm border border-slate-200 shadow-card divide-y divide-slate-100">
             {(tradesData?.trades ?? []).map((t) => (
               <Link
                 key={t.trade_id}
                 to={`/trades/${t.trade_id}`}
-                className="flex items-center justify-between gap-4 px-4 py-3 hover:bg-gray-50 transition-colors"
+                className="flex items-center justify-between gap-4 px-4 py-3 hover:bg-slate-50 transition-colors"
               >
                 <div className="min-w-0">
-                  <div className="text-[11px] font-mono text-gray-400 mb-0.5">{fmtDate(t.date)}</div>
-                  <div className="text-xs font-medium text-gray-900 truncate">{t.description}</div>
+                  <div className="text-[11px] font-mono text-slate-400 mb-0.5">{fmtDate(t.date)}</div>
+                  <div className="text-xs font-medium text-slate-900 truncate">{t.description}</div>
                 </div>
                 <div className="text-right shrink-0 text-xs tabular-nums">
                   {t.winner && (
                     <span
                       className={`font-semibold ${
-                        t.winner === codeUpper ? 'text-emerald-700' : 'text-gray-600'
+                        t.winner === codeUpper ? 'text-gain' : 'text-slate-600'
                       }`}
                     >
                       Edge: {t.winner}

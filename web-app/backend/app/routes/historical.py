@@ -214,7 +214,9 @@ def search_historical_players(
 
     q_lower = q.strip().lower()
     if q_lower:
-        query = query.filter(HistoricalPlayer.name_lower.contains(q_lower))
+        from sqlalchemy import func
+        from app.database import fold_text
+        query = query.filter(func.FOLD_TEXT(HistoricalPlayer.name_lower).like(f"%{fold_text(q.strip())}%"))
     if min_war is not None:
         query = query.filter(HistoricalPlayer.career_war >= min_war)
     if decade is not None:

@@ -44,7 +44,7 @@ const ControlYears: React.FC<ControlYearsProps> = ({
   const hasData = yearsControl != null || projections.length > 0;
 
   if (!hasData) {
-    return <span className="text-xs text-gray-300">—</span>;
+    return <span className="text-xs text-slate-300">—</span>;
   }
 
   const yrsCtrl = Math.max(yearsControl ?? 0, 0);
@@ -77,15 +77,15 @@ const ControlYears: React.FC<ControlYearsProps> = ({
           const isProbableFa = yr === probableFaYear;
           const isBeyondProbableFa = probableFaYear != null && yr > probableFaYear && !isControlled;
 
-          let cellClass = 'bg-gray-50 border border-gray-200'; // uncontracted / unknown
+          let cellClass = 'bg-slate-50 border border-slate-200'; // uncontracted / unknown
           if (isOption) {
             cellClass = 'bg-transparent border border-dashed border-amber-400';
           } else if (isControlled) {
-            cellClass = 'bg-gray-700 border border-gray-700';
+            cellClass = 'bg-slate-700 border border-slate-700';
           } else if (isProbableFa) {
             cellClass = 'bg-amber-100 border border-amber-300';
           } else if (isBeyondProbableFa) {
-            cellClass = 'bg-gray-100 border border-gray-200';
+            cellClass = 'bg-slate-100 border border-slate-200';
           }
 
           return (
@@ -93,14 +93,14 @@ const ControlYears: React.FC<ControlYearsProps> = ({
               key={yr}
               title={`${yr}${proj?.status ? ` \u00b7 ${proj.status}` : ''}`}
               className={`h-3.5 w-3 rounded-sm shrink-0 ${cellClass} ${
-                yr === startYear ? 'ring-1 ring-inset ring-gray-900/40' : ''
+                yr === startYear ? 'ring-1 ring-inset ring-slate-900/40' : ''
               }`}
             />
           );
         })}
-        {overflow > 0 && <span className="text-[9px] text-gray-400 pl-0.5">+{overflow}</span>}
+        {overflow > 0 && <span className="text-[9px] text-slate-400 pl-0.5">+{overflow}</span>}
       </div>
-      <span className="text-[10px] text-gray-500 tabular-nums leading-none">{label}</span>
+      <span className="text-[10px] text-slate-500 tabular-nums leading-none">{label}</span>
     </div>
   );
 };

@@ -120,7 +120,7 @@ const ProspectsTable: React.FC<ProspectsTableProps> = ({
 
   if (data.players.length === 0) {
     return (
-      <div className="bg-white rounded-md border border-gray-200 p-12 text-center text-sm text-gray-500">
+      <div className="bg-white rounded-sm border border-slate-200 p-12 text-center text-sm text-slate-500">
         No prospects match the current filters.
       </div>
     );
@@ -171,27 +171,27 @@ const ProspectsTable: React.FC<ProspectsTableProps> = ({
           <span className="text-xs text-slate-400">—</span>
         );
       case 'position':
-        return <span className="text-gray-600">{p.position}</span>;
+        return <span className="text-slate-600">{p.position}</span>;
       case 'level':
-        return <span className="text-[11px] font-mono text-gray-500">{p.level || '—'}</span>;
+        return <span className="text-[11px] font-mono text-slate-500">{p.level || '—'}</span>;
       case 'age':
         return p.age ? Math.floor(p.age) : '—';
       case 'fv':
-        return <span className="font-semibold text-gray-900">{p.fv || '—'}</span>;
+        return <span className="font-semibold text-slate-900">{p.fv || '—'}</span>;
       case 'top_100':
         return p.top_100 ? `#${p.top_100}` : '—';
       case 'org_rank':
         return p.org_rank ? `#${p.org_rank}` : '—';
       case 'trade_value':
         return (
-          <span className="font-semibold text-gray-900">
+          <span className="font-semibold text-slate-900">
             {fmtMoney(p.trade_value)}
           </span>
         );
       case 'trade_value_p90':
         if (p.trade_value_p10 == null || p.trade_value_p90 == null) return '—';
         return (
-          <span className="text-gray-400 text-[11px]">
+          <span className="text-slate-400 text-[11px]">
             {fmtMoney(p.trade_value_p10)}&ndash;{fmtMoney(p.trade_value_p90)}
           </span>
         );
@@ -218,14 +218,14 @@ const ProspectsTable: React.FC<ProspectsTableProps> = ({
       <div className="overflow-x-auto">
         <table className="min-w-full border-collapse">
           <thead>
-            <tr className="bg-gray-50 border-b border-gray-200">
+            <tr className="bg-slate-50 border-b border-slate-200">
               <th
                 onClick={() => onSort('top_100')}
                 title="MLB Pipeline Top 100 overall rank"
                 className={`pl-3 pr-1.5 py-2.5 text-right text-[10px] font-semibold uppercase tracking-wider w-10 cursor-pointer select-none whitespace-nowrap transition-colors ${
                   sortBy === 'top_100'
-                    ? 'text-gray-900 bg-gray-100/80'
-                    : 'text-gray-500 hover:text-gray-900 hover:bg-gray-100/60'
+                    ? 'text-slate-900 bg-slate-100/80'
+                    : 'text-slate-500 hover:text-slate-900 hover:bg-slate-100/60'
                 }`}
               >
                 <span className="inline-flex items-center gap-0.5">
@@ -244,8 +244,8 @@ const ProspectsTable: React.FC<ProspectsTableProps> = ({
                     onClick={() => onSort(h.key)}
                     className={`px-2 py-2.5 text-[10px] font-semibold uppercase tracking-wider cursor-pointer select-none whitespace-nowrap transition-colors ${
                       h.align === 'right' ? 'text-right' : 'text-left'
-                    } ${isSticky ? 'sticky left-0 z-10 bg-gray-50 shadow-[1px_0_0_rgba(0,0,0,0.06)]' : ''} ${
-                      active ? 'text-gray-900 bg-gray-100/80' : 'text-gray-500 hover:text-gray-900 hover:bg-gray-100/60'
+                    } ${isSticky ? 'sticky left-0 z-10 bg-slate-50 shadow-[1px_0_0_rgba(0,0,0,0.06)]' : ''} ${
+                      active ? 'text-slate-900 bg-slate-100/80' : 'text-slate-500 hover:text-slate-900 hover:bg-slate-100/60'
                     }`}
                   >
                     <span className="inline-flex items-center gap-0.5">
@@ -262,21 +262,21 @@ const ProspectsTable: React.FC<ProspectsTableProps> = ({
               })}
             </tr>
           </thead>
-          <tbody className="divide-y divide-gray-100">
+          <tbody className="divide-y divide-slate-100">
             {data.players.map((p, i) => {
               const isOdd = i % 2 === 1;
               return (
                 <tr
                   key={p.id ?? i}
-                  className={`group hover:bg-amber-50/40 transition-colors text-xs ${
-                    isOdd ? 'bg-[#FAF9F6]' : 'bg-white'
+                  className={`group hover:bg-slate-100/70 transition-colors text-xs ${
+                    isOdd ? 'bg-paper/60' : 'bg-white'
                   }`}
                 >
                   <td className="pl-3 pr-1.5 py-1.5 text-right font-mono text-[11px] tabular-nums">
                     {p.top_100 ? (
-                      <span className="font-semibold text-gray-700">{p.top_100}</span>
+                      <span className="font-semibold text-slate-700">{p.top_100}</span>
                     ) : (
-                      <span className="text-gray-300">—</span>
+                      <span className="text-slate-300">—</span>
                     )}
                   </td>
                   {headers.map((h) => {
@@ -285,11 +285,11 @@ const ProspectsTable: React.FC<ProspectsTableProps> = ({
                       <td
                         key={h.key}
                         className={`px-2 py-1.5 whitespace-nowrap ${
-                          h.align === 'right' ? 'text-right tabular-nums text-gray-700' : 'text-left'
+                          h.align === 'right' ? 'text-right tabular-nums text-slate-700' : 'text-left'
                         } ${
                           isSticky
-                            ? `sticky left-0 z-10 border-r border-gray-100 group-hover:bg-amber-50/40 ${
-                                isOdd ? 'bg-[#FAF9F6]' : 'bg-white'
+                            ? `sticky left-0 z-10 border-r border-slate-100 group-hover:bg-slate-100/70 ${
+                                isOdd ? 'bg-paper/60' : 'bg-white'
                               }`
                             : ''
                         }`}
@@ -306,30 +306,30 @@ const ProspectsTable: React.FC<ProspectsTableProps> = ({
       </div>
 
       {totalPages > 1 && (
-        <div className="flex items-center justify-between gap-3 px-4 py-3 bg-gray-50/70 border-t border-gray-200 text-xs">
-          <span className="text-gray-500 tabular-nums">
-            Showing <strong className="font-semibold text-gray-800">{rankOffset + 1}</strong>&ndash;
-            <strong className="font-semibold text-gray-800">
+        <div className="flex items-center justify-between gap-3 px-4 py-3 bg-slate-50/70 border-t border-slate-200 text-xs">
+          <span className="text-slate-500 tabular-nums">
+            Showing <strong className="font-semibold text-slate-800">{rankOffset + 1}</strong>&ndash;
+            <strong className="font-semibold text-slate-800">
               {Math.min(rankOffset + pageSize, data.count)}
             </strong>{' '}
-            of <strong className="font-semibold text-gray-800">{data.count.toLocaleString()}</strong>
+            of <strong className="font-semibold text-slate-800">{data.count.toLocaleString()}</strong>
           </span>
 
           <div className="flex items-center gap-1.5">
             <button
               onClick={() => onPageChange(currentPage - 1)}
               disabled={currentPage <= 1}
-              className="px-2.5 py-1 rounded border border-gray-200 bg-white text-gray-700 hover:bg-gray-50 disabled:opacity-35 disabled:cursor-not-allowed font-medium transition-colors"
+              className="px-2.5 py-1 rounded border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 disabled:opacity-35 disabled:cursor-not-allowed font-medium transition-colors"
             >
               &larr; Prev
             </button>
-            <span className="px-2 text-gray-500 tabular-nums">
+            <span className="px-2 text-slate-500 tabular-nums">
               Page {currentPage} of {totalPages}
             </span>
             <button
               onClick={() => onPageChange(currentPage + 1)}
               disabled={currentPage >= totalPages}
-              className="px-2.5 py-1 rounded border border-gray-200 bg-white text-gray-700 hover:bg-gray-50 disabled:opacity-35 disabled:cursor-not-allowed font-medium transition-colors"
+              className="px-2.5 py-1 rounded border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 disabled:opacity-35 disabled:cursor-not-allowed font-medium transition-colors"
             >
               Next &rarr;
             </button>

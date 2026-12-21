@@ -36,19 +36,17 @@ export const BALANCED_TRADE_THRESHOLD = 2_000_000;
 
 /**
  * Badge color classes for a position, tuned for contrast on a light
- * background (soft-tint bg + solid-weight text, e.g. bg-blue-50 /
- * text-blue-700) rather than the -400-on-dark-500/20 pairing, which
- * reads faint on white.
+ * background using the editorial navy token for pitchers and neutral
+ * slate for position players.
  *
  * Deliberately only two treatments, not one per position group: pitcher
  * vs. everyone else is the one distinction that's functionally meaningful
  * here (it's what determines war_bat vs. war_pit), so it's the only one
- * that gets color. Coloring every position group separately (infield,
- * outfield, DH...) added hues without adding signal.
+ * that gets color.
  */
 export const getPositionBadgeClasses = (position: string | undefined): string => {
-  if (!position) return 'bg-gray-100 text-gray-600 border border-gray-200';
+  if (!position) return 'bg-slate-100 text-slate-600 border border-slate-200';
   const pos = position.toUpperCase();
-  if (['SP', 'RP', 'CL', 'P'].includes(pos)) return 'bg-blue-50 text-blue-700 border border-blue-200';
-  return 'bg-gray-100 text-gray-600 border border-gray-200';
+  if (['SP', 'RP', 'CL', 'P'].includes(pos)) return 'bg-navy-700/10 text-navy-700 border border-navy-700/20';
+  return 'bg-slate-100 text-slate-600 border border-slate-200';
 };

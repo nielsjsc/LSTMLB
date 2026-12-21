@@ -440,16 +440,16 @@ const CombinedHittingTable: React.FC<CombinedHittingTableProps> = ({
       <div className="overflow-x-auto bg-white">
       <table className="min-w-full border-collapse">
         <thead className="sticky top-0 z-10">
-          <tr className="bg-gray-50 border-b border-gray-200">
+          <tr className="bg-slate-50 border-b border-slate-200">
             {headers.map((header) => {
               const left = isLeftCol(header.key);
               const isYear = header.key === 'year';
               return (
                 <th
                   key={header.key}
-                  className={`px-1.5 py-2 text-[10px] font-semibold text-gray-500 uppercase tracking-tight select-none whitespace-nowrap ${
+                  className={`px-1.5 py-2 text-[10px] font-semibold text-slate-500 uppercase tracking-tight select-none whitespace-nowrap ${
                     left ? 'text-left' : 'text-right'
-                  } ${isYear ? 'sticky left-0 z-20 bg-gray-50 shadow-[1px_0_0_rgba(0,0,0,0.06)]' : ''}`}
+                  } ${isYear ? 'sticky left-0 z-20 bg-slate-50 shadow-[1px_0_0_rgba(0,0,0,0.06)]' : ''}`}
                 >
                   <InfoTooltip term={header.key}>{header.label}</InfoTooltip>
                 </th>
@@ -457,7 +457,7 @@ const CombinedHittingTable: React.FC<CombinedHittingTableProps> = ({
             })}
           </tr>
         </thead>
-        <tbody className="divide-y divide-gray-100">
+        <tbody className="divide-y divide-slate-100">
           {sortedData.map((row, i) => {
             const isMilb = Boolean(row._isMilb);
             const isMilbMulti = Boolean(row._isMilbMulti);
@@ -552,16 +552,16 @@ const CombinedHittingTable: React.FC<CombinedHittingTableProps> = ({
             );
           })}
           {showCareerTotals && careerTotals && (
-            <tr className="bg-gray-50 border-t-2 border-gray-300 text-xs font-bold sticky bottom-0">
+            <tr className="bg-slate-50 border-t-2 border-slate-300 text-xs font-bold sticky bottom-0">
               {headers.map((header) => {
                 const left = isLeftCol(header.key);
                 const isYear = header.key === 'year';
                 return (
                   <td
                     key={header.key}
-                    className={`px-2 py-2 whitespace-nowrap text-gray-900 ${
+                    className={`px-2 py-2 whitespace-nowrap text-slate-900 ${
                       left ? 'text-left' : 'text-right tabular-nums'
-                    } ${isYear ? 'sticky left-0 z-10 bg-gray-50 shadow-[1px_0_0_rgba(0,0,0,0.06)]' : ''}`}
+                    } ${isYear ? 'sticky left-0 z-10 bg-slate-50 shadow-[1px_0_0_rgba(0,0,0,0.06)]' : ''}`}
                   >
                     {formatCell(header.key, careerTotals[header.key])}
                   </td>

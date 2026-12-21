@@ -105,7 +105,7 @@ const ProjectionsTable: React.FC<ProjectionsTableProps> = ({
 
   if (data.players.length === 0) {
     return (
-      <div className="bg-white rounded-md border border-gray-200 p-12 text-center text-sm text-gray-500">
+      <div className="bg-white rounded-sm border border-slate-200 p-12 text-center text-sm text-slate-500">
         No projections match the current filters.
       </div>
     );
@@ -160,7 +160,7 @@ const ProjectionsTable: React.FC<ProjectionsTableProps> = ({
         return Math.round(Number(val));
       case 'war_bat':
       case 'war_pit':
-        return <span className="font-semibold text-gray-900">{fmtDec(val, 1)}</span>;
+        return <span className="font-semibold text-slate-900">{fmtDec(val, 1)}</span>;
       case 'bat':
       case 'bsr':
       case 'def_value':
@@ -190,7 +190,7 @@ const ProjectionsTable: React.FC<ProjectionsTableProps> = ({
       case 'annual_surplus': {
         const isPos = Number(val) >= 0;
         return (
-          <span className={`font-semibold ${isPos ? 'text-emerald-700' : 'text-red-700'}`}>
+          <span className={`font-semibold ${isPos ? 'text-gain' : 'text-loss'}`}>
             {fmtMoney(val, true)}
           </span>
         );
@@ -203,7 +203,7 @@ const ProjectionsTable: React.FC<ProjectionsTableProps> = ({
   return (
     <div className="bg-white border-t border-slate-200 overflow-hidden">
       {/* Mobile Cards */}
-      <div className="md:hidden divide-y divide-gray-100">
+      <div className="md:hidden divide-y divide-slate-100">
         {rows.map((row, i) => {
           const rank = rankOffset + i + 1;
           const warKey = playerType === 'hitter' ? 'war_bat' : 'war_pit';
@@ -211,24 +211,24 @@ const ProjectionsTable: React.FC<ProjectionsTableProps> = ({
             <Link
               key={row.fg_id || i}
               to={`/players/${row.linkId}`}
-              className="flex items-center justify-between gap-3 px-4 py-3 hover:bg-gray-50 transition-colors"
+              className="flex items-center justify-between gap-3 px-4 py-3 hover:bg-slate-50 transition-colors"
             >
               <div className="flex items-baseline gap-2.5 min-w-0">
-                <span className="text-xs font-mono text-gray-400 w-6 text-right shrink-0 tabular-nums">
+                <span className="text-xs font-mono text-slate-400 w-6 text-right shrink-0 tabular-nums">
                   {rank}
                 </span>
                 <div className="min-w-0">
                   <div className="text-sm font-semibold text-accent-blue truncate">{row.name}</div>
-                  <div className="text-xs text-gray-500 mt-0.5">
+                  <div className="text-xs text-slate-500 mt-0.5">
                     {row.team} &middot; {row.position} &middot; Age {Math.round(row.age)}
                   </div>
                 </div>
               </div>
               <div className="text-right shrink-0 tabular-nums">
-                <div className="text-sm font-bold text-gray-900">
+                <div className="text-sm font-bold text-slate-900">
                   {fmtDec(row[warKey], 1)} WAR
                 </div>
-                <div className="text-xs text-gray-500 mt-0.5">
+                <div className="text-xs text-slate-500 mt-0.5">
                   {playerType === 'hitter'
                     ? `${Math.round(row.wrc_plus ?? 0)} wRC+`
                     : `${fmtDec(row.era, 2)} ERA`}
@@ -243,8 +243,8 @@ const ProjectionsTable: React.FC<ProjectionsTableProps> = ({
       <div className="hidden md:block overflow-x-auto">
         <table className="min-w-full border-collapse">
           <thead>
-            <tr className="bg-gray-50 border-b border-gray-200">
-              <th className="pl-3 pr-1.5 py-2.5 text-right text-[10px] font-semibold text-gray-400 uppercase tracking-wider w-10">
+            <tr className="bg-slate-50 border-b border-slate-200">
+              <th className="pl-3 pr-1.5 py-2.5 text-right text-[10px] font-semibold text-slate-400 uppercase tracking-wider w-10">
                 #
               </th>
               {headers.map((h) => {
@@ -256,10 +256,10 @@ const ProjectionsTable: React.FC<ProjectionsTableProps> = ({
                     onClick={() => onSort(h.key)}
                     className={`px-1.5 py-2.5 text-[10px] font-semibold uppercase tracking-tight cursor-pointer select-none whitespace-nowrap transition-colors ${
                       h.align === 'right' ? 'text-right' : 'text-left'
-                    } ${isSticky ? 'sticky left-0 z-10 bg-gray-50 shadow-[1px_0_0_rgba(0,0,0,0.06)]' : ''} ${
+                    } ${isSticky ? 'sticky left-0 z-10 bg-slate-50 shadow-[1px_0_0_rgba(0,0,0,0.06)]' : ''} ${
                       h.key === 'status' ? 'pr-4' : ''
                     } ${
-                      active ? 'text-gray-900 bg-gray-100/80' : 'text-gray-500 hover:text-gray-900 hover:bg-gray-100/60'
+                      active ? 'text-slate-900 bg-slate-100/80' : 'text-slate-500 hover:text-slate-900 hover:bg-slate-100/60'
                     }`}
                   >
                     <span className="inline-flex items-center gap-0.5">
@@ -276,18 +276,18 @@ const ProjectionsTable: React.FC<ProjectionsTableProps> = ({
               })}
             </tr>
           </thead>
-          <tbody className="divide-y divide-gray-100">
+          <tbody className="divide-y divide-slate-100">
             {rows.map((row, i) => {
               const rank = rankOffset + i + 1;
               const isOdd = i % 2 === 1;
               return (
                 <tr
                   key={row.fg_id || i}
-                  className={`group hover:bg-amber-50/40 transition-colors text-xs ${
-                    isOdd ? 'bg-[#FAF9F6]' : 'bg-white'
+                  className={`group hover:bg-slate-100/70 transition-colors text-xs ${
+                    isOdd ? 'bg-paper/60' : 'bg-white'
                   }`}
                 >
-                  <td className="pl-3 pr-1.5 py-1.5 text-right font-mono text-[11px] text-gray-400 tabular-nums">
+                  <td className="pl-3 pr-1.5 py-1.5 text-right font-mono text-[11px] text-slate-400 tabular-nums">
                     {rank}
                   </td>
                   {headers.map((h) => {
@@ -299,11 +299,11 @@ const ProjectionsTable: React.FC<ProjectionsTableProps> = ({
                           h.align === 'right' ? 'text-right tabular-nums' : 'text-left'
                         } ${
                           isSticky
-                            ? `sticky left-0 z-10 border-r border-gray-100 group-hover:bg-amber-50/40 ${
-                                isOdd ? 'bg-[#FAF9F6]' : 'bg-white'
+                            ? `sticky left-0 z-10 border-r border-slate-100 group-hover:bg-slate-100/70 ${
+                                isOdd ? 'bg-paper/60' : 'bg-white'
                               }`
                             : ''
-                        } ${h.key === 'status' ? 'text-[11px] text-gray-500 pr-4' : 'text-gray-700'}`}
+                        } ${h.key === 'status' ? 'text-[11px] text-slate-500 pr-4' : 'text-slate-700'}`}
                       >
                         {renderValue(h.key, row)}
                       </td>
@@ -318,30 +318,30 @@ const ProjectionsTable: React.FC<ProjectionsTableProps> = ({
 
       {/* Pagination Footer */}
       {totalPages > 1 && (
-        <div className="flex items-center justify-between gap-3 px-4 py-3 bg-gray-50/70 border-t border-gray-200 text-xs">
-          <span className="text-gray-500 tabular-nums">
-            Showing <strong className="font-semibold text-gray-800">{rankOffset + 1}</strong>&ndash;
-            <strong className="font-semibold text-gray-800">
+        <div className="flex items-center justify-between gap-3 px-4 py-3 bg-slate-50/70 border-t border-slate-200 text-xs">
+          <span className="text-slate-500 tabular-nums">
+            Showing <strong className="font-semibold text-slate-800">{rankOffset + 1}</strong>&ndash;
+            <strong className="font-semibold text-slate-800">
               {Math.min(rankOffset + pageSize, data.total_count)}
             </strong>{' '}
-            of <strong className="font-semibold text-gray-800">{data.total_count.toLocaleString()}</strong>
+            of <strong className="font-semibold text-slate-800">{data.total_count.toLocaleString()}</strong>
           </span>
 
           <div className="flex items-center gap-1.5">
             <button
               onClick={() => onPageChange(currentPage - 1)}
               disabled={currentPage <= 1}
-              className="px-2.5 py-1 rounded border border-gray-200 bg-white text-gray-700 hover:bg-gray-50 disabled:opacity-35 disabled:cursor-not-allowed font-medium transition-colors"
+              className="px-2.5 py-1 rounded border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 disabled:opacity-35 disabled:cursor-not-allowed font-medium transition-colors"
             >
               &larr; Prev
             </button>
-            <span className="px-2 text-gray-500 tabular-nums">
+            <span className="px-2 text-slate-500 tabular-nums">
               Page {currentPage} of {totalPages}
             </span>
             <button
               onClick={() => onPageChange(currentPage + 1)}
               disabled={currentPage >= totalPages}
-              className="px-2.5 py-1 rounded border border-gray-200 bg-white text-gray-700 hover:bg-gray-50 disabled:opacity-35 disabled:cursor-not-allowed font-medium transition-colors"
+              className="px-2.5 py-1 rounded border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 disabled:opacity-35 disabled:cursor-not-allowed font-medium transition-colors"
             >
               Next &rarr;
             </button>

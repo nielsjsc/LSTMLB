@@ -327,7 +327,8 @@ def get_trade_value_rankings(
         )
 
         if search and search.strip():
-            query = query.filter(Player.name.ilike(f"%{search.strip()}%"))
+            from app.database import fold_text
+            query = query.filter(func.FOLD_TEXT(Player.name).like(f"%{fold_text(search.strip())}%"))
 
         if player_type == "hitter":
             query = query.filter(
@@ -1835,10 +1836,11 @@ def get_past_trades(
         query = query.filter(PastTrade.evaluation_confidence == confidence)
 
     if search:
-        search_lower = search.lower()
+        from app.database import fold_text
+        search_folded = fold_text(search.strip())
         query = query.filter(
-            PastTrade.player_names_lower.contains(search_lower)
-            | PastTrade.description.ilike(f"%{search_lower}%")
+            func.FOLD_TEXT(PastTrade.player_names_lower).like(f"%{search_folded}%")
+            | func.FOLD_TEXT(PastTrade.description).like(f"%{search_folded}%")
         )
 
     # ── Sorting ──────────────────────────────────────────────────────────

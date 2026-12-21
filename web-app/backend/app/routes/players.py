@@ -340,9 +340,10 @@ def get_players(
         query = db.query(Player).filter(Player.year == year, Player.projection_type == "ros")
 
         if search:
-            normalized_search = search.lower().replace(".", "").replace(" ", "")
+            from app.database import fold_text
+            normalized_search = fold_text(search).replace(".", "").replace(" ", "")
             normalized_name = func.replace(
-                func.replace(func.lower(Player.name), ".", ""),
+                func.replace(func.FOLD_TEXT(Player.name), ".", ""),
                 " ", "",
             )
             query = query.filter(normalized_name.like(f"%{normalized_search}%"))
@@ -412,9 +413,10 @@ def get_players(
 
             # Include pre-debut prospects in global search
             try:
-                normalized_search = search.lower().replace(".", "").replace(" ", "")
+                from app.database import fold_text
+                normalized_search = fold_text(search).replace(".", "").replace(" ", "")
                 norm_p_name = func.replace(
-                    func.replace(func.lower(Prospect.name), ".", ""),
+                    func.replace(func.FOLD_TEXT(Prospect.name), ".", ""),
                     " ", "",
                 )
                 p_rows = (
@@ -457,11 +459,12 @@ def get_players(
                 logger.warning(f"Prospect search fallback failed: {pe}")
 
             try:
+                from app.database import fold_text
                 from app.models.historical import HistoricalPlayer
-                q_lower = search.strip().lower()
+                q_folded = fold_text(search.strip())
                 hist_rows = (
                     db.query(HistoricalPlayer)
-                    .filter(HistoricalPlayer.name_lower.contains(q_lower))
+                    .filter(func.FOLD_TEXT(HistoricalPlayer.name_lower).like(f"%{q_folded}%"))
                     .order_by(HistoricalPlayer.career_war.desc())
                     .limit(50)
                     .all()

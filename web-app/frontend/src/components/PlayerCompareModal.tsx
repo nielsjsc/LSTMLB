@@ -100,16 +100,16 @@ const PlayerCompareModal: React.FC<PlayerCompareModalProps> = ({ basePlayer, onC
       onClick={onClose}
     >
       <div
-        className="bg-white rounded-md border border-gray-200 shadow-xl w-full max-w-2xl max-h-[88vh] flex flex-col overflow-hidden"
+        className="bg-white rounded-sm border border-slate-200 shadow-xl w-full max-w-2xl max-h-[88vh] flex flex-col overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="px-5 py-3.5 bg-gray-50 border-b border-gray-200 flex items-center justify-between">
-          <h2 className="text-sm font-bold font-display uppercase tracking-wide text-gray-900">
+        <div className="px-5 py-3.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
+          <h2 className="text-sm font-bold font-display uppercase tracking-wide text-slate-900">
             Compare Player Valuation &amp; Projections
           </h2>
           <button
             onClick={onClose}
-            className="text-gray-400 hover:text-gray-800 text-lg leading-none px-1"
+            className="text-slate-400 hover:text-slate-800 text-lg leading-none px-1"
             aria-label="Close comparison"
           >
             &times;
@@ -125,18 +125,18 @@ const PlayerCompareModal: React.FC<PlayerCompareModalProps> = ({ basePlayer, onC
               onChange={(e) => handleSearch(e.target.value)}
               placeholder={`Search a player to compare against ${basePlayer.name}...`}
               autoFocus
-              className="w-full px-3 py-2 rounded border border-gray-300 bg-white text-xs text-gray-900 placeholder-gray-400 focus:outline-none focus:border-navy-600"
+              className="w-full px-3 py-2 rounded border border-slate-300 bg-white text-xs text-slate-900 placeholder-slate-400 focus:outline-none focus:border-navy-600"
             />
             {matches.length > 0 && (
-              <div className="absolute left-0 right-0 z-20 mt-1 bg-white border border-gray-200 rounded-md shadow-lg divide-y divide-gray-100 max-h-56 overflow-y-auto">
+              <div className="absolute left-0 right-0 z-20 mt-1 bg-white border border-slate-200 rounded-sm shadow-lg divide-y divide-slate-100 max-h-56 overflow-y-auto">
                 {matches.map((m) => (
                   <button
                     key={`${m.id}-${m.name}`}
                     onClick={() => handleSelectOther(m.mlbam_id || m.id)}
-                    className="w-full px-3 py-2 text-left hover:bg-gray-50 flex items-center justify-between text-xs"
+                    className="w-full px-3 py-2 text-left hover:bg-slate-50 flex items-center justify-between text-xs"
                   >
-                    <span className="font-semibold text-gray-900">{m.name}</span>
-                    <span className="font-mono text-[11px] text-gray-500">
+                    <span className="font-semibold text-slate-900">{m.name}</span>
+                    <span className="font-mono text-[11px] text-slate-500">
                       {m.team} &middot; {m.position}
                     </span>
                   </button>
@@ -146,14 +146,14 @@ const PlayerCompareModal: React.FC<PlayerCompareModalProps> = ({ basePlayer, onC
           </div>
 
           {loadingOther && (
-            <div className="py-8 flex items-center justify-center gap-2 text-xs text-gray-500">
-              <div className="w-4 h-4 rounded-full border-2 border-gray-200 border-t-navy-700 animate-spin" />
+            <div className="py-8 flex items-center justify-center gap-2 text-xs text-slate-500">
+              <div className="w-4 h-4 rounded-full border-2 border-slate-200 border-t-navy-700 animate-spin" />
               Loading player profile…
             </div>
           )}
 
           {!loadingOther && !otherPlayer && (
-            <div className="py-8 text-center text-xs text-gray-400">
+            <div className="py-8 text-center text-xs text-slate-400">
               Type a player&apos;s name above to compare surplus value, contract cost, and projected WAR side by side.
             </div>
           )}
@@ -161,21 +161,21 @@ const PlayerCompareModal: React.FC<PlayerCompareModalProps> = ({ basePlayer, onC
           {!loadingOther && otherPlayer && (
             <div className="space-y-4">
               {/* Side-by-side summary table */}
-              <div className="border border-gray-200 rounded-md overflow-hidden">
+              <div className="border border-slate-200 rounded-sm overflow-hidden">
                 <table className="w-full text-xs border-collapse">
                   <thead>
-                    <tr className="bg-gray-50 border-b border-gray-200">
-                      <th className="text-left px-3.5 py-2.5 text-[10px] font-semibold uppercase tracking-wider text-gray-500 w-36">
+                    <tr className="bg-slate-50 border-b border-slate-200">
+                      <th className="text-left px-3.5 py-2.5 text-[10px] font-semibold uppercase tracking-wider text-slate-500 w-36">
                         Metric
                       </th>
-                      <th className="text-right px-3.5 py-2.5 font-bold text-gray-900">
+                      <th className="text-right px-3.5 py-2.5 font-bold text-slate-900">
                         <div>{basePlayer.name}</div>
-                        <div className="text-[10px] font-normal text-gray-500">
+                        <div className="text-[10px] font-normal text-slate-500">
                           {basePlayer.team} &middot; {basePlayer.position}
                           {baseCur?.age ? ` · Age ${Math.round(baseCur.age)}` : ''}
                         </div>
                       </th>
-                      <th className="text-right px-3.5 py-2.5 font-bold text-gray-900">
+                      <th className="text-right px-3.5 py-2.5 font-bold text-slate-900">
                         <Link
                           to={`/players/${otherPlayer.mlbam_id || otherPlayer.fg_id}`}
                           onClick={onClose}
@@ -183,65 +183,65 @@ const PlayerCompareModal: React.FC<PlayerCompareModalProps> = ({ basePlayer, onC
                         >
                           {otherPlayer.name}
                         </Link>
-                        <div className="text-[10px] font-normal text-gray-500">
+                        <div className="text-[10px] font-normal text-slate-500">
                           {otherPlayer.team} &middot; {otherPlayer.position}
                           {otherCur?.age ? ` · Age ${Math.round(otherCur.age)}` : ''}
                         </div>
                       </th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-gray-100 tabular-nums">
+                  <tbody className="divide-y divide-slate-100 tabular-nums">
                     <tr>
-                      <td className="px-3.5 py-2 font-medium text-gray-600">Trade Surplus</td>
-                      <td className="px-3.5 py-2 text-right font-bold text-emerald-700">
+                      <td className="px-3.5 py-2 font-medium text-slate-600">Trade Surplus</td>
+                      <td className="px-3.5 py-2 text-right font-bold text-gain">
                         {fmtM(baseCur?.value?.trade_value, true)}
                       </td>
-                      <td className="px-3.5 py-2 text-right font-bold text-emerald-700">
+                      <td className="px-3.5 py-2 text-right font-bold text-gain">
                         {fmtM(otherCur?.value?.trade_value, true)}
                       </td>
                     </tr>
-                    <tr className="bg-[#FAF9F6]">
-                      <td className="px-3.5 py-2 font-medium text-gray-600">P10 &ndash; P90 Range</td>
-                      <td className="px-3.5 py-2 text-right text-gray-500 text-[11px]">
+                    <tr className="bg-paper/60">
+                      <td className="px-3.5 py-2 font-medium text-slate-600">P10 &ndash; P90 Range</td>
+                      <td className="px-3.5 py-2 text-right text-slate-500 text-[11px]">
                         {fmtM(baseCur?.value?.trade_value_p10)} to {fmtM(baseCur?.value?.trade_value_p90)}
                       </td>
-                      <td className="px-3.5 py-2 text-right text-gray-500 text-[11px]">
+                      <td className="px-3.5 py-2 text-right text-slate-500 text-[11px]">
                         {fmtM(otherCur?.value?.trade_value_p10)} to {fmtM(otherCur?.value?.trade_value_p90)}
                       </td>
                     </tr>
                     <tr>
-                      <td className="px-3.5 py-2 font-medium text-gray-600">Control Window</td>
-                      <td className="px-3.5 py-2 text-right text-gray-800">
+                      <td className="px-3.5 py-2 font-medium text-slate-600">Control Window</td>
+                      <td className="px-3.5 py-2 text-right text-slate-800">
                         {baseCur?.value?.years_control ?? 0} yrs (thru {baseCur?.value?.control_through ?? '—'})
                       </td>
-                      <td className="px-3.5 py-2 text-right text-gray-800">
+                      <td className="px-3.5 py-2 text-right text-slate-800">
                         {otherCur?.value?.years_control ?? 0} yrs (thru {otherCur?.value?.control_through ?? '—'})
                       </td>
                     </tr>
-                    <tr className="bg-[#FAF9F6]">
-                      <td className="px-3.5 py-2 font-medium text-gray-600">Control WAR</td>
-                      <td className="px-3.5 py-2 text-right font-semibold text-gray-900">
+                    <tr className="bg-paper/60">
+                      <td className="px-3.5 py-2 font-medium text-slate-600">Control WAR</td>
+                      <td className="px-3.5 py-2 text-right font-semibold text-slate-900">
                         {baseCur?.value?.control_war?.toFixed(1) ?? '—'}
                       </td>
-                      <td className="px-3.5 py-2 text-right font-semibold text-gray-900">
+                      <td className="px-3.5 py-2 text-right font-semibold text-slate-900">
                         {otherCur?.value?.control_war?.toFixed(1) ?? '—'}
                       </td>
                     </tr>
                     <tr>
-                      <td className="px-3.5 py-2 font-medium text-gray-600">Projected Production</td>
-                      <td className="px-3.5 py-2 text-right text-gray-800">
+                      <td className="px-3.5 py-2 font-medium text-slate-600">Projected Production</td>
+                      <td className="px-3.5 py-2 text-right text-slate-800">
                         {fmtM(baseCur?.value?.control_production_value)}
                       </td>
-                      <td className="px-3.5 py-2 text-right text-gray-800">
+                      <td className="px-3.5 py-2 text-right text-slate-800">
                         {fmtM(otherCur?.value?.control_production_value)}
                       </td>
                     </tr>
-                    <tr className="bg-[#FAF9F6]">
-                      <td className="px-3.5 py-2 font-medium text-gray-600">Contract Cost</td>
-                      <td className="px-3.5 py-2 text-right text-gray-700">
+                    <tr className="bg-paper/60">
+                      <td className="px-3.5 py-2 font-medium text-slate-600">Contract Cost</td>
+                      <td className="px-3.5 py-2 text-right text-slate-700">
                         {fmtM(baseCur?.value?.control_salary_cost)}
                       </td>
-                      <td className="px-3.5 py-2 text-right text-gray-700">
+                      <td className="px-3.5 py-2 text-right text-slate-700">
                         {fmtM(otherCur?.value?.control_salary_cost)}
                       </td>
                     </tr>
@@ -250,13 +250,13 @@ const PlayerCompareModal: React.FC<PlayerCompareModalProps> = ({ basePlayer, onC
               </div>
 
               {/* Projected WAR Horizon */}
-              <div className="border border-gray-200 rounded-md overflow-hidden">
-                <div className="px-3.5 py-2 bg-gray-50 border-b border-gray-200 text-[10px] font-bold uppercase tracking-wider text-gray-600">
+              <div className="border border-slate-200 rounded-sm overflow-hidden">
+                <div className="px-3.5 py-2 bg-slate-50 border-b border-slate-200 text-[10px] font-bold uppercase tracking-wider text-slate-600">
                   Projected WAR ({projYears[0]}&ndash;{projYears[projYears.length - 1]})
                 </div>
                 <table className="w-full text-xs border-collapse tabular-nums">
                   <thead>
-                    <tr className="border-b border-gray-100 text-[10px] text-gray-400">
+                    <tr className="border-b border-slate-100 text-[10px] text-slate-400">
                       <th className="text-left px-3.5 py-1.5 font-semibold">Player</th>
                       {projYears.map((y) => (
                         <th key={y} className="text-right px-2 py-1.5 font-semibold">
@@ -265,28 +265,28 @@ const PlayerCompareModal: React.FC<PlayerCompareModalProps> = ({ basePlayer, onC
                       ))}
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-gray-100">
+                  <tbody className="divide-y divide-slate-100">
                     <tr>
-                      <td className="px-3.5 py-2 font-semibold text-gray-900 truncate max-w-[140px]">
+                      <td className="px-3.5 py-2 font-semibold text-slate-900 truncate max-w-[140px]">
                         {basePlayer.name}
                       </td>
                       {projYears.map((y) => {
                         const w = getYearWar(basePlayer, y);
                         return (
-                          <td key={y} className="text-right px-2 py-2 text-gray-800">
+                          <td key={y} className="text-right px-2 py-2 text-slate-800">
                             {w != null ? w.toFixed(1) : '—'}
                           </td>
                         );
                       })}
                     </tr>
-                    <tr className="bg-[#FAF9F6]">
-                      <td className="px-3.5 py-2 font-semibold text-gray-900 truncate max-w-[140px]">
+                    <tr className="bg-paper/60">
+                      <td className="px-3.5 py-2 font-semibold text-slate-900 truncate max-w-[140px]">
                         {otherPlayer.name}
                       </td>
                       {projYears.map((y) => {
                         const w = getYearWar(otherPlayer, y);
                         return (
-                          <td key={y} className="text-right px-2 py-2 text-gray-800">
+                          <td key={y} className="text-right px-2 py-2 text-slate-800">
                             {w != null ? w.toFixed(1) : '—'}
                           </td>
                         );

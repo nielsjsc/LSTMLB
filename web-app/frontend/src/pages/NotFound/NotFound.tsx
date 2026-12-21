@@ -2,9 +2,9 @@ import { Link } from 'react-router-dom';
 
 const NotFound = () => (
   <div className="max-w-7xl mx-auto px-4 py-20 text-center">
-    <p className="text-xs font-mono uppercase tracking-widest text-gray-400 mb-2">Error 404</p>
-    <h1 className="text-3xl font-bold font-display text-gray-900 mb-2">Page Not Found</h1>
-    <p className="text-sm text-gray-500 mb-6">
+    <p className="text-xs font-mono uppercase tracking-widest text-slate-400 mb-2">Error 404</p>
+    <h1 className="text-3xl font-bold font-display text-slate-900 mb-2">Page Not Found</h1>
+    <p className="text-sm text-slate-500 mb-6">
       The requested page or player profile does not exist.
     </p>
     <Link

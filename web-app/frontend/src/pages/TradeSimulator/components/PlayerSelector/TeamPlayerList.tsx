@@ -2,6 +2,7 @@ import React, { useState, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import { Player, Prospect } from '../../../../services/api';
 import { formatCurrency, getPositionBadgeClasses } from '../../../../utils/tradeValue';
+import { foldText } from '../../../../utils/text';
 import TeamLogo from '../../../../components/TeamLogo';
 
 interface TeamPlayerListProps {
@@ -71,11 +72,13 @@ const TeamPlayerList: React.FC<TeamPlayerListProps> = ({
 
   const totalCashReceivedM = sourceTeams.reduce((sum, src) => sum + (cashFromSourceM[src] || 0), 0);
 
+  const foldedQuery = foldText(searchQuery.trim());
+
   const filteredPlayers = availablePlayers
     .filter((p) => (p.team || '').toLowerCase() === activeSource.toLowerCase())
     .filter((p) => !usedAssetTokens.has(assetToken(p, false)))
     .filter((p) => matchesPosFilter(p.position, posFilter))
-    .filter((p) => p.name.toLowerCase().includes(searchQuery.toLowerCase()))
+    .filter((p) => !foldedQuery || foldText(p.name).includes(foldedQuery))
     .sort((a, b) => {
       if (sortMode === 'control') return (b.years_control ?? 0) - (a.years_control ?? 0);
       if (sortMode === 'salary') return (b.salary_cost ?? 0) - (a.salary_cost ?? 0);
@@ -86,7 +89,7 @@ const TeamPlayerList: React.FC<TeamPlayerListProps> = ({
     .filter((p) => (p.org || '').toLowerCase() === activeSource.toLowerCase())
     .filter((p) => !usedAssetTokens.has(assetToken(p, true)))
     .filter((p) => matchesPosFilter(p.position, posFilter))
-    .filter((p) => p.name.toLowerCase().includes(searchQuery.toLowerCase()))
+    .filter((p) => !foldedQuery || foldText(p.name).includes(foldedQuery))
     .sort((a, b) => (b.trade_value || 0) - (a.trade_value || 0));
 
   const packageSum =

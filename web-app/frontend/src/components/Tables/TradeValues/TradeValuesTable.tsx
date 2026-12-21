@@ -53,7 +53,7 @@ const TradeValuesTable: React.FC<TradeValuesTableProps> = ({
 
   if (data.players.length === 0) {
     return (
-      <div className="bg-white rounded-md border border-gray-200 p-12 text-center text-sm text-gray-500">
+      <div className="bg-white rounded-sm border border-slate-200 p-12 text-center text-sm text-slate-500">
         No players match the current filters.
       </div>
     );
@@ -62,7 +62,7 @@ const TradeValuesTable: React.FC<TradeValuesTableProps> = ({
   return (
     <div className="bg-white overflow-hidden">
       {/* Mobile Card List */}
-      <div className="md:hidden divide-y divide-gray-100">
+      <div className="md:hidden divide-y divide-slate-100">
         {data.players.map((p, i) => {
           const rank = rankOffset + i + 1;
           const playerLink = `/players/${p.mlbam_id || p.fg_id}`;
@@ -71,25 +71,25 @@ const TradeValuesTable: React.FC<TradeValuesTableProps> = ({
             <Link
               key={p.fg_id || i}
               to={playerLink}
-              className="flex items-center justify-between gap-3 px-4 py-3 hover:bg-gray-50 transition-colors"
+              className="flex items-center justify-between gap-3 px-4 py-3 hover:bg-slate-50 transition-colors"
             >
               <div className="flex items-baseline gap-2.5 min-w-0">
-                <span className="text-xs font-mono text-gray-400 w-6 text-right shrink-0 tabular-nums">
+                <span className="text-xs font-mono text-slate-400 w-6 text-right shrink-0 tabular-nums">
                   {rank}
                 </span>
                 <div className="min-w-0">
                   <div className="text-sm font-semibold text-accent-blue truncate">{p.name}</div>
-                  <div className="text-xs text-gray-500 mt-0.5">
+                  <div className="text-xs text-slate-500 mt-0.5">
                     {p.team} &middot; {p.position}
                     {p.age ? ` · Age ${Math.round(p.age)}` : ''} &middot; {p.years_control}y ctrl
                   </div>
                 </div>
               </div>
               <div className="text-right shrink-0 tabular-nums">
-                <div className={`text-sm font-bold ${isPos ? 'text-emerald-700' : 'text-red-700'}`}>
+                <div className={`text-sm font-bold ${isPos ? 'text-gain' : 'text-loss'}`}>
                   {fmtMillions(p.trade_value, true)}
                 </div>
-                <div className="text-[11px] text-gray-500 mt-0.5">
+                <div className="text-[11px] text-slate-500 mt-0.5">
                   {p.control_war.toFixed(1)} WAR
                 </div>
               </div>
@@ -198,13 +198,13 @@ const TradeValuesTable: React.FC<TradeValuesTableProps> = ({
                   </td>
                   <td
                     className={`px-2.5 py-1.5 whitespace-nowrap text-right tabular-nums font-semibold ${
-                      isNeg ? 'text-red-700' : 'text-slate-900'
+                      isNeg ? 'text-loss' : 'text-slate-900'
                     }`}
                   >
                     <div className="inline-flex items-center justify-end gap-2">
-                      <div className="w-11 h-1.5 bg-slate-100 rounded-full overflow-hidden hidden lg:block">
+                      <div className="w-12 h-1.5 bg-slate-100 rounded-[1px] overflow-hidden hidden lg:block">
                         <div
-                          className={`h-full rounded-full ${isNeg ? 'bg-red-500/75' : 'bg-emerald-600/75'}`}
+                          className={`h-full rounded-[1px] ${isNeg ? 'bg-loss/80' : 'bg-gain/80'}`}
                           style={{ width: `${barPct}%` }}
                         />
                       </div>
@@ -214,7 +214,7 @@ const TradeValuesTable: React.FC<TradeValuesTableProps> = ({
                   <td
                     className={`px-2.5 py-1.5 whitespace-nowrap text-right tabular-nums text-[11px] ${
                       p.trade_value_p10 != null && p.trade_value_p10 < 0
-                        ? 'text-red-600/80'
+                        ? 'text-loss/80'
                         : 'text-slate-600'
                     }`}
                   >
@@ -223,7 +223,7 @@ const TradeValuesTable: React.FC<TradeValuesTableProps> = ({
                   <td
                     className={`px-2.5 py-1.5 pr-3 whitespace-nowrap text-right tabular-nums text-[11px] ${
                       p.trade_value_p90 != null && p.trade_value_p90 < 0
-                        ? 'text-red-600/80'
+                        ? 'text-loss/80'
                         : 'text-slate-600'
                     }`}
                   >
@@ -238,30 +238,30 @@ const TradeValuesTable: React.FC<TradeValuesTableProps> = ({
 
       {/* Pagination Footer */}
       {totalPages > 1 && (
-        <div className="flex items-center justify-between gap-3 px-4 py-3 bg-gray-50/70 border-t border-gray-200 text-xs">
-          <span className="text-gray-500 tabular-nums">
-            Showing <strong className="font-semibold text-gray-800">{rankOffset + 1}</strong>&ndash;
-            <strong className="font-semibold text-gray-800">
+        <div className="flex items-center justify-between gap-3 px-4 py-3 bg-slate-50/70 border-t border-slate-200 text-xs">
+          <span className="text-slate-500 tabular-nums">
+            Showing <strong className="font-semibold text-slate-800">{rankOffset + 1}</strong>&ndash;
+            <strong className="font-semibold text-slate-800">
               {Math.min(rankOffset + pageSize, data.total_count)}
             </strong>{' '}
-            of <strong className="font-semibold text-gray-800">{data.total_count.toLocaleString()}</strong>
+            of <strong className="font-semibold text-slate-800">{data.total_count.toLocaleString()}</strong>
           </span>
 
           <div className="flex items-center gap-1.5">
             <button
               onClick={() => onPageChange(currentPage - 1)}
               disabled={currentPage <= 1}
-              className="px-2.5 py-1 rounded border border-gray-200 bg-white text-gray-700 hover:bg-gray-50 disabled:opacity-35 disabled:cursor-not-allowed font-medium transition-colors"
+              className="px-2.5 py-1 rounded border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 disabled:opacity-35 disabled:cursor-not-allowed font-medium transition-colors"
             >
               &larr; Prev
             </button>
-            <span className="px-2 text-gray-500 tabular-nums">
+            <span className="px-2 text-slate-500 tabular-nums">
               Page {currentPage} of {totalPages}
             </span>
             <button
               onClick={() => onPageChange(currentPage + 1)}
               disabled={currentPage >= totalPages}
-              className="px-2.5 py-1 rounded border border-gray-200 bg-white text-gray-700 hover:bg-gray-50 disabled:opacity-35 disabled:cursor-not-allowed font-medium transition-colors"
+              className="px-2.5 py-1 rounded border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 disabled:opacity-35 disabled:cursor-not-allowed font-medium transition-colors"
             >
               Next &rarr;
             </button>

@@ -200,7 +200,7 @@ const InfoTooltip: React.FC<InfoTooltipProps> = ({
               transform: coords.below ? 'translate(-50%, 0)' : 'translate(-50%, -100%)',
               zIndex: 9999,
             }}
-            className="pointer-events-none max-w-[230px] px-2.5 py-1.5 rounded-md bg-slate-900/95 text-white text-[11px] font-normal normal-case tracking-normal leading-snug shadow-lg border border-slate-700/70 text-center"
+            className="pointer-events-none max-w-[230px] px-2.5 py-1.5 rounded-sm bg-slate-900/95 text-white text-[11px] font-normal normal-case tracking-normal leading-snug shadow-lg border border-slate-700/70 text-center"
           >
             {tip}
           </div>,

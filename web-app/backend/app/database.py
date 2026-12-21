@@ -2,6 +2,7 @@ import os
 import sys
 import time
 import threading
+import unicodedata
 from pathlib import Path
 from sqlalchemy import create_engine, event, text
 from sqlalchemy.ext.declarative import declarative_base
@@ -48,6 +49,14 @@ def _resolve_sqlite_path() -> Path:
     return p if p.is_absolute() else (BACKEND_DIR / p).resolve()
 
 
+def fold_text(value: str | None) -> str:
+    """Accent-insensitive lowercase folding for SQLite FOLD_TEXT() and Python queries."""
+    if value is None:
+        return ""
+    decomposed = unicodedata.normalize("NFKD", str(value))
+    return "".join(ch for ch in decomposed if not unicodedata.combining(ch)).lower()
+
+
 def _make_sqlite_engine(db_path: Path):
     eng = create_engine(
         f"sqlite:///{db_path.as_posix()}",
@@ -57,6 +66,10 @@ def _make_sqlite_engine(db_path: Path):
 
     @event.listens_for(eng, "connect")
     def _set_sqlite_pragmas(dbapi_conn, _connection_record):
+        try:
+            dbapi_conn.create_function("FOLD_TEXT", 1, fold_text)
+        except Exception:
+            pass
         cur = dbapi_conn.cursor()
         try:
             # Map the ~175 MB read-heavy DB into RAM for sub-ms concurrent reads

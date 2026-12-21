@@ -220,14 +220,14 @@ const CombinedFieldingTable: React.FC<CombinedFieldingTableProps> = ({
     <div className="overflow-x-auto bg-white">
       <table className="min-w-full border-collapse">
         <thead className="sticky top-0 z-10">
-          <tr className="bg-gray-50 border-b border-gray-200">
+          <tr className="bg-slate-50 border-b border-slate-200">
             {headers.map((header) => {
               const left = isLeftCol(header.key);
               return (
                 <th
                   key={header.key}
                   onClick={() => handleSort(header.key)}
-                  className={`px-2 py-2 text-[10px] font-semibold text-gray-500 uppercase tracking-wider cursor-pointer hover:text-gray-900 hover:bg-gray-100/70 select-none transition-colors whitespace-nowrap ${
+                  className={`px-2 py-2 text-[10px] font-semibold text-slate-500 uppercase tracking-wider cursor-pointer hover:text-slate-900 hover:bg-slate-100/70 select-none transition-colors whitespace-nowrap ${
                     left ? 'text-left' : 'text-right'
                   }`}
                 >
@@ -245,12 +245,12 @@ const CombinedFieldingTable: React.FC<CombinedFieldingTableProps> = ({
             })}
           </tr>
         </thead>
-        <tbody className="divide-y divide-gray-100">
+        <tbody className="divide-y divide-slate-100">
           {sortedData.map((row, i) => (
             <tr
               key={i}
-              className={`text-xs hover:bg-amber-50/40 transition-colors ${
-                i % 2 === 0 ? 'bg-white' : 'bg-[#FAF9F6]'
+              className={`text-xs hover:bg-slate-100/70 transition-colors ${
+                i % 2 === 0 ? 'bg-white' : 'bg-paper/60'
               }`}
             >
               {headers.map((header) => {
@@ -261,7 +261,7 @@ const CombinedFieldingTable: React.FC<CombinedFieldingTableProps> = ({
                     key={header.key}
                     className={`px-2 py-1.5 whitespace-nowrap ${
                       left ? 'text-left' : 'text-right tabular-nums'
-                    } ${header.key === 'season' ? 'font-semibold text-gray-900' : 'text-gray-700'}`}
+                    } ${header.key === 'season' ? 'font-semibold text-slate-900' : 'text-slate-700'}`}
                     style={color ? { color, fontWeight: 600 } : undefined}
                   >
                     {formatCell(header.key, row[header.key])}
@@ -271,14 +271,14 @@ const CombinedFieldingTable: React.FC<CombinedFieldingTableProps> = ({
             </tr>
           ))}
           {showCareerTotals && careerTotals && (
-            <tr className="bg-gray-50 border-t-2 border-gray-300 text-xs font-bold sticky bottom-0">
+            <tr className="bg-slate-50 border-t-2 border-slate-300 text-xs font-bold sticky bottom-0">
               {headers.map((header) => {
                 const left = isLeftCol(header.key);
                 const color = getRunValueColor(header.key, careerTotals[header.key]);
                 return (
                   <td
                     key={header.key}
-                    className={`px-2 py-2 whitespace-nowrap text-gray-900 ${
+                    className={`px-2 py-2 whitespace-nowrap text-slate-900 ${
                       left ? 'text-left' : 'text-right tabular-nums'
                     }`}
                     style={color ? { color } : undefined}

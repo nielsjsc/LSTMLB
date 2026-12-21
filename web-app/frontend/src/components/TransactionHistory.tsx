@@ -1,24 +1,24 @@
 import React, { Fragment } from 'react';
 import { Link } from 'react-router-dom';
 import type { Transaction } from '../services/api';
-import { getTeamColors } from '../utils/teamColors';
+import TeamLogo from './TeamLogo';
 
 // ── Type badge config ────────────────────────────────────────
 const TYPE_CONFIG: Record<string, { label: string; bg: string; text: string }> = {
-  TR:  { label: 'Trade',          bg: 'bg-amber-50/70 border border-amber-300',     text: 'text-amber-900'   },
-  SGN: { label: 'Signed',         bg: 'bg-emerald-50/70 border border-emerald-300', text: 'text-emerald-900' },
-  SFA: { label: 'Signed (FA)',    bg: 'bg-emerald-50/70 border border-emerald-300', text: 'text-emerald-900' },
-  DFA: { label: 'DFA',            bg: 'bg-rose-50/70 border border-rose-300',       text: 'text-rose-800'    },
-  FA:  { label: 'Free Agent',     bg: 'bg-slate-50 border border-slate-300',        text: 'text-slate-700'   },
-  CL:  { label: 'Claimed',        bg: 'bg-slate-50 border border-slate-300',        text: 'text-slate-700'   },
-  WV:  { label: 'Waiver',         bg: 'bg-slate-50 border border-slate-300',        text: 'text-slate-700'   },
-  SC:  { label: 'Status',         bg: 'bg-slate-50 border border-slate-200',        text: 'text-slate-600'   },
-  SE:  { label: 'Selected',       bg: 'bg-sky-50/70 border border-sky-300',         text: 'text-sky-900'     },
-  RET: { label: 'Retired',        bg: 'bg-slate-50 border border-slate-200',        text: 'text-slate-600'   },
-  REL: { label: 'Released',       bg: 'bg-rose-50/70 border border-rose-300',       text: 'text-rose-800'    },
+  TR:  { label: 'Trade',          bg: 'bg-navy-700/10 border border-navy-700/20', text: 'text-navy-700' },
+  SGN: { label: 'Signed',         bg: 'bg-gain/10 border border-gain/25',         text: 'text-gain'     },
+  SFA: { label: 'Signed (FA)',    bg: 'bg-gain/10 border border-gain/25',         text: 'text-gain'     },
+  DFA: { label: 'DFA',            bg: 'bg-loss/10 border border-loss/25',         text: 'text-loss'     },
+  FA:  { label: 'Free Agent',     bg: 'bg-paper border border-hairline',          text: 'text-slate-700' },
+  CL:  { label: 'Claimed',        bg: 'bg-paper border border-hairline',          text: 'text-slate-700' },
+  WV:  { label: 'Waiver',         bg: 'bg-paper border border-hairline',          text: 'text-slate-700' },
+  SC:  { label: 'Status',         bg: 'bg-paper border border-hairline',          text: 'text-slate-600' },
+  SE:  { label: 'Selected',       bg: 'bg-paper border border-hairline',          text: 'text-slate-700' },
+  RET: { label: 'Retired',        bg: 'bg-paper border border-hairline',          text: 'text-slate-600' },
+  REL: { label: 'Released',       bg: 'bg-loss/10 border border-loss/25',         text: 'text-loss'     },
 };
 
-const DEFAULT_TYPE = { label: 'Transaction', bg: 'bg-slate-50 border border-slate-200', text: 'text-slate-600' };
+const DEFAULT_TYPE = { label: 'Transaction', bg: 'bg-paper border border-hairline', text: 'text-slate-600' };
 
 // ── Helpers ──────────────────────────────────────────────────
 function formatDate(dateStr: string): string {
@@ -31,17 +31,6 @@ function formatYear(dateStr: string): string {
   if (!dateStr) return '';
   return dateStr.slice(0, 4);
 }
-
-/** Small team color dot */
-const TeamDot: React.FC<{ team: string; className?: string }> = ({ team, className = '' }) => {
-  const colors = getTeamColors(team);
-  return (
-    <span
-      className={`inline-block w-2.5 h-2.5 rounded-full ring-1 ring-white/10 ${className}`}
-      style={{ backgroundColor: colors.primary }}
-    />
-  );
-};
 
 /** Render description with player names as hyperlinks */
 function DescriptionWithLinks({
@@ -151,42 +140,41 @@ const TransactionHistory: React.FC<TransactionHistoryProps> = ({ transactions })
 
           {/* Flat ledger rows */}
           <div className="divide-y divide-hairline/70">
-            {group.items.map((txn) => {
+            {group.items.map((txn, idx) => {
               const cfg = TYPE_CONFIG[txn.typeCode] ?? DEFAULT_TYPE;
-              const isTrade = txn.typeCode === 'TR';
 
               return (
                 <div
                   key={txn.id}
-                  className={`px-3.5 py-2.5 transition-colors ${
-                    isTrade ? 'bg-amber-50/20 hover:bg-amber-50/40' : 'bg-white hover:bg-paper/60'
+                  className={`px-3.5 py-2.5 transition-colors hover:bg-slate-100/70 ${
+                    idx % 2 === 0 ? 'bg-white' : 'bg-paper/60'
                   }`}
                 >
                   <div className="flex items-center gap-2 mb-1 flex-wrap">
-                    <span className={`text-[10px] font-mono uppercase tracking-wider px-1.5 py-px font-semibold ${cfg.bg} ${cfg.text}`}>
+                    <span className={`text-[10px] font-mono uppercase tracking-wider px-1.5 py-px rounded-sm font-semibold ${cfg.bg} ${cfg.text}`}>
                       {cfg.label}
                     </span>
 
                       {/* Date */}
-                      <span className="text-xs text-gray-500">{formatDate(txn.date)}</span>
+                      <span className="text-xs text-slate-500">{formatDate(txn.date)}</span>
 
                       {/* Team flow arrow (for trades / moves) */}
                       {(txn.fromTeam || txn.toTeam) && (
-                        <span className="inline-flex items-center gap-1.5 ml-auto text-xs text-gray-500">
+                        <span className="inline-flex items-center gap-1.5 ml-auto text-xs font-mono text-slate-600">
                           {txn.fromTeam && (
-                            <span className="inline-flex items-center gap-1">
-                              <TeamDot team={txn.fromTeam} />
+                            <span className="inline-flex items-center gap-1 shrink-0">
+                              <TeamLogo team={txn.fromTeam} size={14} />
                               <span>{txn.fromTeam}</span>
                             </span>
                           )}
                           {txn.fromTeam && txn.toTeam && (
-                            <svg className="w-3.5 h-3.5 text-gray-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                            <svg className="w-3.5 h-3.5 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                               <path strokeLinecap="round" strokeLinejoin="round" d="M13 7l5 5m0 0l-5 5m5-5H6" />
                             </svg>
                           )}
                           {txn.toTeam && (
-                            <span className="inline-flex items-center gap-1">
-                              <TeamDot team={txn.toTeam} />
+                            <span className="inline-flex items-center gap-1 shrink-0">
+                              <TeamLogo team={txn.toTeam} size={14} />
                               <span>{txn.toTeam}</span>
                             </span>
                           )}

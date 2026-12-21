@@ -90,7 +90,7 @@ function TradeCard({ trade }: { trade: PastTradeSummary }) {
 
         <div className="flex items-center gap-2 text-xs tabular-nums">
           {Math.abs(trade.surplus_diff || 0) >= 2_500_000 && trade.winner ? (
-            <span className="font-mono text-[11px] font-semibold text-emerald-700">
+            <span className="font-mono text-[11px] font-semibold text-gain">
               {trade.winner} +{fmtDollars(Math.abs(trade.surplus_diff))}
             </span>
           ) : (
@@ -102,7 +102,7 @@ function TradeCard({ trade }: { trade: PastTradeSummary }) {
 
       {/* Sides Grid */}
       <div
-        className={`grid grid-cols-1 divide-y md:divide-y-0 md:divide-x divide-gray-100 ${
+        className={`grid grid-cols-1 divide-y md:divide-y-0 md:divide-x divide-slate-100 ${
           sortedSides.length >= 3 ? 'md:grid-cols-3' : 'md:grid-cols-2'
         }`}
       >
@@ -126,15 +126,15 @@ function TradeCard({ trade }: { trade: PastTradeSummary }) {
                   <span
                     className={`font-semibold ${
                       sideSurplus > 500_000
-                        ? 'text-emerald-700'
+                        ? 'text-gain'
                         : sideSurplus < -500_000
-                        ? 'text-rose-700'
-                        : 'text-gray-600'
+                        ? 'text-loss'
+                        : 'text-slate-600'
                     }`}
                   >
                     {fmtDollars(sideSurplus, true)}
                   </span>
-                  <span className="text-gray-400 text-[11px]">
+                  <span className="text-slate-400 text-[11px]">
                     {fmtWar(sideWar)} WAR
                   </span>
                 </div>
@@ -150,7 +150,7 @@ function TradeCard({ trade }: { trade: PastTradeSummary }) {
                       className="flex items-center justify-between gap-2 text-[13px]"
                     >
                       <div className="flex items-center gap-1.5 min-w-0">
-                        <span className="text-gray-800 font-medium truncate">{p.name}</span>
+                        <span className="text-slate-800 font-medium truncate">{p.name}</span>
                         {p.ws_championships && p.ws_championships.length > 0 && (
                           <span
                             className="text-[10px] font-mono font-semibold px-1 py-px border border-amber-300 bg-amber-50 text-amber-800 shrink-0"
@@ -165,9 +165,9 @@ function TradeCard({ trade }: { trade: PastTradeSummary }) {
                           </span>
                         )}
                       </div>
-                      <span className="text-[11px] text-gray-500 tabular-nums shrink-0">
+                      <span className="text-[11px] text-slate-500 tabular-nums shrink-0">
                         {p.has_data === false || pWar == null ? (
-                          <span className="text-gray-400">—</span>
+                          <span className="text-slate-400">—</span>
                         ) : (
                           <span>{fmtWar(pWar)} WAR</span>
                         )}
@@ -176,7 +176,7 @@ function TradeCard({ trade }: { trade: PastTradeSummary }) {
                   );
                 })}
                 {extraCount > 0 && (
-                  <div className="text-[11px] text-gray-400 pt-0.5">
+                  <div className="text-[11px] text-slate-400 pt-0.5">
                     +{extraCount} more {extraCount === 1 ? 'player' : 'players'}
                   </div>
                 )}
@@ -264,7 +264,7 @@ export default function PastTrades() {
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 py-7">
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 pb-3 mb-4 border-b-2 border-navy-700">
-        <h1 className="text-[28px] font-bold text-ink tracking-tight font-display leading-none">
+        <h1 className="text-2xl sm:text-[28px] font-extrabold text-slate-900 tracking-tight font-display leading-none">
           Past Trades
         </h1>
         <div className="text-xs font-mono text-slate-500 tabular-nums shrink-0">
@@ -277,7 +277,7 @@ export default function PastTrades() {
         <div className="flex flex-wrap items-center gap-2.5">
           <div className="relative w-full sm:w-56">
             <svg
-              className="w-3.5 h-3.5 text-gray-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
+              className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
               fill="none"
               viewBox="0 0 24 24"
               stroke="currentColor"
@@ -290,14 +290,14 @@ export default function PastTrades() {
               placeholder="Search player or team..."
               value={searchInput}
               onChange={(e) => handleSearchChange(e.target.value)}
-              className="w-full pl-8 pr-3 py-1.5 rounded border border-gray-200 bg-gray-50/60 focus:bg-white text-xs text-gray-900 placeholder-gray-400 focus:outline-none focus:border-gray-400 transition-colors"
+              className="w-full pl-8 pr-3 py-1.5 rounded border border-slate-200 bg-slate-50/60 focus:bg-white text-xs text-slate-900 placeholder-slate-400 focus:outline-none focus:border-slate-400 transition-colors"
             />
           </div>
 
           <select
             value={teamFilter}
             onChange={(e) => updateParams({ team: e.target.value || undefined, page: undefined })}
-            className="px-2.5 py-1.5 rounded bg-white border border-gray-200 text-xs text-gray-700 focus:outline-none focus:border-gray-400"
+            className="px-2.5 py-1.5 rounded bg-white border border-slate-200 text-xs text-slate-700 focus:outline-none focus:border-slate-400"
           >
             <option value="">All Teams</option>
             {MLB_TEAMS.map((t) => (
@@ -310,7 +310,7 @@ export default function PastTrades() {
           <select
             value={yearFilter}
             onChange={(e) => updateParams({ year: e.target.value || undefined, page: undefined })}
-            className="px-2.5 py-1.5 rounded bg-white border border-gray-200 text-xs text-gray-700 focus:outline-none focus:border-gray-400 tabular-nums"
+            className="px-2.5 py-1.5 rounded bg-white border border-slate-200 text-xs text-slate-700 focus:outline-none focus:border-slate-400 tabular-nums"
           >
             <option value="">All Years</option>
             {YEARS.map((y) => (
@@ -328,7 +328,7 @@ export default function PastTrades() {
                 page: undefined,
               })
             }
-            className="px-2.5 py-1.5 rounded bg-white border border-gray-200 text-xs text-gray-700 focus:outline-none focus:border-gray-400"
+            className="px-2.5 py-1.5 rounded bg-white border border-slate-200 text-xs text-slate-700 focus:outline-none focus:border-slate-400"
           >
             <option value="surplus_diff">Sort: Surplus Gap</option>
             <option value="total_trade_war">Sort: Total WAR</option>
@@ -342,7 +342,7 @@ export default function PastTrades() {
             className={`px-2.5 py-1.5 rounded border text-xs font-medium transition-colors ${
               notableOnly
                 ? 'bg-navy-700 text-white border-navy-700'
-                : 'bg-white text-gray-700 border-gray-200 hover:border-gray-300'
+                : 'bg-white text-slate-700 border-slate-200 hover:border-slate-300'
             }`}
           >
             {notableOnly ? 'Notable Only' : 'All Trades'}
@@ -351,7 +351,7 @@ export default function PastTrades() {
           {hasFilters && (
             <button
               onClick={handleReset}
-              className="ml-auto text-xs font-medium text-gray-500 hover:text-gray-900 px-2 py-1 transition-colors"
+              className="ml-auto text-xs font-medium text-slate-500 hover:text-slate-900 px-2 py-1 transition-colors"
             >
               Reset
             </button>
@@ -361,7 +361,7 @@ export default function PastTrades() {
 
       {/* Trade Cards */}
       {trades.length === 0 && !loading ? (
-        <div className="bg-white rounded-md border border-gray-200 p-12 text-center text-gray-500 text-sm">
+        <div className="bg-white rounded-sm border border-slate-200 p-12 text-center text-slate-500 text-sm">
           No trades match the current filters.
         </div>
       ) : (
@@ -374,29 +374,29 @@ export default function PastTrades() {
 
       {/* Pagination */}
       {totalPages > 1 && (
-        <div className="flex items-center justify-between px-4 py-3 mt-4 bg-white rounded-md border border-gray-200 text-xs text-gray-600 shadow-card">
+        <div className="flex items-center justify-between px-4 py-3 mt-4 bg-white rounded-sm border border-slate-200 text-xs text-slate-600 shadow-card">
           <div className="tabular-nums">
-            Showing <span className="font-semibold text-gray-900">{rankOffset + 1}</span>–
-            <span className="font-semibold text-gray-900">
+            Showing <span className="font-semibold text-slate-900">{rankOffset + 1}</span>–
+            <span className="font-semibold text-slate-900">
               {Math.min(rankOffset + trades.length, total)}
             </span>{' '}
-            of <span className="font-semibold text-gray-900">{total.toLocaleString()}</span>
+            of <span className="font-semibold text-slate-900">{total.toLocaleString()}</span>
           </div>
           <div className="flex items-center gap-1.5">
             <button
               disabled={page <= 1}
               onClick={() => updateParams({ page: page - 1 <= 1 ? undefined : String(page - 1) }, false)}
-              className="px-2.5 py-1 rounded border border-gray-200 bg-white hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed font-medium transition-colors"
+              className="px-2.5 py-1 rounded border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed font-medium transition-colors"
             >
               Previous
             </button>
-            <span className="px-2 tabular-nums text-gray-500">
+            <span className="px-2 tabular-nums text-slate-500">
               Page {page} / {totalPages}
             </span>
             <button
               disabled={page >= totalPages}
               onClick={() => updateParams({ page: String(page + 1) }, false)}
-              className="px-2.5 py-1 rounded border border-gray-200 bg-white hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed font-medium transition-colors"
+              className="px-2.5 py-1 rounded border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed font-medium transition-colors"
             >
               Next
             </button>

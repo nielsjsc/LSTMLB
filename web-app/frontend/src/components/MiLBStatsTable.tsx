@@ -266,15 +266,15 @@ const MiLBStatsTable: React.FC<MiLBStatsTableProps> = ({ stats, expandLatest = f
           <div className="overflow-x-auto bg-white">
             <table className="min-w-full border-collapse">
               <thead className="sticky top-0 z-10">
-                <tr className="bg-gray-50 border-b border-gray-200">
+                <tr className="bg-slate-50 border-b border-slate-200">
                   {HITTING_COLS.map((col) => {
                     const isYear = col === 'Year';
                     return (
                       <th
                         key={col}
-                        className={`px-1.5 py-2 text-[10px] font-semibold text-gray-500 uppercase tracking-tight select-none whitespace-nowrap ${
+                        className={`px-1.5 py-2 text-[10px] font-semibold text-slate-500 uppercase tracking-tight select-none whitespace-nowrap ${
                           LEFT_COLS.has(col) ? 'text-left' : 'text-right'
-                        } ${isYear ? 'sticky left-0 z-20 bg-gray-50 shadow-[1px_0_0_rgba(0,0,0,0.06)]' : ''}`}
+                        } ${isYear ? 'sticky left-0 z-20 bg-slate-50 shadow-[1px_0_0_rgba(0,0,0,0.06)]' : ''}`}
                       >
                         <InfoTooltip term={MILB_COL_TERM[col]}>{col}</InfoTooltip>
                       </th>
@@ -282,7 +282,7 @@ const MiLBStatsTable: React.FC<MiLBStatsTableProps> = ({ stats, expandLatest = f
                   })}
                 </tr>
               </thead>
-              <tbody className="divide-y divide-gray-100">
+              <tbody className="divide-y divide-slate-100">
                 {hittingGroups.map((g, idx) => (
                   <HittingYearGroup
                     key={g.season}
@@ -307,15 +307,15 @@ const MiLBStatsTable: React.FC<MiLBStatsTableProps> = ({ stats, expandLatest = f
           <div className="overflow-x-auto bg-white">
             <table className="min-w-full border-collapse">
               <thead className="sticky top-0 z-10">
-                <tr className="bg-gray-50 border-b border-gray-200">
+                <tr className="bg-slate-50 border-b border-slate-200">
                   {PITCHING_COLS.map((col) => {
                     const isYear = col === 'Year';
                     return (
                       <th
                         key={col}
-                        className={`px-1.5 py-2 text-[10px] font-semibold text-gray-500 uppercase tracking-tight select-none whitespace-nowrap ${
+                        className={`px-1.5 py-2 text-[10px] font-semibold text-slate-500 uppercase tracking-tight select-none whitespace-nowrap ${
                           LEFT_COLS.has(col) ? 'text-left' : 'text-right'
-                        } ${isYear ? 'sticky left-0 z-20 bg-gray-50 shadow-[1px_0_0_rgba(0,0,0,0.06)]' : ''}`}
+                        } ${isYear ? 'sticky left-0 z-20 bg-slate-50 shadow-[1px_0_0_rgba(0,0,0,0.06)]' : ''}`}
                       >
                         <InfoTooltip term={MILB_COL_TERM[col]}>{col}</InfoTooltip>
                       </th>
@@ -323,7 +323,7 @@ const MiLBStatsTable: React.FC<MiLBStatsTableProps> = ({ stats, expandLatest = f
                   })}
                 </tr>
               </thead>
-              <tbody className="divide-y divide-gray-100">
+              <tbody className="divide-y divide-slate-100">
                 {pitchingGroups.map((g, idx) => (
                   <PitchingYearGroup
                     key={g.season}

@@ -11,6 +11,7 @@ import {
 import { useTradeAssets } from '../../hooks/useApi';
 import { teamDivisions } from '../../config/teams';
 import { formatCurrency } from '../../utils/tradeValue';
+import { foldText } from '../../utils/text';
 import TeamPlayerList from './components/PlayerSelector/TeamPlayerList';
 import ValueDisplay from './components/TradeBreakdown/ValueDisplay';
 import MultiTeamValueDisplay from './components/TradeBreakdown/MultiTeamValueDisplay';
@@ -66,14 +67,10 @@ function parseAssetTokens(
           (pl.mlbam_id === numId || pl.fg_id === numId) &&
           (allowed.size === 0 || allowed.has((pl.team || '').toLowerCase()))
       );
+      const matchTok = match ? encodeAssetToken(match, false) : '';
       if (
         match &&
-        !out.some(
-          (x) =>
-            !x.isProspect &&
-            (((x.asset as Player).mlbam_id && (x.asset as Player).mlbam_id === match.mlbam_id) ||
-              (x.asset as Player).fg_id === match.fg_id)
-        )
+        !out.some((x) => !x.isProspect && encodeAssetToken(x.asset, false) === matchTok)
       ) {
         out.push({ asset: match, isProspect: false });
       }
@@ -478,15 +475,15 @@ const TradeAnalyzer = () => {
 
   // Quick-start player search across all 30 clubs
   const quickPlayerMatches = useMemo(() => {
-    const q = quickPlayerQuery.trim().toLowerCase();
+    const q = foldText(quickPlayerQuery.trim());
     if (q.length < 2 || initialLoading) return [];
     const mlbMatches = players
-      .filter((p) => p.team && teamDivisions[p.team.toLowerCase()] && p.name.toLowerCase().includes(q))
+      .filter((p) => p.team && teamDivisions[p.team.toLowerCase()] && foldText(p.name).includes(q))
       .sort((a, b) => (b.trade_value ?? -999e6) - (a.trade_value ?? -999e6))
       .slice(0, 6)
       .map((p) => ({ asset: p as Player | Prospect, isProspect: false, teamCode: p.team.toLowerCase() }));
     const prosMatches = prospects
-      .filter((pr) => pr.org && teamDivisions[pr.org.toLowerCase()] && pr.name.toLowerCase().includes(q))
+      .filter((pr) => pr.org && teamDivisions[pr.org.toLowerCase()] && foldText(pr.name).includes(q))
       .sort((a, b) => (b.trade_value ?? 0) - (a.trade_value ?? 0))
       .slice(0, 4)
       .map((pr) => ({ asset: pr as Player | Prospect, isProspect: true, teamCode: pr.org.toLowerCase() }));
@@ -604,7 +601,7 @@ const TradeAnalyzer = () => {
           </div>
           <button
             onClick={() => handleTeamChange(side, null)}
-            className="px-2.5 py-1 rounded-sm text-xs font-medium text-slate-500 hover:text-red-600 hover:bg-red-50 transition-colors"
+            className="px-2.5 py-1 rounded-sm text-xs font-medium text-slate-500 hover:text-loss hover:bg-red-50 transition-colors"
             title="Change team"
           >
             Change
@@ -699,7 +696,7 @@ const TradeAnalyzer = () => {
             {hasAnySelection && (
               <button
                 onClick={handleResetTrade}
-                className="px-3 py-1.5 rounded-sm border border-slate-300 bg-white hover:bg-red-50 hover:text-red-700 hover:border-red-200 text-xs font-medium text-slate-600 transition-colors"
+                className="px-3 py-1.5 rounded-sm border border-slate-300 bg-white hover:bg-red-50 hover:text-loss hover:border-red-200 text-xs font-medium text-slate-600 transition-colors"
               >
                 Clear Trade
               </button>
@@ -710,14 +707,14 @@ const TradeAnalyzer = () => {
 
       <div className="max-w-7xl mx-auto py-6 px-4 sm:px-6">
         {initialLoading ? (
-          <div className="bg-white rounded-md border border-gray-200 p-16 flex flex-col items-center justify-center">
-            <div className="w-6 h-6 rounded-full border-2 border-gray-200 border-t-navy-700 animate-spin" />
-            <p className="mt-3 text-gray-500 text-xs">Loading 40-man rosters &amp; prospect systems…</p>
+          <div className="bg-white rounded-sm border border-slate-200 p-16 flex flex-col items-center justify-center">
+            <div className="w-6 h-6 rounded-full border-2 border-slate-200 border-t-navy-700 animate-spin" />
+            <p className="mt-3 text-slate-500 text-xs">Loading 40-man rosters &amp; prospect systems…</p>
           </div>
         ) : (
           <>
             {error && (
-              <div className="border border-red-200 rounded-md px-4 py-3 mb-5 bg-red-50 text-red-700 text-xs">
+              <div className="border border-red-200 rounded-sm px-4 py-3 mb-5 bg-red-50 text-loss text-xs">
                 {error}
               </div>
             )}
@@ -727,7 +724,7 @@ const TradeAnalyzer = () => {
               <div className="relative mb-4">
                 <div className="relative">
                   <svg
-                    className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400 pointer-events-none"
+                    className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none"
                     fill="none"
                     viewBox="0 0 24 24"
                     stroke="currentColor"
@@ -746,28 +743,28 @@ const TradeAnalyzer = () => {
                         ? 'Quick start: search any player or prospect from another club to set Club 2...'
                         : 'Quick start: search any MLB player or prospect (e.g. Tarik Skubal) to begin a trade...'
                     }
-                    className="w-full pl-9 pr-4 py-2.5 rounded-md border border-gray-300 bg-white shadow-card text-xs text-gray-900 placeholder-gray-400 focus:outline-none focus:border-navy-600 transition-colors"
+                    className="w-full pl-9 pr-4 py-2.5 rounded-sm border border-slate-300 bg-white shadow-card text-xs text-slate-900 placeholder-slate-400 focus:outline-none focus:border-navy-600 transition-colors"
                   />
                 </div>
                 {quickPlayerMatches.length > 0 && (
-                  <div className="absolute left-0 right-0 z-30 mt-1 bg-white border border-gray-200 rounded-md shadow-lg divide-y divide-gray-100 max-h-64 overflow-y-auto">
+                  <div className="absolute left-0 right-0 z-30 mt-1 bg-white border border-slate-200 rounded-sm shadow-lg divide-y divide-slate-100 max-h-64 overflow-y-auto">
                     {quickPlayerMatches.map(({ asset, isProspect, teamCode }) => (
                       <button
                         key={`${isProspect ? 'p' : 'm'}-${encodeAssetToken(asset, isProspect)}`}
                         onClick={() => handleQuickPlayerPick(asset, isProspect, teamCode)}
-                        className="w-full px-3.5 py-2 text-left hover:bg-amber-50/50 flex items-center justify-between gap-2 transition-colors"
+                        className="w-full px-3.5 py-2 text-left hover:bg-slate-100/70 flex items-center justify-between gap-2 transition-colors"
                       >
                         <div className="flex items-center gap-2 min-w-0">
                           <span className="px-1.5 py-0.5 rounded bg-navy-700 text-white font-mono text-[10px] font-bold shrink-0">
                             {teamCode.toUpperCase()}
                           </span>
-                          <span className="text-xs font-semibold text-gray-900 truncate">{asset.name}</span>
-                          <span className="text-[11px] text-gray-400 shrink-0">
+                          <span className="text-xs font-semibold text-slate-900 truncate">{asset.name}</span>
+                          <span className="text-[11px] text-slate-400 shrink-0">
                             {asset.position}
                             {isProspect ? ' · Prospect' : ''}
                           </span>
                         </div>
-                        <span className="text-xs font-semibold text-gray-700 tabular-nums shrink-0">
+                        <span className="text-xs font-semibold text-slate-700 tabular-nums shrink-0">
                           {formatCurrency(asset.trade_value)}
                         </span>
                       </button>
@@ -793,7 +790,7 @@ const TradeAnalyzer = () => {
                     onClick={handleSwapSides}
                     disabled={!teamA && !teamB}
                     title="Swap clubs"
-                    className="px-2.5 py-1.5 rounded border border-gray-200 bg-white text-gray-500 hover:text-gray-900 hover:bg-gray-50 disabled:opacity-40 disabled:cursor-default text-xs font-mono transition-colors"
+                    className="px-2.5 py-1.5 rounded border border-slate-200 bg-white text-slate-500 hover:text-slate-900 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-default text-xs font-mono transition-colors"
                   >
                     &harr;
                   </button>
@@ -807,8 +804,8 @@ const TradeAnalyzer = () => {
             {allTeamsReady ? (
               <div className="space-y-6">
                 {loading && (
-                  <div className="bg-white rounded-md border border-gray-200 px-4 py-4 flex items-center justify-center gap-2.5 text-xs text-gray-500">
-                    <div className="w-4 h-4 rounded-full border-2 border-gray-200 border-t-navy-700 animate-spin" />
+                  <div className="bg-white rounded-sm border border-slate-200 px-4 py-4 flex items-center justify-center gap-2.5 text-xs text-slate-500">
+                    <div className="w-4 h-4 rounded-full border-2 border-slate-200 border-t-navy-700 animate-spin" />
                     Recalculating package surplus…
                   </div>
                 )}
@@ -936,8 +933,8 @@ const TradeAnalyzer = () => {
                 ) : null}
               </div>
             ) : (
-              <div className="bg-white rounded-md border border-gray-200 shadow-card px-5 py-8 text-center">
-                <p className="text-xs font-medium text-gray-500">
+              <div className="bg-white rounded-sm border border-slate-200 shadow-card px-5 py-8 text-center">
+                <p className="text-xs font-medium text-slate-500">
                   {isThreeTeam
                     ? 'Select all three clubs above (or search players) to start building your 3-team trade.'
                     : teamA || teamB

@@ -47,7 +47,7 @@ const FeedbackForm = () => {
         </p>
         <button
           onClick={() => setStatus('idle')}
-          className="mt-2 text-xs text-emerald-700 underline underline-offset-2 hover:text-emerald-900"
+          className="mt-2 text-xs text-gain underline underline-offset-2 hover:text-emerald-900"
         >
           Send another message
         </button>
@@ -59,31 +59,31 @@ const FeedbackForm = () => {
     <div className="space-y-3">
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
         <div>
-          <label className="block text-xs font-medium text-gray-600 mb-1">Name (optional)</label>
+          <label className="block text-xs font-medium text-slate-600 mb-1">Name (optional)</label>
           <input
             type="text"
             value={name}
             onChange={(e) => setName(e.target.value)}
             placeholder="Your name"
-            className="w-full rounded border border-gray-300 bg-white px-3 py-1.5 text-sm text-gray-900 placeholder-gray-400 focus:border-navy-700 focus:outline-none"
+            className="w-full rounded border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-900 placeholder-slate-400 focus:border-navy-700 focus:outline-none"
           />
         </div>
         <div>
-          <label className="block text-xs font-medium text-gray-600 mb-1">Email (optional)</label>
+          <label className="block text-xs font-medium text-slate-600 mb-1">Email (optional)</label>
           <input
             type="email"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             placeholder="you@example.com"
-            className="w-full rounded border border-gray-300 bg-white px-3 py-1.5 text-sm text-gray-900 placeholder-gray-400 focus:border-navy-700 focus:outline-none"
+            className="w-full rounded border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-900 placeholder-slate-400 focus:border-navy-700 focus:outline-none"
           />
         </div>
         <div>
-          <label className="block text-xs font-medium text-gray-600 mb-1">Topic</label>
+          <label className="block text-xs font-medium text-slate-600 mb-1">Topic</label>
           <select
             value={category}
             onChange={(e) => setCategory(e.target.value)}
-            className="w-full rounded border border-gray-300 bg-white px-3 py-1.5 text-sm text-gray-900 focus:border-navy-700 focus:outline-none"
+            className="w-full rounded border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-900 focus:border-navy-700 focus:outline-none"
           >
             <option value="general">General feedback</option>
             <option value="trade-values">Player / contract valuation</option>
@@ -95,24 +95,24 @@ const FeedbackForm = () => {
       </div>
 
       <div>
-        <label className="block text-xs font-medium text-gray-600 mb-1">
-          Message <span className="text-gray-400">(required)</span>
+        <label className="block text-xs font-medium text-slate-600 mb-1">
+          Message <span className="text-slate-400">(required)</span>
         </label>
         <textarea
           value={message}
           onChange={(e) => setMessage(e.target.value)}
           rows={4}
           placeholder="Specific contract questions, players that look mispriced, or methodology notes..."
-          className="w-full rounded border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 placeholder-gray-400 focus:border-navy-700 focus:outline-none resize-none"
+          className="w-full rounded border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder-slate-400 focus:border-navy-700 focus:outline-none resize-none"
         />
       </div>
 
-      {status === 'error' && <p className="text-xs text-red-600">{errorMsg}</p>}
+      {status === 'error' && <p className="text-xs text-loss">{errorMsg}</p>}
 
       <button
         onClick={handleSubmit}
         disabled={status === 'submitting' || !message.trim()}
-        className="px-4 py-1.5 rounded bg-navy-700 hover:bg-navy-800 disabled:bg-gray-300 disabled:cursor-not-allowed transition-colors text-white text-xs font-semibold"
+        className="px-4 py-1.5 rounded bg-navy-700 hover:bg-navy-800 disabled:bg-slate-300 disabled:cursor-not-allowed transition-colors text-white text-xs font-semibold"
       >
         {status === 'submitting' ? 'Sending…' : 'Submit Feedback'}
       </button>
@@ -142,7 +142,7 @@ const About = () => {
       {/* Library-style Section Jump Bar */}
       <nav
         aria-label="Methodology sections"
-        className="flex flex-wrap gap-x-4 gap-y-1.5 text-xs font-medium text-navy-700 border-b border-gray-200 pb-3 mb-6"
+        className="flex flex-wrap gap-x-4 gap-y-1.5 text-xs font-medium text-navy-700 border-b border-slate-200 pb-3 mb-6"
       >
         {SECTIONS.map((s) => (
           <a
@@ -157,19 +157,19 @@ const About = () => {
           href="https://github.com/nielsjsc/LSTMLB/blob/main/docs/methodology.md"
           target="_blank"
           rel="noopener noreferrer"
-          className="ml-auto text-gray-500 hover:text-navy-700 hover:underline underline-offset-2"
+          className="ml-auto text-slate-500 hover:text-navy-700 hover:underline underline-offset-2"
         >
           Full Math Spec (GitHub) &rarr;
         </a>
       </nav>
 
       {/* Article Header */}
-      <article className="space-y-8 text-[15px] text-gray-800 leading-[1.75]">
-        <header id="overview" className="scroll-mt-20 space-y-2 border-b border-gray-200 pb-5">
-          <h1 className="font-display text-3xl font-bold text-gray-900 tracking-tight">
+      <article className="space-y-8 text-[15px] text-slate-800 leading-[1.75]">
+        <header id="overview" className="scroll-mt-20 space-y-2 border-b border-slate-200 pb-5">
+          <h1 className="font-display text-3xl font-bold text-slate-900 tracking-tight">
             Trade Value &amp; Projections
           </h1>
-          <p className="text-xs text-gray-500">
+          <p className="text-xs text-slate-500">
             BaseballValues Library &middot; Open Source at{' '}
             <a
               href="https://github.com/nielsjsc/LSTMLB"
@@ -193,7 +193,7 @@ const About = () => {
           <p>
             On BaseballValues, every player&apos;s Trade Value reconciles to within $1 of their projected on-field value minus their projected salary or arbitration cost (plus a smooth prospect blend for recent debutants):
           </p>
-          <pre className="bg-gray-50 border border-gray-200 rounded px-4 py-3 font-mono text-xs sm:text-sm text-gray-900 overflow-x-auto">
+          <pre className="bg-slate-50 border border-slate-200 rounded px-4 py-3 font-mono text-xs sm:text-sm text-slate-900 overflow-x-auto">
             Trade Value = PV(On-Field Production) &minus; PV(Salary / Arb) + Prospect Blend
           </pre>
           <p>
@@ -203,7 +203,7 @@ const About = () => {
 
         {/* Projections */}
         <section id="projections" className="scroll-mt-20 space-y-4">
-          <h2 className="font-display text-xl font-bold text-gray-900 border-b border-gray-200 pb-1.5">
+          <h2 className="font-display text-xl font-bold text-slate-900 border-b border-slate-200 pb-1.5">
             How Projections Work
           </h2>
           <p>
@@ -228,7 +228,7 @@ const About = () => {
 
         {/* Market Value */}
         <section id="market-value" className="scroll-mt-20 space-y-4">
-          <h2 className="font-display text-xl font-bold text-gray-900 border-b border-gray-200 pb-1.5">
+          <h2 className="font-display text-xl font-bold text-slate-900 border-b border-slate-200 pb-1.5">
             Why Linear $/WAR Breaks Down (Market Pricing)
           </h2>
           <p>
@@ -240,7 +240,7 @@ const About = () => {
           <p>
             To reflect how clubs actually spend, BaseballValues prices batters, starting pitchers, and relievers using a smooth, revenue-neutral <strong>analytical <code>softplus</code> Contender S-Curve</strong> (with 4.0% annual salary inflation). Replacement-adjacent depth earns a modest floor ($1.2M&ndash;$1.5M/WAR), marginal value ramps steeply across the playoff-leverage zone, and top-end marginal rates taper smoothly so elite seasons stay grounded in MLB free-agent reality:
           </p>
-          <pre className="bg-gray-50 border border-gray-200 rounded px-4 py-3 font-mono text-xs sm:text-sm text-gray-900 overflow-x-auto">
+          <pre className="bg-slate-50 border border-slate-200 rounded px-4 py-3 font-mono text-xs sm:text-sm text-slate-900 overflow-x-auto">
 {`Batters:   m0 = $1.5M/WAR | ramp c1 = 2.50 (2.15 C), m_peak = $25.2M | taper c2 = 5.60, m_cap = $14.5M
 Starters:  m0 = $1.4M/WAR | ramp c1 = 2.74, m_peak = $25.8M | taper c2 = 5.25, m_cap = $13.2M
            + Ace FIP kicker ($1.45M per run below 4.05 FIP above 2.00 WAR)
@@ -252,7 +252,7 @@ Two-Way:   Higher of Batter/SP S-Curve + smooth 0.75 WAR midpoint shift (pitchin
           <p>
             We also account for a well-known fact of MLB free agency: teams pay full price for offense, rarely pay 100 cents on the dollar for glove-only value (with higher positional credit for catchers), and modestly attenuate negative defensive/DH drag. Instead of pricing raw WAR for batters, we price <strong>economic WAR</strong>:
           </p>
-          <pre className="bg-gray-50 border border-gray-200 rounded px-4 py-3 font-mono text-xs sm:text-sm text-gray-900 overflow-x-auto">
+          <pre className="bg-slate-50 border border-slate-200 rounded px-4 py-3 font-mono text-xs sm:text-sm text-slate-900 overflow-x-auto">
             W_econ = Off + (0.72 / 0.85 C) &times; max(Pos, 0) + 0.80 &times; min(Pos, 0) + 0.55 &times; max(Fld, 0) + 0.80 &times; min(Fld, 0)
           </pre>
           <p>
@@ -262,7 +262,7 @@ Two-Way:   Higher of Batter/SP S-Curve + smooth 0.75 WAR midpoint shift (pitchin
 
         {/* Contracts, Options & Monte Carlo */}
         <section id="monte-carlo" className="scroll-mt-20 space-y-4">
-          <h2 className="font-display text-xl font-bold text-gray-900 border-b border-gray-200 pb-1.5">
+          <h2 className="font-display text-xl font-bold text-slate-900 border-b border-slate-200 pb-1.5">
             Contracts, Options, and Simulating 1,000 Careers
           </h2>
           <p>
@@ -290,7 +290,7 @@ Two-Way:   Higher of Batter/SP S-Curve + smooth 0.75 WAR midpoint shift (pitchin
 
         {/* Prospects */}
         <section id="prospects" className="scroll-mt-20 space-y-4">
-          <h2 className="font-display text-xl font-bold text-gray-900 border-b border-gray-200 pb-1.5">
+          <h2 className="font-display text-xl font-bold text-slate-900 border-b border-slate-200 pb-1.5">
             Pre-Debut Prospects
           </h2>
           <p>
@@ -303,7 +303,7 @@ Two-Way:   Higher of Batter/SP S-Curve + smooth 0.75 WAR midpoint shift (pitchin
 
         {/* Backtest & Multi-Year Accuracy */}
         <section id="accuracy" className="scroll-mt-20 space-y-4">
-          <h2 className="font-display text-xl font-bold text-gray-900 border-b border-gray-200 pb-1.5">
+          <h2 className="font-display text-xl font-bold text-slate-900 border-b border-slate-200 pb-1.5">
             Why 15 Years? (Backtest &amp; Multi-Year Accuracy)
           </h2>
           <p>
@@ -314,9 +314,9 @@ Two-Way:   Higher of Batter/SP S-Curve + smooth 0.75 WAR midpoint shift (pitchin
           </p>
 
           <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse text-xs sm:text-sm border border-gray-200">
+            <table className="w-full text-left border-collapse text-xs sm:text-sm border border-slate-200">
               <thead>
-                <tr className="bg-gray-50 border-b border-gray-200 text-[11px] uppercase tracking-wide text-gray-600">
+                <tr className="bg-slate-50 border-b border-slate-200 text-[11px] uppercase tracking-wide text-slate-600">
                   <th className="py-2 px-3 font-semibold">Qualified Rate Stat</th>
                   <th className="py-2 px-3 font-semibold">Year 1 (t+1)</th>
                   <th className="py-2 px-3 font-semibold">Year 3 (t+3)</th>
@@ -325,14 +325,14 @@ Two-Way:   Higher of Batter/SP S-Curve + smooth 0.75 WAR midpoint shift (pitchin
                   <th className="py-2 px-3 font-semibold">RMSE vs. Marcel</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-gray-200 text-gray-800 font-mono text-xs">
+              <tbody className="divide-y divide-slate-200 text-slate-800 font-mono text-xs">
                 <tr>
                   <td className="py-2 px-3 font-sans font-semibold">Batter wOBA</td>
                   <td className="py-2 px-3">.022 MAE / .028 RMSE</td>
                   <td className="py-2 px-3">.024 / .030</td>
                   <td className="py-2 px-3">.025 / .032</td>
                   <td className="py-2 px-3">.025 / .033</td>
-                  <td className="py-2 px-3 text-emerald-700 font-semibold">+14.0% to +16.5%</td>
+                  <td className="py-2 px-3 text-gain font-semibold">+14.0% to +16.5%</td>
                 </tr>
                 <tr>
                   <td className="py-2 px-3 font-sans font-semibold">Batter OPS</td>
@@ -340,7 +340,7 @@ Two-Way:   Higher of Batter/SP S-Curve + smooth 0.75 WAR midpoint shift (pitchin
                   <td className="py-2 px-3">.060 / .076</td>
                   <td className="py-2 px-3">.065 / .084</td>
                   <td className="py-2 px-3">.065 / .086</td>
-                  <td className="py-2 px-3 text-emerald-700 font-semibold">+19.5% to +21.0%</td>
+                  <td className="py-2 px-3 text-gain font-semibold">+19.5% to +21.0%</td>
                 </tr>
                 <tr>
                   <td className="py-2 px-3 font-sans font-semibold">Batter ISO</td>
@@ -348,7 +348,7 @@ Two-Way:   Higher of Batter/SP S-Curve + smooth 0.75 WAR midpoint shift (pitchin
                   <td className="py-2 px-3">.034 / .043</td>
                   <td className="py-2 px-3">.036 / .045</td>
                   <td className="py-2 px-3">.036 / .046</td>
-                  <td className="py-2 px-3 text-emerald-700 font-semibold">+29.0% to +33.0%</td>
+                  <td className="py-2 px-3 text-gain font-semibold">+29.0% to +33.0%</td>
                 </tr>
                 <tr>
                   <td className="py-2 px-3 font-sans font-semibold">Batter K%</td>
@@ -356,7 +356,7 @@ Two-Way:   Higher of Batter/SP S-Curve + smooth 0.75 WAR midpoint shift (pitchin
                   <td className="py-2 px-3">.030 (r = 0.741)</td>
                   <td className="py-2 px-3">.035 (r = 0.660)</td>
                   <td className="py-2 px-3">.033 (r = 0.666)</td>
-                  <td className="py-2 px-3 text-emerald-700 font-semibold">+4.9% to +7.3% (Y1&ndash;3)</td>
+                  <td className="py-2 px-3 text-gain font-semibold">+4.9% to +7.3% (Y1&ndash;3)</td>
                 </tr>
                 <tr>
                   <td className="py-2 px-3 font-sans font-semibold">Starter FIP</td>
@@ -364,7 +364,7 @@ Two-Way:   Higher of Batter/SP S-Curve + smooth 0.75 WAR midpoint shift (pitchin
                   <td className="py-2 px-3">0.61 / 0.76</td>
                   <td className="py-2 px-3">0.67 / 0.82</td>
                   <td className="py-2 px-3">0.80 / 0.92</td>
-                  <td className="py-2 px-3 text-gray-600">+0.01 bias at t+1</td>
+                  <td className="py-2 px-3 text-slate-600">+0.01 bias at t+1</td>
                 </tr>
                 <tr>
                   <td className="py-2 px-3 font-sans font-semibold">Starter ERA</td>
@@ -372,7 +372,7 @@ Two-Way:   Higher of Batter/SP S-Curve + smooth 0.75 WAR midpoint shift (pitchin
                   <td className="py-2 px-3">0.78 / 0.98</td>
                   <td className="py-2 px-3">0.88 / 1.07</td>
                   <td className="py-2 px-3">1.11 / 1.30</td>
-                  <td className="py-2 px-3 text-gray-600">+0.07 bias at t+1</td>
+                  <td className="py-2 px-3 text-slate-600">+0.07 bias at t+1</td>
                 </tr>
               </tbody>
             </table>
@@ -387,16 +387,16 @@ Two-Way:   Higher of Batter/SP S-Curve + smooth 0.75 WAR midpoint shift (pitchin
           </p>
 
           <div className="overflow-x-auto">
-            <table className="w-full max-w-xl text-left border-collapse text-xs border border-gray-200">
+            <table className="w-full max-w-xl text-left border-collapse text-xs border border-slate-200">
               <thead>
-                <tr className="bg-gray-50 border-b border-gray-200 text-[11px] uppercase tracking-wide text-gray-600">
+                <tr className="bg-slate-50 border-b border-slate-200 text-[11px] uppercase tracking-wide text-slate-600">
                   <th className="py-2 px-3 font-semibold">Role</th>
                   <th className="py-2 px-3 font-semibold">t+1 Coverage (Target 80%)</th>
                   <th className="py-2 px-3 font-semibold">t+1 Pred vs. Realized Conf</th>
                   <th className="py-2 px-3 font-semibold">t+3 Pred vs. Realized Conf</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-gray-200 text-gray-800 font-mono">
+              <tbody className="divide-y divide-slate-200 text-slate-800 font-mono">
                 <tr>
                   <td className="py-2 px-3 font-sans font-semibold">Batters</td>
                   <td className="py-2 px-3">82.5% (9.1% &lt;P10, 8.4% &gt;P90)</td>
@@ -419,10 +419,10 @@ Two-Way:   Higher of Batter/SP S-Curve + smooth 0.75 WAR midpoint shift (pitchin
             </table>
           </div>
 
-          <p className="text-sm font-semibold text-gray-900 pt-1">
+          <p className="text-sm font-semibold text-slate-900 pt-1">
             Candid limitations to keep in mind:
           </p>
-          <ul className="list-disc pl-5 space-y-1.5 text-sm text-gray-700">
+          <ul className="list-disc pl-5 space-y-1.5 text-sm text-slate-700">
             <li>
               <strong>Injuries dominate unconditional WAR error:</strong> Rate projections are nearly unbiased (<code>+.000</code> wOBA, <code>+0.01</code> SP FIP at t+1), but Tommy John surgery and IL stints create sharp playing-time drops that no pre-season rate stat can predict.
             </li>
@@ -437,51 +437,51 @@ Two-Way:   Higher of Batter/SP S-Curve + smooth 0.75 WAR midpoint shift (pitchin
 
         {/* Context & Rules of Thumb */}
         <section id="context" className="scroll-mt-20 space-y-4">
-          <h2 className="font-display text-xl font-bold text-gray-900 border-b border-gray-200 pb-1.5">
+          <h2 className="font-display text-xl font-bold text-slate-900 border-b border-slate-200 pb-1.5">
             Context: Trade Value Rules of Thumb
           </h2>
           <p>
             Just like wOBA or WAR, it helps to have a rough sense of what different Trade Value tiers mean in practice. These ranges shift slightly with inflation each year, but they are a useful guide when browsing the leaderboards or building deals in the Trade Simulator:
           </p>
           <div className="overflow-x-auto">
-            <table className="w-full max-w-xl text-left border-collapse text-sm border border-gray-200">
+            <table className="w-full max-w-xl text-left border-collapse text-sm border border-slate-200">
               <thead>
-                <tr className="bg-gray-50 border-b border-gray-200 text-xs uppercase tracking-wide text-gray-600">
+                <tr className="bg-slate-50 border-b border-slate-200 text-xs uppercase tracking-wide text-slate-600">
                   <th className="py-2 px-3.5 font-semibold">Tier</th>
                   <th className="py-2 px-3.5 font-semibold">Trade Value</th>
                   <th className="py-2 px-3.5 font-semibold">Typical Profile</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-gray-200 text-gray-800">
+              <tbody className="divide-y divide-slate-200 text-slate-800">
                 <tr>
                   <td className="py-2 px-3.5 font-semibold">Untouchable Franchise Cornerstone</td>
                   <td className="py-2 px-3.5 font-mono">+$200M+</td>
-                  <td className="py-2 px-3.5 text-gray-600">MVP-caliber star on team-friendly control (Witt, PCA, Ohtani)</td>
+                  <td className="py-2 px-3.5 text-slate-600">MVP-caliber star on team-friendly control (Witt, PCA, Ohtani)</td>
                 </tr>
                 <tr>
                   <td className="py-2 px-3.5 font-semibold">All-Star Core Asset</td>
                   <td className="py-2 px-3.5 font-mono">+$100M &ndash; $200M</td>
-                  <td className="py-2 px-3.5 text-gray-600">Frontline ace or 4+ WAR regular with 4&ndash;8 years left</td>
+                  <td className="py-2 px-3.5 text-slate-600">Frontline ace or 4+ WAR regular with 4&ndash;8 years left</td>
                 </tr>
                 <tr>
                   <td className="py-2 px-3.5 font-semibold">High-Impact Headliner</td>
                   <td className="py-2 px-3.5 font-mono">+$50M &ndash; $100M</td>
-                  <td className="py-2 px-3.5 text-gray-600">Top-25 prospect, #2 starter, or multi-year above-average regular</td>
+                  <td className="py-2 px-3.5 text-slate-600">Top-25 prospect, #2 starter, or multi-year above-average regular</td>
                 </tr>
                 <tr>
                   <td className="py-2 px-3.5 font-semibold">Solid Regular / Strong Rental</td>
                   <td className="py-2 px-3.5 font-mono">+$15M &ndash; $50M</td>
-                  <td className="py-2 px-3.5 text-gray-600">2&ndash;3 WAR starter in Arb, high-leverage RP, or top-100 prospect</td>
+                  <td className="py-2 px-3.5 text-slate-600">2&ndash;3 WAR starter in Arb, high-leverage RP, or top-100 prospect</td>
                 </tr>
                 <tr>
                   <td className="py-2 px-3.5 font-semibold">Depth / Fair-Market Deal</td>
                   <td className="py-2 px-3.5 font-mono">&minus;$5M &ndash; +$15M</td>
-                  <td className="py-2 px-3.5 text-gray-600">Bench/platoon piece, depth arm, or fairly paid veteran</td>
+                  <td className="py-2 px-3.5 text-slate-600">Bench/platoon piece, depth arm, or fairly paid veteran</td>
                 </tr>
                 <tr>
                   <td className="py-2 px-3.5 font-semibold">Underwater Contract</td>
                   <td className="py-2 px-3.5 font-mono">Below &minus;$15M</td>
-                  <td className="py-2 px-3.5 text-gray-600">Guaranteed salary exceeds projected remaining market value</td>
+                  <td className="py-2 px-3.5 text-slate-600">Guaranteed salary exceeds projected remaining market value</td>
                 </tr>
               </tbody>
             </table>
@@ -490,10 +490,10 @@ Two-Way:   Higher of Batter/SP S-Curve + smooth 0.75 WAR midpoint shift (pitchin
 
         {/* Things to Remember */}
         <section id="remember" className="scroll-mt-20 space-y-3">
-          <h2 className="font-display text-xl font-bold text-gray-900 border-b border-gray-200 pb-1.5">
+          <h2 className="font-display text-xl font-bold text-slate-900 border-b border-slate-200 pb-1.5">
             Things to Remember
           </h2>
-          <ul className="list-disc pl-5 space-y-2.5 text-gray-700">
+          <ul className="list-disc pl-5 space-y-2.5 text-slate-700">
             <li>
               <strong>Surplus is not talent.</strong> A negative Trade Value does not mean a player is bad — it means their remaining guaranteed salary is higher than what their projected future production would cost on the open market.
             </li>
@@ -518,11 +518,11 @@ Two-Way:   Higher of Batter/SP S-Curve + smooth 0.75 WAR midpoint shift (pitchin
         </section>
 
         {/* Contact & Feedback */}
-        <section id="contact" className="scroll-mt-20 space-y-3 pt-2 border-t border-gray-200">
-          <h2 className="font-display text-xl font-bold text-gray-900">
+        <section id="contact" className="scroll-mt-20 space-y-3 pt-2 border-t border-slate-200">
+          <h2 className="font-display text-xl font-bold text-slate-900">
             Contact &amp; Feedback
           </h2>
-          <p className="text-sm text-gray-600">
+          <p className="text-sm text-slate-600">
             Spot a contract option discrepancy, a player who looks mispriced, or have a question about how a number was calculated? Send a note below.
           </p>
           <FeedbackForm />

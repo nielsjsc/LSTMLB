@@ -194,7 +194,7 @@ const PlayerSearch: React.FC<{ enableShortcut?: boolean }> = ({ enableShortcut =
           onChange={(e) => handleSearch(e.target.value)}
           onKeyDown={handleKeyDown}
           placeholder="Find player or prospect..."
-          className="w-full pl-8 pr-8 py-1.5 rounded-md text-xs bg-navy-800/80 border border-navy-600 text-white placeholder-navy-200
+          className="w-full pl-8 pr-8 py-1.5 rounded-sm text-xs bg-navy-800/80 border border-navy-600 text-white placeholder-navy-200
                      focus:outline-none focus:ring-1 focus:ring-white/30 focus:border-white/40 focus:bg-navy-800 transition-colors"
         />
         {enableShortcut && !isFocused && !query && (
@@ -205,14 +205,14 @@ const PlayerSearch: React.FC<{ enableShortcut?: boolean }> = ({ enableShortcut =
       </div>
 
       {showDropdown && (
-        <div className="absolute right-0 z-50 w-full sm:w-80 mt-1.5 bg-white border border-gray-200 rounded-md shadow-lg overflow-hidden max-h-80 overflow-y-auto">
+        <div className="absolute right-0 z-50 w-full sm:w-80 mt-1.5 bg-white border border-slate-200 rounded-sm shadow-lg overflow-hidden max-h-80 overflow-y-auto">
           {searching && allFlat.length === 0 ? (
-            <div className="px-3 py-3 text-xs text-gray-500 flex items-center gap-2">
-              <span className="w-3.5 h-3.5 rounded-full border-2 border-gray-200 border-t-navy-700 animate-spin" />
+            <div className="px-3 py-3 text-xs text-slate-500 flex items-center gap-2">
+              <span className="w-3.5 h-3.5 rounded-full border-2 border-slate-200 border-t-navy-700 animate-spin" />
               Searching…
             </div>
           ) : allFlat.length === 0 ? (
-            <div className="px-3 py-3 text-xs text-gray-500">
+            <div className="px-3 py-3 text-xs text-slate-500">
               No players or prospects matching &ldquo;{query.trim()}&rdquo;
             </div>
           ) : (
@@ -224,12 +224,12 @@ const PlayerSearch: React.FC<{ enableShortcut?: boolean }> = ({ enableShortcut =
                   <button
                     key={`active-${player.id}-${player.name}`}
                     onClick={() => handleSelect(player)}
-                    className={`w-full px-3 py-2 text-left flex items-center justify-between gap-2 transition-colors border-b border-gray-100 last:border-b-0 ${
-                      idx === focusedIdx ? 'bg-gray-100' : 'hover:bg-gray-50'
+                    className={`w-full px-3 py-2 text-left flex items-center justify-between gap-2 transition-colors border-b border-slate-100 last:border-b-0 ${
+                      idx === focusedIdx ? 'bg-slate-100' : 'hover:bg-slate-50'
                     }`}
                   >
-                    <span className="text-xs font-semibold text-gray-900 truncate">{player.name}</span>
-                    <span className="text-[11px] font-mono text-gray-500 shrink-0">
+                    <span className="text-xs font-semibold text-slate-900 truncate">{player.name}</span>
+                    <span className="text-[11px] font-mono text-slate-500 shrink-0">
                       {player.team?.toUpperCase()} · {formatPosition(player)}
                     </span>
                   </button>
@@ -238,7 +238,7 @@ const PlayerSearch: React.FC<{ enableShortcut?: boolean }> = ({ enableShortcut =
 
               {prospectResults.length > 0 && (
                 <>
-                  <div className="px-3 py-1 text-[10px] font-semibold text-indigo-700 uppercase tracking-wider bg-indigo-50/70 border-y border-gray-200">
+                  <div className="px-3 py-1 text-[10px] font-semibold text-slate-500 uppercase tracking-wider bg-paper border-y border-hairline">
                     Prospects
                   </div>
                   {prospectResults.map((player) => {
@@ -248,19 +248,19 @@ const PlayerSearch: React.FC<{ enableShortcut?: boolean }> = ({ enableShortcut =
                       <button
                         key={`pros-${player.prospect_id ?? player.id}-${player.name}`}
                         onClick={() => handleSelect(player)}
-                        className={`w-full px-3 py-2 text-left flex items-center justify-between gap-2 transition-colors border-b border-gray-100 last:border-b-0 ${
-                          idx === focusedIdx ? 'bg-gray-100' : 'hover:bg-gray-50'
+                        className={`w-full px-3 py-2 text-left flex items-center justify-between gap-2 transition-colors border-b border-slate-100 last:border-b-0 ${
+                          idx === focusedIdx ? 'bg-slate-100' : 'hover:bg-slate-50'
                         }`}
                       >
                         <div className="flex items-center gap-1.5 min-w-0">
-                          <span className="text-xs font-semibold text-gray-900 truncate">{player.name}</span>
+                          <span className="text-xs font-semibold text-slate-900 truncate">{player.name}</span>
                           {player.fv && (
-                            <span className="text-[10px] font-mono font-semibold px-1 rounded bg-amber-50 text-amber-800 border border-amber-200 shrink-0">
+                            <span className="text-[10px] font-mono font-semibold px-1 rounded-sm bg-paper text-slate-700 border border-hairline shrink-0">
                               FV {player.fv}
                             </span>
                           )}
                         </div>
-                        <span className="text-[11px] font-mono text-gray-500 shrink-0">
+                        <span className="text-[11px] font-mono text-slate-500 shrink-0">
                           {player.team} · {formatPosition(player)}
                         </span>
                       </button>
@@ -272,7 +272,7 @@ const PlayerSearch: React.FC<{ enableShortcut?: boolean }> = ({ enableShortcut =
               {historicalResults.length > 0 && (
                 <>
                   {(activeResults.length > 0 || prospectResults.length > 0) && (
-                    <div className="px-3 py-1 text-[10px] font-semibold text-gray-500 uppercase tracking-wider bg-gray-50 border-y border-gray-200">
+                    <div className="px-3 py-1 text-[10px] font-semibold text-slate-500 uppercase tracking-wider bg-slate-50 border-y border-slate-200">
                       Historical Players
                     </div>
                   )}
@@ -283,12 +283,12 @@ const PlayerSearch: React.FC<{ enableShortcut?: boolean }> = ({ enableShortcut =
                       <button
                         key={`hist-${player.id}-${player.name}`}
                         onClick={() => handleSelect(player)}
-                        className={`w-full px-3 py-2 text-left flex items-center justify-between gap-2 transition-colors border-b border-gray-100 last:border-b-0 ${
-                          idx === focusedIdx ? 'bg-gray-100' : 'hover:bg-gray-50'
+                        className={`w-full px-3 py-2 text-left flex items-center justify-between gap-2 transition-colors border-b border-slate-100 last:border-b-0 ${
+                          idx === focusedIdx ? 'bg-slate-100' : 'hover:bg-slate-50'
                         }`}
                       >
-                        <span className="text-xs font-medium text-gray-800 truncate">{player.name}</span>
-                        <span className="text-[11px] font-mono text-gray-400 shrink-0">
+                        <span className="text-xs font-medium text-slate-800 truncate">{player.name}</span>
+                        <span className="text-[11px] font-mono text-slate-400 shrink-0">
                           {formatPosition(player)} · {player.first_year}&ndash;{player.last_year}
                         </span>
                       </button>

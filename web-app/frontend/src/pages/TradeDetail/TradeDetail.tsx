@@ -962,7 +962,7 @@ export default function TradeDetail() {
           )}
         </div>
 
-        <h1 className="text-2xl sm:text-[28px] font-bold text-ink font-display leading-tight mb-2">
+        <h1 className="text-2xl sm:text-[28px] font-extrabold text-slate-900 tracking-tight font-display leading-none mb-2">
           {sortedSides.map((s) => s.team_name).join(' / ')}
         </h1>
 

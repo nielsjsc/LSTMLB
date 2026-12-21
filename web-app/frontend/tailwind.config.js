@@ -43,26 +43,11 @@ export default {
         },
         accent: {
           blue: '#0C2340',
-          indigo: '#1D4170',
-          sky: '#1D4170',
-        },
-        mlb: {
-          blue: '#0C2340',
-          red: '#B4232C',
-          navy: '#0C2340',
         },
       },
       boxShadow: {
-        'glow': 'none',
-        'glow-lg': '0 2px 8px rgba(15, 23, 42, 0.06)',
-        'inner-glow': 'none',
         'card': 'none',
-        'card-hover': 'none',
       },
-      backgroundImage: {
-        'gradient-brand': 'linear-gradient(135deg, #9E1B24, #85161E)',
-        'gradient-navy': 'linear-gradient(135deg, #0C2340, #133056)',
-      }
     },
   },
   plugins: [],

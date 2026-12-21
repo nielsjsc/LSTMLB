@@ -115,7 +115,8 @@ def get_prospects(
         if team:
             query = query.filter(func.upper(Prospect.org) == team.upper())
         if search and search.strip():
-            query = query.filter(Prospect.name.ilike(f"%{search.strip()}%"))
+            from app.database import fold_text
+            query = query.filter(func.FOLD_TEXT(Prospect.name).like(f"%{fold_text(search.strip())}%"))
         if position:
             if position == "OF":
                 query = query.filter(or_(

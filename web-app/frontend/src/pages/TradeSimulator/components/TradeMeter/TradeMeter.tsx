@@ -33,7 +33,7 @@ const TradeMeter: React.FC<TradeMeterProps> = ({
         </div>
         <div className="text-sm tabular-nums">
           {isBalanced ? (
-            <span className="text-xs font-bold text-emerald-700">
+            <span className="text-xs font-bold text-gain">
               Even Trade (&Delta; {formatCurrency(absDiff)})
             </span>
           ) : (

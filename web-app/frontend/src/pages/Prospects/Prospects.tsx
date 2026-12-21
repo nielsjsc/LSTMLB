@@ -327,7 +327,7 @@ const ProspectsPage = () => {
 
       <div className="max-w-7xl mx-auto px-4 sm:px-6 py-5">
         {error && (
-          <div className="text-red-700 bg-red-50 mb-4 rounded-sm px-4 py-2.5 border border-red-200 text-xs">
+          <div className="text-loss bg-red-50 mb-4 rounded-sm px-4 py-2.5 border border-red-200 text-xs">
             {error instanceof Error ? error.message : 'Failed to fetch prospects'}
           </div>
         )}

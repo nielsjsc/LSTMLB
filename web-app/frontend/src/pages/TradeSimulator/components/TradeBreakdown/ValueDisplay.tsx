@@ -36,7 +36,7 @@ const ValueDisplay: React.FC<ValueDisplayProps> = ({ analysis, team1Name, team2N
     const rangeLabel = formatRange(asset.trade_value_p10, asset.trade_value_p90);
 
     return (
-      <tr key={`${asset.type}-${asset.id}-${asset.name}`} className="border-b border-gray-100 last:border-0">
+      <tr key={`${asset.type}-${asset.id}-${asset.name}`} className="border-b border-slate-100 last:border-0">
         <td className="px-3.5 py-2.5 align-top">
           <div className="flex items-start gap-2">
             {asset.position && (
@@ -55,7 +55,7 @@ const ValueDisplay: React.FC<ValueDisplayProps> = ({ analysis, team1Name, team2N
               >
                 {asset.name}
               </Link>
-              <p className="text-[11px] text-gray-500 mt-0.5 tabular-nums">
+              <p className="text-[11px] text-slate-500 mt-0.5 tabular-nums">
                 {isProspect
                   ? `Prospect${asset.fv ? ` · FV ${asset.fv}` : ''}${asset.level ? ` · ${asset.level}` : ''}`
                   : `${asset.control_war.toFixed(1)} Ctrl WAR`}
@@ -73,21 +73,21 @@ const ValueDisplay: React.FC<ValueDisplayProps> = ({ analysis, team1Name, team2N
               projections={asset.projections ?? []}
             />
           ) : (
-            <span className="text-[11px] text-gray-400">6+ yrs MiLB/Pre-Arb</span>
+            <span className="text-[11px] text-slate-400">6+ yrs MiLB/Pre-Arb</span>
           )}
         </td>
-        <td className="px-2 py-2.5 text-right align-top tabular-nums text-xs text-gray-700">
+        <td className="px-2 py-2.5 text-right align-top tabular-nums text-xs text-slate-700">
           {!isProspect ? formatCurrency(asset.control_production_value) : '—'}
         </td>
-        <td className="px-2 py-2.5 text-right align-top tabular-nums text-xs text-gray-600">
+        <td className="px-2 py-2.5 text-right align-top tabular-nums text-xs text-slate-600">
           {!isProspect ? formatCurrency(asset.control_salary_cost) : '—'}
         </td>
         <td className="px-3.5 py-2.5 text-right align-top tabular-nums">
-          <div className={`text-xs font-bold ${isPositive ? 'text-emerald-700' : 'text-red-700'}`}>
+          <div className={`text-xs font-bold ${isPositive ? 'text-gain' : 'text-loss'}`}>
             {formatCurrency(asset.trade_value)}
           </div>
           {rangeLabel && (
-            <div className="text-[10px] text-gray-400 mt-0.5 whitespace-nowrap" title="10th – 90th percentile surplus">
+            <div className="text-[10px] text-slate-400 mt-0.5 whitespace-nowrap" title="10th – 90th percentile surplus">
               {rangeLabel}
             </div>
           )}
@@ -117,14 +117,14 @@ const ValueDisplay: React.FC<ValueDisplayProps> = ({ analysis, team1Name, team2N
         </div>
 
         {side.assets.length === 0 && !hasCash ? (
-          <div className="px-4 py-8 text-center text-xs text-gray-400">
+          <div className="px-4 py-8 text-center text-xs text-slate-400">
             No assets added to {teamName}&apos;s return yet.
           </div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full border-collapse">
               <thead>
-                <tr className="text-[10px] uppercase tracking-wider text-gray-500 border-b border-gray-200 bg-[#FAF9F6]">
+                <tr className="text-[10px] uppercase tracking-wider text-slate-500 border-b border-slate-200 bg-paper/60">
                   <th className="text-left font-semibold px-3.5 py-2">Asset</th>
                   <th className="text-left font-semibold px-2 py-2">Control</th>
                   <th className="text-right font-semibold px-2 py-2">Prod</th>
@@ -135,14 +135,14 @@ const ValueDisplay: React.FC<ValueDisplayProps> = ({ analysis, team1Name, team2N
               <tbody>
                 {side.assets.map(renderRow)}
                 {hasCash && (
-                  <tr className="border-b border-gray-100 last:border-0 bg-emerald-50/30">
-                    <td colSpan={3} className="px-3.5 py-2 text-xs font-medium text-gray-800">
+                  <tr className="border-b border-slate-100 last:border-0 bg-emerald-50/30">
+                    <td colSpan={3} className="px-3.5 py-2 text-xs font-medium text-slate-800">
                       Cash Considerations / Salary Retention Received
                     </td>
-                    <td className="px-2 py-2 text-right tabular-nums text-xs text-emerald-700">
+                    <td className="px-2 py-2 text-right tabular-nums text-xs text-gain">
                       -{formatCurrency(side.cash_received)}
                     </td>
-                    <td className="px-3.5 py-2 text-right tabular-nums text-xs font-bold text-emerald-700">
+                    <td className="px-3.5 py-2 text-right tabular-nums text-xs font-bold text-gain">
                       +{formatCurrency(side.cash_received)}
                     </td>
                   </tr>
@@ -150,12 +150,12 @@ const ValueDisplay: React.FC<ValueDisplayProps> = ({ analysis, team1Name, team2N
               </tbody>
               <tfoot>
                 {hasConsolidationAdj && (
-                  <tr className="bg-amber-50/50 border-t border-gray-100 text-[11px] text-gray-600">
+                  <tr className="bg-amber-50/50 border-t border-slate-100 text-[11px] text-slate-600">
                     <td colSpan={4} className="px-3.5 py-2 font-medium">
                       <InfoTooltip term="consolidation">
                         Roster Consolidation Discount
                       </InfoTooltip>{' '}
-                      <span className="text-gray-400">
+                      <span className="text-slate-400">
                         (Raw Sum: {formatCurrency(side.raw_surplus_sum)})
                       </span>
                     </td>
@@ -164,22 +164,22 @@ const ValueDisplay: React.FC<ValueDisplayProps> = ({ analysis, team1Name, team2N
                     </td>
                   </tr>
                 )}
-                <tr className="bg-gray-50 border-t border-gray-200">
-                  <td colSpan={2} className="px-3.5 py-2.5 text-[11px] font-bold uppercase tracking-wider text-gray-700">
+                <tr className="bg-slate-50 border-t border-slate-200">
+                  <td colSpan={2} className="px-3.5 py-2.5 text-[11px] font-bold uppercase tracking-wider text-slate-700">
                     {hasConsolidationAdj ? 'Consolidated Total' : 'Package Total'}
                   </td>
-                  <td className="px-2 py-2.5 text-right tabular-nums text-xs font-semibold text-gray-700">
+                  <td className="px-2 py-2.5 text-right tabular-nums text-xs font-semibold text-slate-700">
                     {formatCurrency(side.control_production_value)}
                   </td>
-                  <td className="px-2 py-2.5 text-right tabular-nums text-xs font-semibold text-gray-700">
+                  <td className="px-2 py-2.5 text-right tabular-nums text-xs font-semibold text-slate-700">
                     {formatCurrency(side.control_salary_cost)}
                   </td>
                   <td className="px-3.5 py-2.5 text-right tabular-nums">
-                    <div className="text-sm font-bold text-gray-900">
+                    <div className="text-sm font-bold text-slate-900">
                       {formatCurrency(side.consolidated_surplus)}
                     </div>
                     {sideRange && (
-                      <div className="text-[10px] text-gray-400 mt-0.5 whitespace-nowrap">
+                      <div className="text-[10px] text-slate-400 mt-0.5 whitespace-nowrap">
                         {sideRange}
                       </div>
                     )}
@@ -209,13 +209,13 @@ const ValueDisplay: React.FC<ValueDisplayProps> = ({ analysis, team1Name, team2N
       </div>
 
       <div className="flex flex-wrap items-center gap-4 px-1 pt-1">
-        <span className="text-[10px] uppercase tracking-wider font-semibold text-gray-400">
+        <span className="text-[10px] uppercase tracking-wider font-semibold text-slate-400">
           Control Key:
         </span>
-        <Legend swatchClass="bg-gray-700 border-gray-700" label="Club control" />
+        <Legend swatchClass="bg-slate-700 border-slate-700" label="Club control" />
         <Legend swatchClass="bg-transparent border-dashed border-amber-500" label="Option year" />
         <Legend swatchClass="bg-amber-100 border-amber-300" label="Probable FA" />
-        <Legend swatchClass="bg-gray-50 border-gray-200" label="Uncontracted" />
+        <Legend swatchClass="bg-slate-50 border-slate-200" label="Uncontracted" />
       </div>
     </div>
   );
@@ -224,7 +224,7 @@ const ValueDisplay: React.FC<ValueDisplayProps> = ({ analysis, team1Name, team2N
 const Legend: React.FC<{ swatchClass: string; label: string }> = ({ swatchClass, label }) => (
   <div className="flex items-center gap-1.5">
     <div className={`w-2.5 h-2.5 rounded-sm border ${swatchClass}`} />
-    <span className="text-[11px] text-gray-500">{label}</span>
+    <span className="text-[11px] text-slate-500">{label}</span>
   </div>
 );
 

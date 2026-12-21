@@ -30,7 +30,7 @@ const SkeletonRows = ({ count = 8 }: { count?: number }) => (
     {Array.from({ length: count }).map((_, i) => (
       <div key={i} className="flex items-center gap-3 py-3">
         <div className="h-3.5 w-5 bg-slate-200 rounded-sm shrink-0" />
-        <div className="h-5 w-5 bg-slate-200 rounded-full shrink-0" />
+        <div className="h-5 w-5 bg-slate-200 rounded-sm shrink-0" />
         <div className="h-3.5 flex-1 bg-slate-200 rounded-sm" />
         <div className="h-3.5 w-16 bg-slate-200 rounded-sm shrink-0" />
       </div>
@@ -195,9 +195,9 @@ const Home = () => {
                           </td>
                           <td className="pl-3 py-2.5 text-right tabular-nums whitespace-nowrap">
                             <div className="flex items-center justify-end gap-2.5">
-                              <div className="hidden sm:block w-14 h-1.5 bg-slate-100 rounded-full overflow-hidden shrink-0">
+                              <div className="hidden sm:block w-12 h-1.5 bg-slate-100 rounded-[1px] overflow-hidden shrink-0">
                                 <div
-                                  className="h-full bg-emerald-600/80 rounded-full"
+                                  className="h-full bg-gain/80 rounded-[1px]"
                                   style={{ width: `${pct}%` }}
                                 />
                               </div>

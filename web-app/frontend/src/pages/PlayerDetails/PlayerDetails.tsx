@@ -443,7 +443,7 @@ const ContractValuationSection: React.FC<{
                 </span>
                 <span
                   className={`font-mono text-xs ${
-                    tradeValue >= 0 ? 'text-emerald-700' : 'text-red-700'
+                    tradeValue >= 0 ? 'text-gain' : 'text-loss'
                   }`}
                 >
                   {fmt.dollar(tradeValue, true)}
@@ -552,7 +552,7 @@ const ContractValuationSection: React.FC<{
                         </td>
                         <td
                           className={`px-2.5 py-1.5 text-right font-semibold ${
-                            surp >= 0 ? 'text-emerald-700' : 'text-red-700'
+                            surp >= 0 ? 'text-gain' : 'text-loss'
                           }`}
                         >
                           {fmt.dollar(surp, true)}
@@ -577,7 +577,7 @@ const ContractValuationSection: React.FC<{
                       <td className="px-2.5 py-1.5 text-right">{fmt.dollar(totals.tailSal)}</td>
                       <td
                         className={`px-2.5 py-1.5 text-right font-semibold ${
-                          totals.tailSurp >= 0 ? 'text-emerald-700' : 'text-red-700'
+                          totals.tailSurp >= 0 ? 'text-gain' : 'text-loss'
                         }`}
                       >
                         {fmt.dollar(totals.tailSurp, true)}
@@ -612,7 +612,7 @@ const ContractValuationSection: React.FC<{
                     </td>
                     <td
                       className={`px-2.5 py-2 text-right ${
-                        totals.totalSurp >= 0 ? 'text-emerald-700' : 'text-red-700'
+                        totals.totalSurp >= 0 ? 'text-gain' : 'text-loss'
                       }`}
                     >
                       {fmt.dollar(totals.totalSurp, true)}
@@ -640,7 +640,7 @@ const ContractValuationSection: React.FC<{
                         </td>
                         <td
                           className={`px-2.5 py-2 text-right ${
-                            tradeValue >= 0 ? 'text-emerald-700' : 'text-red-700'
+                            tradeValue >= 0 ? 'text-gain' : 'text-loss'
                           }`}
                         >
                           {fmt.dollar(tradeValue, true)}
@@ -1263,7 +1263,7 @@ const PlayerDetails: React.FC = () => {
   if (error || !player) {
     return (
       <div className="max-w-7xl mx-auto px-4 py-16 text-center">
-        <p className="text-red-700 text-sm font-medium mb-3">{error || 'Player not found'}</p>
+        <p className="text-loss text-sm font-medium mb-3">{error || 'Player not found'}</p>
         <button
           onClick={() => (window.history.length > 1 ? navigate(-1) : navigate('/tradevalues'))}
           className="text-xs font-medium text-accent-blue hover:underline"
@@ -1442,8 +1442,8 @@ const PlayerDetails: React.FC = () => {
                             displayTradeValue == null
                               ? 'text-slate-400'
                               : displayTradeValue >= 0
-                              ? 'text-emerald-700'
-                              : 'text-red-700'
+                              ? 'text-gain'
+                              : 'text-loss'
                           }`}
                         >
                           {fmt.dollar(displayTradeValue, true)}
@@ -1579,7 +1579,7 @@ const PlayerDetails: React.FC = () => {
                           <span className="text-slate-300">&middot;</span>
                           <span
                             className={
-                              histMeta.career_surplus >= 0 ? 'text-emerald-700 font-semibold' : 'text-red-700 font-semibold'
+                              histMeta.career_surplus >= 0 ? 'text-gain font-semibold' : 'text-loss font-semibold'
                             }
                           >
                             {fmt.dollar(histMeta.career_surplus, true)} Surplus

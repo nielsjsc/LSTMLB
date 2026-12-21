@@ -40,7 +40,8 @@ def get_projections(
         )
 
         if search and search.strip():
-            query = query.filter(Player.name.ilike(f"%{search.strip()}%"))
+            from app.database import fold_text
+            query = query.filter(func.FOLD_TEXT(Player.name).like(f"%{fold_text(search.strip())}%"))
 
         if player_type == "hitter":
             query = query.filter(Player.war_bat.isnot(None))
