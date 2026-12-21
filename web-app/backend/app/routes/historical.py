@@ -29,7 +29,6 @@ router = APIRouter()
 
 # ── Salary data (single canonical source: universal_salary.csv) ──────────
 _PROJECT_ROOT = Path(__file__).resolve().parents[4]  # LSTMLB
-_HIST_FILE = _PROJECT_ROOT / "data" / "generated" / "historical_players" / "historical_players.json"
 _UNIVERSAL_SALARY_FILE = _PROJECT_ROOT / "data" / "salary" / "universal_salary.csv"
 
 
@@ -138,37 +137,6 @@ def _load_universal_salary() -> Dict[tuple, int]:
     logger.info(f"Loaded universal salary data: {len(lookup):,} entries")
     _universal_salary_cache = lookup
     return lookup
-
-
-def _load_salary_supplement() -> Dict[tuple, int]:
-    """Backward-compatible wrapper: {(name_lower, team, year): salary_int}.
-
-    Callers (data_loader, trades) expect (name, team, year) keys.
-    Delegates to the canonical universal_salary.csv loader.
-    """
-    full = _load_universal_salary()
-    # Return only the 3-tuple keys (name, team, year)
-    return {k: v for k, v in full.items() if len(k) == 3}
-
-
-def _load_lahman_salaries() -> Dict[tuple, int]:
-    """Backward-compatible stub — returns empty dict.
-
-    Lahman data is already merged into universal_salary.csv and served
-    via ``_load_universal_salary()``.  This stub exists so that any
-    remaining callers don't break.
-    """
-    return {}
-
-
-def _load_spotrac_salaries() -> Dict[tuple, int]:
-    """Backward-compatible stub — returns empty dict.
-
-    Spotrac data is already merged into universal_salary.csv and served
-    via ``_load_universal_salary()``.  This stub exists so that any
-    remaining callers don't break.
-    """
-    return {}
 
 
 def _load_historical():

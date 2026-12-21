@@ -1785,36 +1785,6 @@ def _link_prospect_ids(trades: List[Dict[str, Any]], db=None) -> None:
     )
 
 
-def _load_past_trades() -> List[Dict[str, Any]]:
-    """Load & augment the trade evaluations from JSON.
-
-    Kept for backward-compatibility — called by ``data_loader`` during
-    ingestion.  Runtime endpoints now read from the DB.
-    """
-    global _past_trades_cache
-    if _past_trades_cache is not None:
-        return _past_trades_cache
-
-    if not _PAST_TRADES_FILE.exists():
-        logger.warning(f"Past trades file not found: {_PAST_TRADES_FILE}")
-        return []
-
-    with open(_PAST_TRADES_FILE, "r") as f:
-        _past_trades_cache = json.load(f)
-
-    _augment_with_projections(_past_trades_cache)
-    _augment_with_historical_war(_past_trades_cache)
-    _attach_future_projections(_past_trades_cache)
-    _attach_contract_remaining(_past_trades_cache)
-    _augment_with_prospect_values(_past_trades_cache)
-    _link_prospect_ids(_past_trades_cache)
-    _add_has_data_flags(_past_trades_cache)
-    _compute_confidence_and_featured(_past_trades_cache)
-
-    logger.info(f"Loaded {len(_past_trades_cache)} past trades (for ingestion)")
-    return _past_trades_cache
-
-
 # ═══════════════════════════════════════════════════════════════════════════════
 #  DB-backed past-trade endpoints
 # ═══════════════════════════════════════════════════════════════════════════════

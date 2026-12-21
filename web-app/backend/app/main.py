@@ -3,7 +3,6 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request, HTTPException, Depends
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
-from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 import logging
 import threading
@@ -211,8 +210,6 @@ ENVIRONMENT = os.getenv("ENVIRONMENT", "development")
 PORT = int(os.getenv("PORT", 8000))
 WORKERS = int(os.getenv("WEB_CONCURRENCY", 4))
 FRONTEND_URL = os.getenv("FRONTEND_URL", "http://localhost:5173")
-RAILWAY_STATIC_URL = os.getenv("RAILWAY_STATIC_URL", "")
-RAILWAY_URL = os.getenv("RAILWAY_URL", "")
 
 app = FastAPI(
     title="LongBall API",
@@ -230,9 +227,6 @@ origins = [
     "https://longball-analytics.netlify.app",  # Add your Netlify URL
     "https://www.baseballvalues.com",
 ]
-
-if RAILWAY_STATIC_URL:
-    origins.append(f"https://{RAILWAY_STATIC_URL}")
 
 # Add middlewares (last added runs outermost: CORS -> GZip -> Security -> Cache/RateLimit)
 app.add_middleware(CacheAndRateLimitMiddleware)
@@ -273,20 +267,6 @@ app.include_router(trades.router, prefix="/trades", tags=["trades"], dependencie
 app.include_router(projections.router, prefix="/projections", tags=["projections"], dependencies=[Depends(require_api_key)])
 app.include_router(historical.router, prefix="/historical", tags=["historical"], dependencies=[Depends(require_api_key)])
 app.include_router(admin.router, prefix="/admin", tags=["admin"])
-
-# Headshot images endpoint
-HEADSHOTS_DIR = Path(__file__).resolve().parent.parent.parent.parent / "data" / "headshots"
-logger.info(f"Headshots directory: {HEADSHOTS_DIR}")
-logger.info(f"Headshots directory exists: {HEADSHOTS_DIR.exists()}")
-
-@app.get("/headshots/{mlb_id}.png")
-async def get_headshot(mlb_id: int):
-    """Serve pixelated player headshot by MLB ID"""
-    file_path = HEADSHOTS_DIR / f"{mlb_id}.png"
-    logger.info(f"Requesting headshot: {file_path}, exists: {file_path.exists()}")
-    if not file_path.exists():
-        raise HTTPException(status_code=404, detail=f"Headshot not found: {mlb_id}.png")
-    return FileResponse(file_path, media_type="image/png", headers={"Cache-Control": "public, max-age=86400"})
 
 
 @app.get("/")
