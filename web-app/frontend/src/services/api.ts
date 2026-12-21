@@ -840,15 +840,6 @@ export const getPlayerTeamSplits = async (playerId: number): Promise<MlbTeamSpli
   return response.json();
 };
 
-export const getProspectMiLBStats = async (prospectId: number): Promise<MiLBStatsResponse> => {
-  const url = `${API_BASE}/prospects/${prospectId}/milb-stats`;
-  const response = await fetch(url, { headers: createApiHeaders() });
-  if (!response.ok) {
-    return { hitting: [], pitching: [] };
-  }
-  return response.json();
-};
-
 export const getPlayerMiLBStats = async (playerId: number): Promise<MiLBStatsResponse> => {
   const url = `${API_BASE}/players/${playerId}/milb-stats`;
   const response = await fetch(url, { headers: createApiHeaders() });
@@ -1352,24 +1343,3 @@ export interface HistoricalSearchResponse {
   players: HistoricalPlayerSummary[];
 }
 
-export const searchHistoricalPlayers = async (params?: {
-  q?: string;
-  team?: string;
-  min_war?: number;
-  decade?: number;
-  limit?: number;
-  offset?: number;
-}): Promise<HistoricalSearchResponse> => {
-  const searchParams = new URLSearchParams();
-  if (params?.q) searchParams.set('q', params.q);
-  if (params?.team) searchParams.set('team', params.team);
-  if (params?.min_war) searchParams.set('min_war', String(params.min_war));
-  if (params?.decade) searchParams.set('decade', String(params.decade));
-  if (params?.limit) searchParams.set('limit', String(params.limit));
-  if (params?.offset) searchParams.set('offset', String(params.offset));
-
-  const url = `${API_BASE}/historical/search?${searchParams.toString()}`;
-  const response = await cancellableFetch('searchHistoricalPlayers', url, { headers: createApiHeaders() });
-  if (!response.ok) throw new Error('Failed to search historical players');
-  return response.json();
-};

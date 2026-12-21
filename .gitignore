@@ -95,3 +95,6 @@ web-app/backend/_db_uploads/
 # Scratch experiments & archived research scrapes
 scratch/
 data/archive/
+auto_train_models/daily_ros/snapshots/
+.chrome_temp/
+.kiloignore
