@@ -365,6 +365,19 @@ class MarketValuation:
         "fip_hurdle": 2.00,
         "fip_slope": 1_450_000.0,
     }
+    SCURVE_RP = {
+        "m0": 1_200_000.0,
+        "m_peak": 18_500_000.0,
+        "m_cap": 12_500_000.0,
+        "c1": 0.58,
+        "k1": 6.50,
+        "c2": 1.45,
+        "k2": 3.50,
+        "fip_ref": 3.75,
+        "fip_slope": 4_000_000.0,
+        "lev_gate_lo": 0.30,
+        "lev_gate_span": 0.45,
+    }
     SCURVE_CATCHER_C1_SHIFT = 0.35  # Primary Catcher workload-adjusted midpoint shift (~120 G / 500 PA)
 
     SATTINGER_BAT_BASE_RATE = 10_800_000.0
@@ -671,16 +684,17 @@ class MarketValuation:
             val_ann = val_base + sp_p["fip_slope"] * fip_gap * fip_ex * fip_scale
             return float(sf * val_ann * inflation)
 
-        # RP: 100% untouched — linear excess WAR + run-prevention setup/closer kicker + closer convexity
-        if w <= w_slot:
-            return float(s_min * (w / max(w_slot, 1e-6)))
-        ex = (w - w_slot) / sf
-        fip_gap = max(0.0, min(1.50, cls.RP_FIP_PIVOT - float(fip))) if has_fip else 0.0
-        qual_gate = min(1.0, ex / 0.30)
-        fip_kicker = cls.RP_FIP_BONUS * fip_gap * qual_gate
-        closer_ex = max(0.0, ex - cls.RP_CLOSER_PIVOT)
-        val_full = cls.RATE_RP * ex + fip_kicker + cls.RP_CLOSER_RATE * (closer_ex ** cls.RP_CLOSER_BETA)
-        return float(s_min + sf * val_full * inflation)
+        # RP: Leverage-Adjusted C-infinity softplus S-Curve + gated FIP dominance kicker
+        w_ann = w / sf
+        rp_p = cls.SCURVE_RP
+        val_base = float(cls.scurve_value(
+            w_ann, rp_p["m0"], rp_p["m_peak"], rp_p["m_cap"],
+            rp_p["c1"], rp_p["k1"], rp_p["c2"], rp_p["k2"],
+        ))
+        fip_gap = max(0.0, min(1.50, rp_p["fip_ref"] - float(fip))) if has_fip else 0.0
+        lev_gate = max(0.0, min(1.0, (w_ann - rp_p["lev_gate_lo"]) / rp_p["lev_gate_span"]))
+        val_ann = val_base + rp_p["fip_slope"] * fip_gap * lev_gate
+        return float(sf * val_ann * inflation)
 
     # Alias for callers transitioning from MarketValuation.calculate_value
     @classmethod

@@ -223,9 +223,12 @@ def test_v3_low_end_two_way_and_mariners_invariants():
         if float(info.get("fv") or 0.0) >= 45.0 or pd.notna(info.get("top_100"))
     }
     valued = cur.dropna(subset=["trade_value"]).copy()
+    # Role-appropriate low-end scrub ceiling: <= 0.45 avg_war for Batters/SPs, <= 0.20 avg_war for RPs
+    # (0.35-0.44 WAR/yr Pre-Arb high-stuff relievers carry legitimate setup/closer optionality).
+    low_war_thresh = np.where(valued["player_role"] == "RP", 0.20, 0.45)
     unped_low = valued[
         (~valued["mlbam_id"].isin(pedigreed_fg))
-        & (valued["avg_war"] <= 0.45)
+        & (valued["avg_war"] <= low_war_thresh)
         & (valued["years_control"] >= 1.0)
     ]
     over_3_5m = unped_low[unped_low["trade_value"] > 3_500_000]

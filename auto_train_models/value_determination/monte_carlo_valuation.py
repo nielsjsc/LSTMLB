@@ -199,20 +199,22 @@ def _hedonic_prod_val(
     val_sp_ann = val_sp_base + sp_p["fip_slope"] * sp_fip_gap * (fip_ex * fip_ex_scale)
     sp_total_val = sf_safe * val_sp_ann * inflation
 
-    # 3. RP curve: 100% untouched
-    w_eff_rp = np.maximum(eff_war, 0.0)
-    w_s = np.maximum(w_slot, 1e-6)
-    sub_val_rp = s_min * np.clip(w_eff_rp / w_s, 0.0, 1.0)
-    ex_rp = np.maximum(w_eff_rp - w_slot, 0.0) / sf_safe
-    rp_fip_gap = np.where(fip_gap_0 > 0.0, np.clip(fip_gap_0 + 0.15 * dz, 0.0, 1.50), 0.0)
-    rp_gate = np.minimum(1.0, ex_rp / 0.30)
-    rp_closer_ex = np.maximum(ex_rp - mkt_cfg.RP_CLOSER_PIVOT, 0.0)
-    val_rp = (
-        mkt_cfg.RATE_RP * ex_rp
-        + mkt_cfg.RP_FIP_BONUS * rp_fip_gap * rp_gate
-        + mkt_cfg.RP_CLOSER_RATE * (rp_closer_ex ** mkt_cfg.RP_CLOSER_BETA)
+    # 3. RP Leverage-Adjusted softplus S-Curve + gated FIP dominance kicker
+    rp_p = mkt_cfg.SCURVE_RP
+    w_rp_ann = np.maximum(eff_war, 0.0) / sf_safe
+    val_rp_base = mkt_cfg.scurve_value(
+        w_rp_ann, rp_p["m0"], rp_p["m_peak"], rp_p["m_cap"],
+        rp_p["c1"], rp_p["k1"], rp_p["c2"], rp_p["k2"],
     )
-    rp_total_val = np.where(w_eff_rp <= w_slot, sub_val_rp, s_min + sf_safe * val_rp * inflation)
+    rp_fip_shift = float(rp_p["fip_ref"] - mkt_cfg.RP_FIP_PIVOT)
+    rp_fip_gap = np.where(
+        fip_gap_0 > 0.0,
+        np.clip(fip_gap_0 + rp_fip_shift + 0.15 * dz, 0.0, 1.50),
+        np.clip(0.15 * dz, 0.0, 1.50),
+    )
+    rp_lev_gate = np.clip((w_rp_ann - rp_p["lev_gate_lo"]) / rp_p["lev_gate_span"], 0.0, 1.0)
+    val_rp_ann = val_rp_base + rp_p["fip_slope"] * rp_fip_gap * rp_lev_gate
+    rp_total_val = sf_safe * val_rp_ann * inflation
 
     std_val = np.where(is_sp, sp_total_val, np.where(is_rp, rp_total_val, bat_total_val))
     tw_val = np.maximum(bat_total_val, sp_total_val)
@@ -345,6 +347,95 @@ def analyze_contract_options(df: pd.DataFrame, current_year: Optional[int] = Non
     # Keep uppercase aliases on internal DataFrame until exporter normalizes
     result["FA_Year"] = result["fa_year"]
     return result
+
+
+_RP_STUFF_CACHE: dict[int, dict[int, dict[str, float]]] = {}
+
+
+def _load_rp_stuff_lookup(as_of_year: int) -> dict[int, dict[str, float]]:
+    """
+    Causally compute latest physical Stuff Ceiling Index (`stuff_z`) and `stuff_gap`
+    for MLB relievers (`Season <= as_of_year`) from `mlb_pitching_data_1950_2025_with_statcast.csv`.
+    Formula: `stuff_z = 0.45 * z(vFA/FBv) + 0.35 * z(SwStr%) + 0.20 * z(K%)` (standardized on RPs).
+    """
+    yr_key = int(as_of_year)
+    if yr_key in _RP_STUFF_CACHE:
+        return _RP_STUFF_CACHE[yr_key]
+
+    out: dict[int, dict[str, float]] = {}
+    pit_path = Config.Paths.DATA_DIR / "historic_mlb" / "mlb_pitching_data_1950_2025_with_statcast.csv"
+    if not pit_path.exists():
+        _RP_STUFF_CACHE[yr_key] = out
+        return out
+
+    try:
+        use_cols = ["mlbam_id", "Season", "IP", "G", "GS", "FIP", "FBv", "vFA (sc)", "vFA (pi)", "SwStr%", "K%"]
+        hdr = pd.read_csv(pit_path, nrows=0).columns.tolist()
+        df = pd.read_csv(pit_path, usecols=[c for c in use_cols if c in hdr], low_memory=False)
+        if "mlbam_id" not in df.columns or "Season" not in df.columns:
+            _RP_STUFF_CACHE[yr_key] = out
+            return out
+
+        df = df[df["Season"].between(max(2016, yr_key - 10), yr_key) & df["mlbam_id"].notna()].copy()
+        fbv = pd.Series(np.nan, index=df.index, dtype=float)
+        for c in ("vFA (sc)", "FBv", "vFA (pi)"):
+            if c in df.columns:
+                fbv = fbv.fillna(pd.to_numeric(df[c], errors="coerce"))
+        df["fbv_best"] = fbv
+
+        for c in ("IP", "G", "GS", "FIP", "SwStr%", "K%"):
+            df[c] = pd.to_numeric(df[c], errors="coerce") if c in df.columns else np.nan
+        if df["SwStr%"].dropna().median() > 1.0:
+            df["SwStr%"] = df["SwStr%"] / 100.0
+        if df["K%"].dropna().median() > 1.0:
+            df["K%"] = df["K%"] / 100.0
+
+        is_rp = (df["GS"].fillna(0.0) / np.maximum(df["G"].fillna(1.0), 1.0) < 0.25) & (df["IP"] >= 10.0)
+        z_fbv = np.full(len(df), np.nan)
+        z_sw = np.full(len(df), np.nan)
+        z_k = np.full(len(df), np.nan)
+        for yr_i, grp in df[is_rp].groupby("Season"):
+            m = (df["Season"] == yr_i).values
+            for col, arr in (("fbv_best", z_fbv), ("SwStr%", z_sw), ("K%", z_k)):
+                vals = grp[col].dropna()
+                if len(vals) >= 30:
+                    arr[m] = (df.loc[m, col].values - float(vals.mean())) / max(float(vals.std()), 1e-4)
+
+        raw_idx = (
+            0.45 * np.nan_to_num(z_fbv, nan=0.0)
+            + 0.35 * np.nan_to_num(z_sw, nan=0.0)
+            + 0.20 * np.nan_to_num(z_k, nan=0.0)
+        )
+        all_miss = np.isnan(z_fbv) & np.isnan(z_sw) & np.isnan(z_k)
+        raw_idx[all_miss] = np.nan
+
+        ref_vals = raw_idx[is_rp.values]
+        ref_vals = ref_vals[~np.isnan(ref_vals)]
+        if len(ref_vals) >= 30:
+            df["stuff_z"] = (raw_idx - float(np.mean(ref_vals))) / max(float(np.std(ref_vals)), 1e-4)
+        else:
+            df["stuff_z"] = raw_idx
+
+        fip_z = np.clip((3.95 - df["FIP"].fillna(3.95)) / 0.85, -2.0, 2.5)
+        df["stuff_gap"] = np.clip(df["stuff_z"] - 0.55 * fip_z, -1.5, 3.0)
+
+        recent = df[(df["Season"] >= yr_key - 3) & (df["IP"] >= 5.0)].sort_values("Season", ascending=False)
+        for pid, grp in recent.groupby("mlbam_id", sort=False):
+            top2 = grp.head(2)
+            w = np.array([1.0, 0.55][:len(top2)]) * np.clip(top2["IP"].values / 25.0, 0.35, 1.5)
+            sz_vals = top2["stuff_z"].values
+            sg_vals = top2["stuff_gap"].values
+            valid = ~np.isnan(sz_vals)
+            if valid.any():
+                out[int(pid)] = {
+                    "stuff_z": float(np.sum(sz_vals[valid] * w[valid]) / np.sum(w[valid])),
+                    "stuff_gap": float(np.sum(sg_vals[valid] * w[valid]) / np.sum(w[valid])),
+                }
+    except Exception as exc:
+        logger.warning(f"Could not compute RP stuff lookup ({exc}); using neutral 0.0 fallback")
+
+    _RP_STUFF_CACHE[yr_key] = out
+    return out
 
 
 def _load_career_volume_lookup(as_of_year: int) -> dict[int, dict[str, float]]:
@@ -1010,6 +1101,45 @@ def calculate_trade_values(
             s_up_it[:, None, :] * eta_perm[:, :, None],
             s_dn_it[:, None, :] * eta_perm[:, :, None],
         ) - sqrt_2_over_pi * (s_up_it - s_dn_it)[:, None, :]
+
+        # Empirical Stuff-driven zero-mean Split-Normal permanent skill shock for RPs (role_code == 2):
+        # Scales upper-tail dispersion smoothly by causal physical stuff (vFA, SwStr%, K%)
+        # with exact 1/sqrt(2*pi) centering so E[rp_perm] == 0.0 strictly (zero mean inflation).
+        rp_mask_st = (role_codes == 2)
+        if rp_mask_st.any():
+            rp_stuff_lu = _load_rp_stuff_lookup(as_of_year=current_year)
+            inv_sqrt_2pi = 1.0 / math.sqrt(2.0 * math.pi)
+            rp_sig_dn = np.full(N, 0.40, dtype=float)
+            rp_sig_up = np.full(N, 0.40, dtype=float)
+            for i_rp in np.where(rp_mask_st)[0]:
+                st_info = rp_stuff_lu.get(int(player_ids[i_rp]))
+                age_i = float(base_age_arr[i_rp])
+                is_signed_i = bool(has_signed_extension[i_rp])
+                youth_w = float(np.clip((30.0 - age_i) / 5.0, 0.0, 1.0))
+                age_taper = float(np.clip(1.0 - max(0.0, age_i - 30.0) * 0.11, 0.35, 1.0))
+                if st_info is not None:
+                    sz = float(st_info["stuff_z"])
+                    sg = float(st_info["stuff_gap"])
+                    raw_up = float(np.clip(0.40 + 0.13 * sz + 0.07 * max(0.0, sg) * youth_w, 0.28, 0.64))
+                    excess = max(0.0, raw_up - 0.38) * age_taper
+                    if is_signed_i and sz < 0.5:
+                        excess *= 0.85
+                    rp_sig_up[i_rp] = (0.38 + excess) if raw_up >= 0.38 else raw_up
+                    rp_sig_dn[i_rp] = float(np.clip(0.40 + 0.02 * max(0.0, sz), 0.36, 0.44))
+                else:
+                    fv_i = float(peak_fv_arr[i_rp])
+                    rp_sig_up[i_rp] = 0.48 if (fv_i >= 45.0 and age_i <= 26.0) else 0.36
+                    rp_sig_dn[i_rp] = 0.40
+
+            rp_viab = np.clip((np.maximum(ref_war, 0.0) - 0.12) / 0.48, 0.15, 1.0) * pt_full
+            rp_s_dn_it = rp_viab * rp_sig_dn[:, None]
+            rp_s_up_it = rp_viab * rp_sig_up[:, None]
+            rp_perm = np.where(
+                eta_perm[:, :, None] >= 0.0,
+                rp_s_up_it[:, None, :] * eta_perm[:, :, None],
+                rp_s_dn_it[:, None, :] * eta_perm[:, :, None],
+            ) - inv_sqrt_2pi * (rp_s_up_it - rp_s_dn_it)[:, None, :]
+            z_perm_std = np.where(rp_mask_st[:, None, None], rp_perm, z_perm_std)
 
         # Probabilistic 3-regime FV-conditioned Boom / Regular / Bust permanent mixture
         # for high-pedigree young unproven Batters & SPs (`peak_fv >= 55`, smoothly gated

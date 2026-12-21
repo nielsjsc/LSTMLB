@@ -12,7 +12,7 @@ flowchart TD
     A["MLB Stats API + Baseball Savant<br/>MiLB + 30-Club Spotrac Contracts"] --> B["Stage 1: Causal Kalman State-Space<br/>Era/Park Neutralization + Fay-Herriot FV Priors<br/>Student-t Updates + Regime Shift Resets"]
     B --> C["Stage 2: Causal Ridge DAG + MiLB Blend<br/>BABIP/LD%/xBABIP Stabilization Floors<br/>50/50 Ridge + Monotonic GBDT MiLB Ensemble"]
     C --> D["Stage 3: Defense, Baserunning & Playing Time<br/>Marcel FRV (0.65x 1-yr) + G-Based Injury-DH Profiles<br/>Individualized PA/IP + Park-Neutral fWAR"]
-    D --> E["Stage 4: Softplus Contender S-Curve Pricing<br/>Asymmetric W_econ + SP FIP Kicker<br/>RP Closer Convexity + Two-Way Slot Bonus"]
+    D --> E["Stage 4: Softplus Contender S-Curve Pricing<br/>Batters, SPs & Leverage-Adjusted RPs<br/>Asymmetric W_econ + FIP Kickers + Two-Way Slot"]
     E --> F["Stage 5: 1,000-Path Vectorized Monte Carlo<br/>Empirical w_perm + FV>=55 Boom/Bust Mixture<br/>Newton-Raphson Martingale + Dynamic Arb/Options"]
     F --> G["Exact $1 Bridge & Outputs<br/>Expected, P10, P50, P90 + Pre-Debut Prospects"]
 ```
@@ -66,11 +66,11 @@ This pays a modest depth floor (`m0`) below `2.0 WAR`, ramps steeply through the
 
 | Parameter | Batter | SP | RP (Unchanged) |
 | :--- | :---: | :---: | :---: |
-| Curve Form | `softplus` S-Curve on `W_econ` | `softplus` S-Curve on `WAR` | Linear + Closer Convexity above `W_slot = 0.60` |
-| Depth Floor (`m0`) | `\$1.5M/WAR` | `\$1.4M/WAR` | Rate `\$10.5M`, Closer `\$1.5M`, `β = 1.25` above `0.85 WAR` |
-| Contender Ramp (`c1`, `k1`, `m_peak`) | `c1 = 2.50` (`2.15` `C`), `k1 = 2.55`, `\$25.2M` | `c1 = 2.74`, `k1 = 2.70`, `\$25.8M` | — |
-| Upper Taper (`c2`, `k2`, `m_cap`) | `c2 = 5.60`, `k2 = 1.90`, `\$14.5M` | `c2 = 5.25`, `k2 = 1.95`, `\$13.2M` | — |
-| FIP / Dominance Kicker | — | `+\$1.45M` per run below `4.05 FIP` above `2.00 WAR` | `+\$7.5M` per run below `3.68 FIP` |
+| Curve Form | `softplus` S-Curve on `W_econ` | `softplus` S-Curve on `WAR` | Leverage-Adjusted `softplus` S-Curve on `WAR` |
+| Depth Floor (`m0`) | `\$1.5M/WAR` | `\$1.4M/WAR` | `\$1.2M/WAR` |
+| Contender Ramp (`c1`, `k1`, `m_peak`) | `c1 = 2.50` (`2.15` `C`), `k1 = 2.55`, `\$25.2M` | `c1 = 2.74`, `k1 = 2.70`, `\$25.8M` | `c1 = 0.58`, `k1 = 6.50`, `\$18.5M` |
+| Upper Taper (`c2`, `k2`, `m_cap`) | `c2 = 5.60`, `k2 = 1.90`, `\$14.5M` | `c2 = 5.25`, `k2 = 1.95`, `\$13.2M` | `c2 = 1.45`, `k2 = 3.50`, `\$12.5M` |
+| FIP / Dominance Kicker | — | `+\$1.45M` per run below `4.05 FIP` above `2.00 WAR` | `+\$4.0M` per run below `3.75 FIP` (gated `0.30 -> 0.75 WAR`) |
 | Two-Way (`SP/DH`) | Priced on `max(Batter, SP)` with smooth `c1` shift `0.75 * clip(min(WAR_bat, WAR_pit) / 1.5, 0, 1)` and pitching-only `FIP` kicker | | |
 
 ### 3.2 1,000-Path Vectorized Monte Carlo (`monte_carlo_valuation.py`, `SEED = 42`)
@@ -78,7 +78,7 @@ This pays a modest depth floor (`m0`) below `2.0 WAR`, ramps steeply through the
 - **Empirical Permanent Variance Share (`w_perm`, 2015–2026 ICC study):**
   - Batters: `0.54` through age 28, tapering linearly to `0.44` at age 34.
   - SPs: `0.50` through age 28, tapering linearly to `0.46` at age 34.
-  - RPs: `0.336`. Transitory `AR(1)` (`ρ = 0.75`) scales by `sqrt(1 - w_perm)`.
+  - RPs: Empirically calibrated **zero-mean Split-Normal `Stuff` permanent shock** (`stuff_z = 0.45·z(vFA) + 0.35·z(SwStr%) + 0.20·z(K%)`, `sigma_dn = 0.36–0.44`, `sigma_up = 0.28–0.64`, centered by `1 / sqrt(2π)` so `E[perm] == 0.0` strictly, tapered past Age 30). Transitory `AR(1)` (`ρ = 0.75`) scales by `sqrt(1 - w_perm)`.
 - **Probabilistic `FV >= 55` 3-Regime Boom/Regular/Bust Mixture:**
   - Active for young unproven Batters & SPs (`Age <= 24`, fading to `25.5`; gated `0% -> 100%` across `FV 52.5 -> 55.0`), blended **probabilistically per path** with `mix_prob = unproven_feat * age_blend * fv_gate * boom_scale`.
   - `boom_scale = clip((5.2 - mu_yr) / 2.5, 0.0, 1.0)` (Batters) / `clip((4.5 - mu_yr) / 2.0, 0.0, 1.0)` (SPs) smoothly transitions `5+ WAR` rookies onto the standard split-normal without centering distortion.

@@ -238,13 +238,15 @@ const About = () => {
             A major league roster only has 26 active spots. Five 1-WAR players do not equal one 5-WAR superstar, because you cannot put five people in the same spot in the batting order. In real MLB free agency, teams pay a steep scarcity premium for stars who pack four, five, or seven wins into a single roster spot, while paying very little for replacement-adjacent depth.
           </p>
           <p>
-            To reflect how clubs actually spend, BaseballValues prices batters and starting pitchers using a smooth, revenue-neutral <strong>analytical <code>softplus</code> Contender S-Curve</strong> (with 4.0% annual salary inflation). Depth players below 2.0 WAR earn a modest floor ($1.4M&ndash;$1.5M/WAR), marginal value ramps steeply across the 2.0&ndash;4.0 WAR playoff-leverage zone, and top-end marginal rates taper smoothly above 5.25&ndash;5.60 WAR so elite seasons stay grounded in MLB free-agent reality:
+            To reflect how clubs actually spend, BaseballValues prices batters, starting pitchers, and relievers using a smooth, revenue-neutral <strong>analytical <code>softplus</code> Contender S-Curve</strong> (with 4.0% annual salary inflation). Replacement-adjacent depth earns a modest floor ($1.2M&ndash;$1.5M/WAR), marginal value ramps steeply across the playoff-leverage zone, and top-end marginal rates taper smoothly so elite seasons stay grounded in MLB free-agent reality:
           </p>
           <pre className="bg-gray-50 border border-gray-200 rounded px-4 py-3 font-mono text-xs sm:text-sm text-gray-900 overflow-x-auto">
 {`Batters:   m0 = $1.5M/WAR | ramp c1 = 2.50 (2.15 C), m_peak = $25.2M | taper c2 = 5.60, m_cap = $14.5M
 Starters:  m0 = $1.4M/WAR | ramp c1 = 2.74, m_peak = $25.8M | taper c2 = 5.25, m_cap = $13.2M
            + Ace FIP kicker ($1.45M per run below 4.05 FIP above 2.00 WAR)
-Relievers: $10.5M/WAR above 0.60 WAR + sub-3.68 FIP bonus + closer convexity
+Relievers: m0 = $1.2M/WAR | ramp c1 = 0.58, m_peak = $18.5M | taper c2 = 1.45, m_cap = $12.5M
+           + Leverage FIP kicker ($4.0M per run below 3.75 FIP, gated 0.30-0.75 WAR)
+           + Zero-mean Split-Normal Stuff upside (vFA, SwStr%, K%) for real-option closer ceiling
 Two-Way:   Higher of Batter/SP S-Curve + smooth 0.75 WAR midpoint shift (pitching-only FIP kicker)`}
           </pre>
           <p>

@@ -504,9 +504,10 @@ def _estimate_ip_ceiling(
     if age > 28:
         ip_per_g *= max(0.70, 1.0 - RP_IP_PER_G_DECLINE * (age - 28))
 
-    # High-leverage / proven relievers earn ~62-74 appearances; middle-relief / low-sample
-    # shuttle arms (FIP > 3.60 with <35 recent IP or low leverage) earn ~38-52 appearances
+    # Smooth continuous ramp between shuttle-arm (~34-46 G) and high-leverage/workhorse
+    # (~62-74 G) appearances — eliminates binary cliffs at 28.0 IP / 3.55 FIP / 1.25 gmLI.
     trailing_rp_g = 0.0
+    career_max_rp_ip = 0.0
     if not pitcher_all.empty:
         rec_g = pitcher_all.head(2).copy()
         rec_g["G"] = rec_g["G"] * rec_g["season"].map(_get_season_pace_mult)
@@ -514,20 +515,27 @@ def _estimate_ip_ceiling(
             trailing_rp_g = float(0.65 * rec_g.iloc[0]["G"] + 0.35 * rec_g.iloc[1]["G"])
         else:
             trailing_rp_g = float(rec_g.iloc[0]["G"])
+        rp_only_hist = pitcher_all[pitcher_all["GS"] / np.maximum(pitcher_all["G"], 1) < 0.5]
+        if not rp_only_hist.empty:
+            career_max_rp_ip = float(rp_only_hist["IP"].max())
 
-    is_elite_or_leveraged = (proj_fip <= 3.55 and (trailing_rp_ip >= 28.0 or has_pedigree)) or proj_gmli >= 1.25
-    is_proven_workhorse = (proj_fip <= 3.85) and (trailing_rp_ip >= 45.0) and (recent_min_rp_ip >= 35.0)
-    if is_elite_or_leveraged or is_proven_workhorse:
-        # Credit durable high-appearance relievers (e.g. 70-76 G) up to 74 appearances
-        # (regressed 55% toward 64 G so 1-year spikes don't over-extrapolate).
-        if trailing_rp_g > FULL_SEASON_APPEARANCES_RP:
-            target_apps = float(np.clip(0.55 * trailing_rp_g + 0.45 * FULL_SEASON_APPEARANCES_RP, FULL_SEASON_APPEARANCES_RP, 74.0))
-        else:
-            target_apps = float(FULL_SEASON_APPEARANCES_RP)
+    if trailing_rp_g > FULL_SEASON_APPEARANCES_RP:
+        leveraged_apps = float(np.clip(0.55 * trailing_rp_g + 0.45 * FULL_SEASON_APPEARANCES_RP, FULL_SEASON_APPEARANCES_RP, 74.0))
     else:
-        skill_factor = float(np.clip(1.0 - max(0.0, proj_fip - 3.55) * 0.55, 0.45, 0.92))
-        usage_factor = float(np.clip(trailing_rp_ip / 52.0, 0.40, 0.95))
-        target_apps = FULL_SEASON_APPEARANCES_RP * (0.50 * skill_factor + 0.50 * usage_factor)
+        leveraged_apps = float(FULL_SEASON_APPEARANCES_RP)
+
+    skill_factor = float(np.clip(1.0 - max(0.0, proj_fip - 3.55) * 0.55, 0.45, 0.92))
+    usage_factor = float(np.clip(trailing_rp_ip / 52.0, 0.40, 0.95))
+    shuttle_apps = FULL_SEASON_APPEARANCES_RP * (0.50 * skill_factor + 0.50 * usage_factor)
+
+    fip_w = float(np.clip((4.30 - proj_fip) / 0.80, 0.0, 1.0))
+    ip_w = float(np.clip((trailing_rp_ip - 8.0) / 36.0, 0.25, 1.0))
+    if has_pedigree or career_max_rp_ip >= 30.0:
+        ip_w = max(ip_w, 0.90)
+    gmli_w = float(np.clip((proj_gmli - 0.95) / 0.35, 0.0, 1.0))
+    workhorse_w = float(np.clip((3.95 - proj_fip) / 0.45, 0.0, 1.0)) * float(np.clip((trailing_rp_ip - 25.0) / 25.0, 0.0, 1.0))
+    role_w = float(np.clip(max(gmli_w, fip_w * ip_w, workhorse_w), 0.0, 1.0))
+    target_apps = shuttle_apps + role_w * (leveraged_apps - shuttle_apps)
 
     ceiling = ip_per_g * target_apps
     return float(np.clip(ceiling, MIN_RP_CEILING, MAX_RP_CEILING))
