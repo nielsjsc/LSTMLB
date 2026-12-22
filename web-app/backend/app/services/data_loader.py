@@ -966,31 +966,37 @@ class DataLoader:
         with _Timer("Trade value history"):
             frames: list[pd.DataFrame] = []
 
-            if csv_path.exists():
-                tvh = pd.read_csv(csv_path, low_memory=False)
-                tvh = tvh.rename(columns={"mlb_id": "mlbam_id", "IDfg": "fg_id", "idfg": "fg_id", "name": "player_name"})
-                tvh = tvh[
-                    ~((tvh["year"] == CURRENT_YEAR)
-                      & (tvh["transaction_type"].isna()))
-                ]
-                frames.append(tvh)
-                logger.info(f"    Base CSV: {len(tvh):,} rows (excl. {CURRENT_YEAR} snapshots)")
-            else:
-                logger.warning(f"  File not found: {csv_path}")
-
             snapshot_dir = csv_path.parent / "snapshots"
-            snapshot_count = 0
+            monthly_files: dict[str, Path] = {}
             if snapshot_dir.is_dir():
                 import re
                 # Group by YYYY-MM so monthly snapshots (YYYY-MM.csv) or any legacy
                 # daily files (YYYY-MM-DD.csv) emit one clean checkpoint per month.
-                monthly_files: dict[str, Path] = {}
                 for snap_file in sorted(snapshot_dir.glob("*.csv")):
                     m = re.match(r"^(\d{4}-\d{2})(?:-\d{2})?\.csv$", snap_file.name)
                     if not m:
                         continue
                     monthly_files[m.group(1)] = snap_file
 
+            snapshot_dates = {f"{mk}-01" for mk in monthly_files}
+
+            if csv_path.exists():
+                tvh = pd.read_csv(csv_path, low_memory=False)
+                tvh = tvh.rename(columns={"mlb_id": "mlbam_id", "IDfg": "fg_id", "idfg": "fg_id", "name": "player_name"})
+                # Exclude only CURRENT_YEAR dates superseded by monthly snapshot files,
+                # preserving Opening Day (YYYY-04-01) and contract pre-event step anchors.
+                if snapshot_dates:
+                    tvh = tvh[
+                        ~((tvh["date"].astype(str).isin(snapshot_dates))
+                          & (tvh["transaction_type"].isna()))
+                    ]
+                frames.append(tvh)
+                logger.info(f"    Base CSV: {len(tvh):,} rows (excl. {len(snapshot_dates)} superseded snapshot date(s))")
+            else:
+                logger.warning(f"  File not found: {csv_path}")
+
+            snapshot_count = 0
+            if monthly_files:
                 for month_key, snap_file in sorted(monthly_files.items()):
                     snap_date = f"{month_key}-01"
                     try:

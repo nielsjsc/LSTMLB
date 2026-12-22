@@ -86,6 +86,8 @@ def build_salary_timeline(
 
         svc = _safe_float(p.get("service_time"), default=np.nan)
         yoc = int(_safe_float(p.get("years_of_control"), default=0))
+        if pd.notna(svc) and svc < _H.SERVICE_TIME_FA:
+            yoc = max(yoc, _years_of_control_from_svc(svc))
         total_sal = _safe_float(p.get("total_future_salary"))
         curr_sal = _safe_float(p.get("salary"))
         proj_role = str(p.get("player_role", p.get("position_group", "Batter")))
@@ -164,6 +166,8 @@ def build_salary_timeline(
         name = p.get("Name", "")
         svc = _safe_float(p.get("service_time"), default=np.nan)
         yoc = int(_safe_float(p.get("years_of_control"), default=0))
+        if pd.notna(svc) and svc < _H.SERVICE_TIME_FA:
+            yoc = max(yoc, _years_of_control_from_svc(svc))
         role = str(p.get("player_role", "Batter"))
         if role not in ("Batter", "SP", "RP"):
             role = "SP" if str(p.get("player_type", "")).lower() == "pitcher" else "Batter"

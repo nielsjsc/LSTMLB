@@ -32,8 +32,14 @@ from engine.projections.position_profiles import (
     load_batting_for_games,
     load_fielding_history,
 )
-from engine.valuation.config import Config, logger
-from engine.valuation.contract_timeline import extend_fa_timeline
+from engine.valuation.config import CURRENT_YEAR, Config, logger
+from engine.valuation.contract_timeline import (
+    extend_fa_timeline,
+    generate_contract_timeline,
+    normalize_contract_status,
+    validate_fa_years,
+)
+from engine.valuation.data_loader import load_historical_data
 from engine.valuation.dollar_valuation import (
     calculate_annual_surplus,
     calculate_salary_cost,
@@ -52,8 +58,12 @@ from engine.valuation.playing_time import (
     estimate_batter_playing_time,
     estimate_playing_time,
 )
-from engine.valuation.prospect_valuation import _load_first_mlb_season_by_fg
-from engine.valuation.salary_cleaner import clean_salary_data
+from engine.valuation.prospect_valuation import _load_first_mlb_season_by_mlbam
+from engine.valuation.salary_cleaner import (
+    clean_salary_data,
+    complete_years_of_service,
+    merge_salary_with_ids,
+)
 from engine.valuation.war_engine import (
     calculate_batter_war_dataframe,
     calculate_pitcher_war_dataframe,
@@ -86,7 +96,7 @@ def _get_hist_fielding_and_batting() -> tuple[pd.DataFrame, pd.DataFrame]:
 def _get_first_mlb_seasons() -> Dict[int, int]:
     global _first_mlb_cache
     if _first_mlb_cache is None:
-        _first_mlb_cache = _load_first_mlb_season_by_fg()
+        _first_mlb_cache = _load_first_mlb_season_by_mlbam()
     return _first_mlb_cache
 
 
@@ -262,6 +272,176 @@ def _apply_eoy_extension_overrides(cots: pd.DataFrame, snapshot_year: int) -> pd
     return out.drop(columns=["_ext_yrs", "_ext_val"], errors="ignore")
 
 
+def _apply_opening_day_extension_overrides(cots: pd.DataFrame, snapshot_year: int) -> pd.DataFrame:
+    """Apply offseason/spring-training extensions signed in (Oct 1 (Y-1), Apr 1 (Y)] onto Cot's Y sheet."""
+    txns = _load_spotrac_transactions()
+    if txns.empty:
+        return cots
+
+    win_start = pd.Timestamp(snapshot_year - 1, 10, 1)
+    win_end = pd.Timestamp(snapshot_year, 4, 1)
+    ext = txns[
+        (txns["transaction_type"] == "extension")
+        & txns["date"].notna()
+        & (txns["date"] > win_start)
+        & (txns["date"] <= win_end)
+    ].dropna(subset=["_name_key", "years"])
+    if ext.empty:
+        return cots
+
+    ext = (
+        ext.sort_values(["_name_key", "date"])
+        .groupby("_name_key", as_index=False)
+        .agg({"years": "max", "total_value": "max"})
+        .rename(columns={"years": "_ext_yrs", "total_value": "_ext_val"})
+    )
+
+    out = cots.copy()
+    out["_name_key"] = out["player"].map(_name_key_fn)
+    out = out.merge(ext, on="_name_key", how="left")
+    cur_yoc = pd.to_numeric(out["years_of_control"], errors="coerce").fillna(0.0)
+    cur_sal = pd.to_numeric(out["salary"], errors="coerce").fillna(0.0)
+    cur_tfs = pd.to_numeric(out["total_future_salary"], errors="coerce").fillna(0.0)
+    ext_yrs = pd.to_numeric(out["_ext_yrs"], errors="coerce")
+    ext_val = pd.to_numeric(out["_ext_val"], errors="coerce").fillna(0.0)
+
+    has_multi_ext = ext_yrs.notna() & (ext_yrs >= 2.0) & (ext_val > 0.0)
+
+    # Case A: Cot's still shows walk-year / pre-extension control (cur_yoc < ext_yrs, e.g. Bogaerts 2019 yoc=1,
+    # Will Smith 2024 yoc=1, Garrett Crochet 2025 yoc=2). Append ext_yrs onto the Year Y salary row when
+    # cur_yoc >= 1 and cur_sal > 0 so years_of_control becomes 1 + ext_yrs with true combined salary.
+    case_a = has_multi_ext & (cur_yoc < ext_yrs)
+    if case_a.any():
+        has_walk_yr = case_a & (cur_yoc >= 1.0) & (cur_sal > 0.0)
+        no_walk_yr = case_a & ~has_walk_yr
+        if has_walk_yr.any():
+            out.loc[has_walk_yr, "years_of_control"] = 1.0 + ext_yrs.loc[has_walk_yr]
+            out.loc[has_walk_yr, "total_future_salary"] = cur_sal.loc[has_walk_yr] + ext_val.loc[has_walk_yr]
+        if no_walk_yr.any():
+            out.loc[no_walk_yr, "years_of_control"] = ext_yrs.loc[no_walk_yr]
+            out.loc[no_walk_yr, "total_future_salary"] = ext_val.loc[no_walk_yr]
+        out.loc[case_a, "Status"] = "Signed"
+        out.loc[case_a, "Normalized_Status"] = "Signed"
+
+    # Case B: Cot's already bumped years_of_control >= ext_yrs (e.g. Lindor 2021 yoc=11, Devers 2023 yoc=11,
+    # Ketel Marte 2022 yoc=7, Wheeler 2024 yoc=4) but omitted the extension dollars (cur_tfs < ext_val * 0.95),
+    # which caused cots_adapter to set has_deal=False and truncate at 1.0y. Populate the true combined salary.
+    case_b = has_multi_ext & (cur_yoc >= ext_yrs) & (cur_tfs < ext_val * 0.95)
+    if case_b.any():
+        has_extra_walk = case_b & (cur_yoc > ext_yrs) & (cur_sal > 0.0)
+        exact_term = case_b & ~has_extra_walk
+        if has_extra_walk.any():
+            out.loc[has_extra_walk, "total_future_salary"] = cur_sal.loc[has_extra_walk] + ext_val.loc[has_extra_walk]
+        if exact_term.any():
+            out.loc[exact_term, "total_future_salary"] = np.maximum(
+                ext_val.loc[exact_term], cur_tfs.loc[exact_term]
+            )
+        out.loc[case_b, "Status"] = "Signed"
+        out.loc[case_b, "Normalized_Status"] = "Signed"
+
+    return out.drop(columns=["_ext_yrs", "_ext_val"], errors="ignore")
+
+
+def _build_spotrac_opening_day_timeline(
+    batter_df: pd.DataFrame,
+    pitcher_df: pd.DataFrame,
+    all_proj: pd.DataFrame,
+    snapshot_year: int,
+    cutoff_year: int,
+) -> pd.DataFrame:
+    """Build clean Opening Day salary timeline from Spotrac (`mlb_salary_data.csv` + overrides).
+
+    Used for `snapshot_year == CURRENT_YEAR` (`2026`) where Cot's `2026.csv` has corrupted
+    `years_of_control = 1` entries. Excludes players whose Spotrac contract starts strictly
+    after `snapshot_year` (e.g. post-season FA deals starting in `2027`) so those players
+    fall back cleanly to `by_year/{snapshot_year - 1}.csv` decremented by 1 year.
+    """
+    spotrac_path = Config.Paths.SALARY_FILE
+    if not spotrac_path.exists():
+        return pd.DataFrame()
+
+    salary_raw = pd.read_csv(spotrac_path, low_memory=False)
+    salary_clean = clean_salary_data(salary_raw)
+    if salary_clean.empty:
+        return pd.DataFrame()
+
+    # Keep only players with an explicit `Year == snapshot_year` Spotrac row so
+    # 2026-27 offseason FA signings (whose 2026 walk-year row was replaced by 2027+ FA rows,
+    # e.g. Tarik Skubal) fall back cleanly to `by_year/2025.csv` decremented by 1 year.
+    valid_sp_ids = set(salary_clean.loc[salary_clean["Year"] == snapshot_year, "spotrac_id"].unique())
+    salary_clean = salary_clean[salary_clean["spotrac_id"].isin(valid_sp_ids)].copy()
+    if salary_clean.empty:
+        return pd.DataFrame()
+
+    sp_df = (
+        pitcher_df[pitcher_df["Role"].astype(str).str.upper() == "SP"].copy()
+        if ("Role" in pitcher_df.columns and not pitcher_df.empty)
+        else pitcher_df.copy()
+    )
+    rp_df = (
+        pitcher_df[pitcher_df["Role"].astype(str).str.upper() != "SP"].copy()
+        if ("Role" in pitcher_df.columns and not pitcher_df.empty)
+        else pd.DataFrame(columns=pitcher_df.columns)
+    )
+    if not sp_df.empty:
+        sp_df["player_role"] = "SP"
+    if not rp_df.empty:
+        rp_df["player_role"] = "RP"
+    bat_for_id = batter_df.copy()
+    if not bat_for_id.empty:
+        bat_for_id["player_role"] = "Batter"
+
+    salary_with_id = merge_salary_with_ids(salary_clean, sp_df, rp_df, bat_for_id, org_data=None)
+    predicted_ids = set(all_proj["mlbam_id"].dropna().astype(int))
+    salary_with_id = salary_with_id[salary_with_id["mlbam_id"].isin(predicted_ids)].copy()
+    if salary_with_id.empty:
+        return pd.DataFrame()
+
+    # Ensure `Team` column is present for Monte Carlo (`monte_carlo.py` checks `Team` for FA gating)
+    team_map: dict[int, str] = {}
+    if Config.Paths.ROSTER_FILE.exists():
+        try:
+            roster_df = pd.read_csv(Config.Paths.ROSTER_FILE, low_memory=False)
+            for _, rr in roster_df.iterrows():
+                mid_v = pd.to_numeric(rr.get("mlbam_id"), errors="coerce")
+                if pd.notna(mid_v) and mid_v > 0:
+                    tm = normalize_team_code(rr.get("team_name") or rr.get("Team") or "")
+                    if tm:
+                        team_map[int(mid_v)] = tm
+        except Exception:
+            pass
+    if "Team" not in salary_with_id.columns:
+        salary_with_id["Team"] = salary_with_id["mlbam_id"].astype(int).map(
+            lambda m: team_map.get(m, _estimate_service_and_team(m, cutoff_year)[1])
+        )
+    else:
+        missing_tm = salary_with_id["Team"].isna() | (salary_with_id["Team"].astype(str).str.strip() == "")
+        if missing_tm.any():
+            salary_with_id.loc[missing_tm, "Team"] = salary_with_id.loc[missing_tm, "mlbam_id"].astype(int).map(
+                lambda m: team_map.get(m, _estimate_service_and_team(m, cutoff_year)[1])
+            )
+
+    try:
+        bat_hist, pit_hist = load_historical_data()
+        bat_hist = bat_hist[bat_hist["Season"] <= cutoff_year].copy()
+        pit_hist = pit_hist[pit_hist["Season"] <= cutoff_year].copy()
+    except Exception:
+        bat_hist, pit_hist = None, None
+
+    salary_with_id = complete_years_of_service(
+        salary_with_id,
+        batting_history=bat_hist,
+        pitching_history=pit_hist,
+        current_year=snapshot_year,
+    )
+    contract_data = normalize_contract_status(salary_with_id)
+    contract_timeline = generate_contract_timeline(contract_data, current_year=snapshot_year)
+    validate_fa_years(contract_timeline)
+    contract_timeline = contract_timeline[contract_timeline["Year"] >= snapshot_year].copy()
+    contract_timeline["Status"] = contract_timeline["Normalized_Status"]
+    return contract_timeline
+
+
 def _overlay_spotrac_salaries_and_options(
     salary_timeline: pd.DataFrame,
     snapshot_year: int,
@@ -323,7 +503,8 @@ def compute_surplus_for_snapshot(
 
     SURPLUS_DIR.mkdir(parents=True, exist_ok=True)
 
-    cots_year = snapshot_year - 1 if is_eoy else snapshot_year
+    use_spotrac_2026 = (snapshot_year == CURRENT_YEAR) and (not is_eoy)
+    cots_year = snapshot_year - 1 if (is_eoy or use_spotrac_2026) else snapshot_year
     cots_file = COTS_BY_YEAR_DIR / f"{cots_year}.csv"
     if not cots_file.exists():
         logger.warning("[%d] Cot's file missing: %s", snapshot_year, cots_file)
@@ -333,20 +514,36 @@ def compute_surplus_for_snapshot(
     cots = cots.dropna(subset=["player"]).copy()
     cots = cots[~cots["player"].astype(str).str.contains("Running|Payroll", na=False)]
 
-    if is_eoy:
+    if is_eoy or use_spotrac_2026:
         cots["service_time"] = pd.to_numeric(cots["service_time"], errors="coerce").fillna(0.0) + 1.0
-        cots["years_of_control"] = (pd.to_numeric(cots["years_of_control"], errors="coerce").fillna(0.0) - 1.0).clip(lower=0)
+        dec_yoc = (pd.to_numeric(cots["years_of_control"], errors="coerce").fillna(0.0) - 1.0).clip(lower=0)
+        svc_floor = cots["service_time"].map(lambda s: _years_of_control_from_svc(s) if s < 6.0 else 0)
+        cots["years_of_control"] = np.maximum(dec_yoc, svc_floor)
         cots["total_future_salary"] = (
             pd.to_numeric(cots["total_future_salary"], errors="coerce").fillna(0.0)
             - pd.to_numeric(cots["salary"], errors="coerce").fillna(0.0)
         ).clip(lower=0)
         cots = cots[cots["years_of_control"] > 0].copy()
-        cots = _apply_eoy_extension_overrides(cots, snapshot_year)
+        if is_eoy:
+            cots = _apply_eoy_extension_overrides(cots, snapshot_year)
+        else:
+            cots = _apply_opening_day_extension_overrides(cots, snapshot_year)
+    else:
+        cots = _apply_opening_day_extension_overrides(cots, snapshot_year)
 
     cots["_name_key"] = cots["player"].map(_name_key_fn)
     cots = cots.sort_values("salary", ascending=False, na_position="last")
 
-    proj_dir = PROJECTIONS_DIR / f"cutoff_{cutoff_year}"
+    # For `CURRENT_YEAR` (2026), prefer the strictly causal `pipeline/preseason/` projections
+    # (`stats <= 2025`, `mlbam_id`, `Year = 2026..2040`) if present.
+    preseason_dir = Config.Paths.PIPELINE_DIR / "preseason"
+    if snapshot_year == CURRENT_YEAR and all(
+        (preseason_dir / f"{k}_predictions.csv").exists()
+        for k in ("batter", "pitcher", "fielding", "baserunning")
+    ):
+        proj_dir = preseason_dir
+    else:
+        proj_dir = PROJECTIONS_DIR / f"cutoff_{cutoff_year}"
     pred_files = {
         "batter": proj_dir / "batter_predictions.csv",
         "pitcher": proj_dir / "pitcher_predictions.csv",
@@ -479,11 +676,27 @@ def compute_surplus_for_snapshot(
         columns=["mlbam_id", "Name", "Team", "player_type", "player_role", "service_time", "years_of_control"]
     )
 
-    salary_timeline = build_salary_timeline(cots_matched, estimated_df, snapshot_year)
-    if salary_timeline.empty:
-        return pd.DataFrame()
-
-    salary_timeline = _overlay_spotrac_salaries_and_options(salary_timeline, cots_year)
+    if use_spotrac_2026:
+        spotrac_tl = _build_spotrac_opening_day_timeline(
+            batter_df, pitcher_df, all_proj, snapshot_year, cutoff_year
+        )
+        spotrac_ids = set(spotrac_tl["mlbam_id"].dropna().astype(int)) if not spotrac_tl.empty else set()
+        fallback_cots = cots_matched[~cots_matched["mlbam_id"].astype(int).isin(spotrac_ids)].copy()
+        fallback_est = estimated_df[~estimated_df["mlbam_id"].astype(int).isin(spotrac_ids)].copy()
+        fallback_tl = build_salary_timeline(fallback_cots, fallback_est, snapshot_year)
+        if not spotrac_tl.empty and not fallback_tl.empty:
+            salary_timeline = pd.concat([spotrac_tl, fallback_tl], ignore_index=True)
+        elif not spotrac_tl.empty:
+            salary_timeline = spotrac_tl
+        else:
+            salary_timeline = fallback_tl
+        if salary_timeline.empty:
+            return pd.DataFrame()
+    else:
+        salary_timeline = build_salary_timeline(cots_matched, estimated_df, snapshot_year)
+        if salary_timeline.empty:
+            return pd.DataFrame()
+        salary_timeline = _overlay_spotrac_salaries_and_options(salary_timeline, cots_year)
 
     # ── Shared V2 Valuation Spine ────────────────────────────────────────────
     extended = extend_fa_timeline(salary_timeline)

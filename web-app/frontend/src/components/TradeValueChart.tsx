@@ -25,6 +25,13 @@ const fmtDateLabel = (dateStr: string | null | undefined, year: number): string 
   if (!dateStr) return String(year);
   const d = new Date(dateStr + 'T12:00:00');
   if (isNaN(d.getTime())) return String(year);
+  return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+};
+
+const fmtMonthYear = (dateStr: string | null | undefined, year: number): string => {
+  if (!dateStr) return String(year);
+  const d = new Date(dateStr + 'T12:00:00');
+  if (isNaN(d.getTime())) return String(year);
   return d.toLocaleDateString('en-US', { month: 'short', year: 'numeric' });
 };
 
@@ -35,25 +42,56 @@ const txnLabel = (t: string | null | undefined): string => {
     traded: 'Traded',
     extension: 'Extension',
     released: 'Released',
+    designated: 'DFA',
     dfa: 'DFA',
     claimed: 'Claimed',
     drafted: 'Drafted',
-    international_signing: 'Int\'l Signing',
+    international_signing: "Int'l Signing",
     elected_fa: 'Free Agent',
+    non_tendered: 'Non-Tendered',
+    option_declined: 'Option Declined',
     opt_out: 'Opt-Out',
   };
   return map[t] ?? t.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
 };
 
-const txnShortLabel = (t: string): string => {
-  const map: Record<string, string> = {
-    TR: 'Trade',
-    SFA: 'FA',
-    EXT: 'Ext',
-    OPT: 'Opt',
-    DFA: 'DFA',
-  };
-  return map[t] ?? t;
+/** Parse concise editorial callout text from a transaction knot's type + label */
+const parseEventCallout = (txType: string, label: string | null | undefined): string => {
+  const desc = label || '';
+  if (txType === 'traded') {
+    // Match "Traded to San Diego (SD) from Washington (WSH)" or "Traded from WSH to SD"
+    const toFrom = desc.match(/to\s+[^(]+\(([A-Z]{2,3})\)\s+from\s+[^(]+\(([A-Z]{2,3})\)/i);
+    if (toFrom) return `TRD · ${toFrom[2].toUpperCase()}→${toFrom[1].toUpperCase()}`;
+    const fromTo = desc.match(/from\s+([A-Z]{2,3})\s+to\s+([A-Z]{2,3})/i);
+    if (fromTo) return `TRD · ${fromTo[1].toUpperCase()}→${fromTo[2].toUpperCase()}`;
+    const fromToParen = desc.match(/from\s+[^(]+\(([A-Z]{2,3})\)\s+to\s+[^(]+\(([A-Z]{2,3})\)/i);
+    if (fromToParen) return `TRD · ${fromToParen[1].toUpperCase()}→${fromToParen[2].toUpperCase()}`;
+    return 'TRD';
+  }
+  if (txType === 'extension' || txType === 'fa_signing') {
+    const prefix = txType === 'extension' ? 'EXT' : 'FA';
+    const m = desc.match(/(\d+)\s*year[s]?\s+\$([\d,.]+)\s*(million|M|billion|B|k|K)?/i);
+    if (m) {
+      const yrs = m[1];
+      const rawNum = parseFloat(m[2].replace(/,/g, ''));
+      const unit = (m[3] || '').toLowerCase();
+      let amtStr = '';
+      if (unit.startsWith('b')) amtStr = `$${rawNum.toFixed(1)}B`;
+      else if (unit.startsWith('m')) amtStr = `$${Math.round(rawNum)}M`;
+      else if (unit.startsWith('k')) amtStr = `$${Math.round(rawNum)}K`;
+      else if (rawNum >= 1_000_000) amtStr = `$${Math.round(rawNum / 1_000_000)}M`;
+      else if (rawNum >= 1_000) amtStr = `$${Math.round(rawNum / 1_000)}K`;
+      if (amtStr) return `${prefix} · ${yrs}y/${amtStr}`;
+    }
+    return prefix;
+  }
+  if (txType === 'opt_out') return 'OPT-OUT';
+  if (txType === 'elected_fa') return 'FA';
+  if (txType === 'released') return 'REL';
+  if (txType === 'designated' || txType === 'dfa') return 'DFA';
+  if (txType === 'non_tendered') return 'NT';
+  if (txType === 'drafted') return 'DRAFT';
+  return '';
 };
 
 const dateToFx = (date: string | null | undefined, year: number): number => {
@@ -69,7 +107,9 @@ const dateToFx = (date: string | null | undefined, year: number): number => {
 // Monotone cubic spline (Fritsch-Carlson) within continuous segments
 const smoothPath = (pts: { x: number; y: number }[]): string => {
   if (pts.length < 2) return '';
-  if (pts.length === 2) return `M${pts[0].x.toFixed(1)},${pts[0].y.toFixed(1)}L${pts[1].x.toFixed(1)},${pts[1].y.toFixed(1)}`;
+  if (pts.length === 2) {
+    return `M${pts[0].x.toFixed(1)},${pts[0].y.toFixed(1)}L${pts[1].x.toFixed(1)},${pts[1].y.toFixed(1)}`;
+  }
 
   const n = pts.length;
   const slopes: number[] = new Array(n);
@@ -107,14 +147,74 @@ const smoothPath = (pts: { x: number; y: number }[]): string => {
   return d;
 };
 
-// Restrained editorial ink palette (matches TradeDetail.tsx)
+// Restrained editorial ink palette
 const INK_NAVY = '#0C2340';
+const INK_NAVY_MID = '#1D4170';
+const INK_GAIN = '#15653A';
+const INK_LOSS = '#B4232C';
 const INK_PROSPECT = '#5A6778';
-const INK_EVENT = '#9A4A3A';
-const IMPORTANT_TXN = new Set(['TR', 'SFA', 'EXT', 'OPT', 'DFA']);
+const INK_SLATE = '#64748B';
 
-const MARGIN_DEFAULT = { top: 18, right: 56, bottom: 28, left: 52 };
-const MARGIN_MOBILE = { top: 14, right: 40, bottom: 24, left: 42 };
+const STEP_TXN_TYPES = new Set([
+  'extension',
+  'fa_signing',
+  'opt_out',
+  'non_tendered',
+  'released',
+  'designated',
+  'option_declined',
+]);
+
+const EVENT_PRIORITY: Record<string, number> = {
+  extension: 1,
+  fa_signing: 2,
+  traded: 3,
+  opt_out: 4,
+  elected_fa: 5,
+  non_tendered: 6,
+  released: 7,
+  designated: 8,
+  drafted: 9,
+};
+
+const EVENT_STYLE = (txType: string): { color: string; shape: 'diamond' | 'square' | 'circle'; badgeClass: string } => {
+  if (txType === 'extension') {
+    return {
+      color: INK_GAIN,
+      shape: 'square',
+      badgeClass: 'bg-gain/10 border-gain/30 text-gain',
+    };
+  }
+  if (txType === 'fa_signing') {
+    return {
+      color: INK_NAVY_MID,
+      shape: 'square',
+      badgeClass: 'bg-navy-700/10 border-navy-700/25 text-navy-700',
+    };
+  }
+  if (txType === 'traded') {
+    return {
+      color: INK_NAVY,
+      shape: 'diamond',
+      badgeClass: 'bg-navy-700/10 border-navy-700/25 text-navy-700',
+    };
+  }
+  if (txType === 'opt_out' || txType === 'released' || txType === 'designated' || txType === 'non_tendered') {
+    return {
+      color: INK_LOSS,
+      shape: 'circle',
+      badgeClass: 'bg-loss/10 border-loss/25 text-loss',
+    };
+  }
+  return {
+    color: INK_SLATE,
+    shape: 'circle',
+    badgeClass: 'bg-paper border-hairline text-slate-600',
+  };
+};
+
+const MARGIN_DEFAULT = { top: 24, right: 56, bottom: 28, left: 52 };
+const MARGIN_MOBILE = { top: 18, right: 40, bottom: 24, left: 42 };
 const MOBILE_BREAKPOINT = 480;
 
 type TimeRange = '1y' | '3y' | '5y' | 'all';
@@ -134,15 +234,14 @@ interface Props {
   transactions?: Transaction[];
 }
 
-const TradeValueChart: React.FC<Props> = ({ data, transactions }) => {
+const TradeValueChart: React.FC<Props> = ({ data }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
   const [pinnedIdx, setPinnedIdx] = useState<number | null>(null);
-  // Default P10-P90 band OFF so wide long-contract bands never crush the actual trajectory
   const [showBand, setShowBand] = useState<boolean>(false);
   const [metric, setMetric] = useState<MetricMode>('surplus');
   const [timeRange, setTimeRange] = useState<TimeRange>('all');
-  const [dims, setDims] = useState({ width: 720, height: 224 });
+  const [dims, setDims] = useState({ width: 720, height: 236 });
 
   const activeIdx = pinnedIdx ?? hoverIdx;
   const isMobile = dims.width < MOBILE_BREAKPOINT;
@@ -155,7 +254,7 @@ const TradeValueChart: React.FC<Props> = ({ data, transactions }) => {
       for (const entry of entries) {
         const w = entry.contentRect.width;
         if (w > 0) {
-          const h = w < MOBILE_BREAKPOINT ? 196 : Math.min(236, Math.max(204, Math.round(w * 0.28)));
+          const h = w < MOBILE_BREAKPOINT ? 204 : Math.min(252, Math.max(216, Math.round(w * 0.30)));
           setDims({ width: w, height: h });
         }
       }
@@ -167,8 +266,8 @@ const TradeValueChart: React.FC<Props> = ({ data, transactions }) => {
   const allSorted = useMemo(
     () =>
       [...data]
-        .map((d) => ({ ...d, _fx: dateToFx(d.date, d.year) }))
-        .sort((a, b) => a._fx - b._fx),
+        .map((d, origIdx) => ({ ...d, _fx: dateToFx(d.date, d.year), _origIdx: origIdx }))
+        .sort((a, b) => (a._fx !== b._fx ? a._fx - b._fx : a._origIdx - b._origIdx)),
     [data]
   );
 
@@ -225,7 +324,6 @@ const TradeValueChart: React.FC<Props> = ({ data, transactions }) => {
     [sorted, metric]
   );
 
-  // At-a-glance KPI strip (Current, Career Peak, Range Change)
   const kpis = useMemo(() => {
     if (allSorted.length === 0) return null;
     const latest = allSorted[allSorted.length - 1];
@@ -238,25 +336,21 @@ const TradeValueChart: React.FC<Props> = ({ data, transactions }) => {
     return { latest, peak, delta, rangeStart: first };
   }, [allSorted, sorted]);
 
-  // X domain
-  const { minFx, maxFx, adjMinFx, adjMaxFx, fxSpan } = useMemo(() => {
+  const { adjMinFx, adjMaxFx, fxSpan } = useMemo(() => {
     if (sorted.length === 0) {
-      return { minFx: 0, maxFx: 1, adjMinFx: 0, adjMaxFx: 1, fxSpan: 1 };
+      return { adjMinFx: 0, adjMaxFx: 1, fxSpan: 1 };
     }
     const lo = sorted[0]._fx;
     const hi = sorted[sorted.length - 1]._fx;
     const raw = hi - lo;
     const pad = raw > 0 ? raw * 0.03 : 0.5;
     return {
-      minFx: lo,
-      maxFx: hi,
       adjMinFx: lo - pad,
       adjMaxFx: hi + pad,
       fxSpan: raw + pad * 2,
     };
   }, [sorted]);
 
-  // Linear Y domain & crisp ticks
   const { yMin, yMax, yTicks } = useMemo(() => {
     if (sorted.length === 0) return { yMin: 0, yMax: 1, yTicks: [0] };
     const allY: number[] = [];
@@ -277,8 +371,8 @@ const TradeValueChart: React.FC<Props> = ({ data, transactions }) => {
     const niceSteps = [1, 2, 2.5, 5, 10];
     const step = mag * (niceSteps.find((n) => n * mag >= rawStep) ?? 10);
 
-    const niceMin = Math.floor((lo - rawRange * 0.05) / step) * step;
-    const niceMax = Math.ceil((hi + rawRange * 0.05) / step) * step;
+    const niceMin = Math.floor((lo - rawRange * 0.06) / step) * step;
+    const niceMax = Math.ceil((hi + rawRange * 0.08) / step) * step;
 
     const ticks: number[] = [];
     for (let t = niceMin; t <= niceMax + step * 0.01; t += step) {
@@ -296,18 +390,6 @@ const TradeValueChart: React.FC<Props> = ({ data, transactions }) => {
     return yrs;
   }, [adjMinFx, adjMaxFx, sorted]);
 
-  const chartTxns = useMemo(() => {
-    if (!transactions?.length || sorted.length === 0) return [];
-    return transactions
-      .filter((t) => IMPORTANT_TXN.has(t.typeCode) && t.date)
-      .map((t) => {
-        const d = new Date(t.date + 'T12:00:00');
-        const yr = isNaN(d.getTime()) ? 0 : d.getFullYear();
-        return { ...t, _fx: dateToFx(t.date, yr) };
-      })
-      .filter((t) => t._fx >= minFx && t._fx <= maxFx);
-  }, [transactions, minFx, maxFx, sorted.length]);
-
   if (sorted.length === 0) return null;
 
   const plotW = Math.max(dims.width - MARGIN.left - MARGIN.right, 10);
@@ -315,7 +397,7 @@ const TradeValueChart: React.FC<Props> = ({ data, transactions }) => {
   const x = (fx: number) => MARGIN.left + ((fx - adjMinFx) / Math.max(fxSpan, 1e-6)) * plotW;
   const y = (val: number) => MARGIN.top + ((yMax - val) / Math.max(yMax - yMin, 1e-6)) * plotH;
 
-  // Prospect era shading region (ends cleanly at the player's last pre-debut prospect point)
+  // Prospect era shading region
   const firstProspectIdx = sorted.findIndex((d) => d.valueType === 'prospect');
   let lastProspectIdx = -1;
   for (let i = sorted.length - 1; i >= 0; i--) {
@@ -325,38 +407,115 @@ const TradeValueChart: React.FC<Props> = ({ data, transactions }) => {
     }
   }
   const prospectBand =
-    firstProspectIdx !== -1 && lastProspectIdx > firstProspectIdx
+    firstProspectIdx !== -1 && lastProspectIdx >= firstProspectIdx
       ? {
           x1: x(sorted[firstProspectIdx]._fx),
           x2: x(sorted[lastProspectIdx]._fx),
         }
       : null;
 
-  // Split curve into clean segments on Prospect->MLB and Free Agent ($0) transitions
+  // Classify transitions: continuous splines vs. crisp vertical contract steps vs. prospect graduation bridge
+  const isStepPair = (prev: (typeof sorted)[number], cur: (typeof sorted)[number]): boolean => {
+    const dtDays = (cur._fx - prev._fx) * 365.25;
+    if (dtDays > 2.5) return false;
+    return (
+      Boolean(cur.transactionType && STEP_TXN_TYPES.has(cur.transactionType)) ||
+      prev.valueType === 'free_agent' ||
+      cur.valueType === 'free_agent'
+    );
+  };
+
   const lineSegments: { pts: { x: number; y: number }[]; isProspectOnly: boolean }[] = [];
+  const stepConnectors: { x1: number; y1: number; x2: number; y2: number; isExit: boolean }[] = [];
+  const graduationBridges: { x1: number; y1: number; x2: number; y2: number }[] = [];
+
   let curSeg: { x: number; y: number }[] = [];
   let curProspectOnly = sorted[0]?.valueType === 'prospect';
+
   for (let i = 0; i < sorted.length; i++) {
     const pt = sorted[i];
     const coord = { x: x(pt._fx), y: y(getYVal(pt)) };
     const prev = i > 0 ? sorted[i - 1] : null;
-    const isRegimeBreak =
-      prev != null &&
-      ((prev.valueType === 'free_agent' && pt.valueType !== 'free_agent') ||
-        (prev.valueType !== 'free_agent' && pt.valueType === 'free_agent') ||
-        (prev.valueType === 'prospect' && pt.valueType !== 'prospect'));
+    const prevCoord = prev ? { x: x(prev._fx), y: y(getYVal(prev)) } : null;
 
-    if (isRegimeBreak && curSeg.length > 0) {
-      lineSegments.push({ pts: curSeg, isProspectOnly: curProspectOnly });
-      curSeg = [curSeg[curSeg.length - 1], coord];
+    if (prev && prevCoord && isStepPair(prev, pt)) {
+      if (curSeg.length >= 2) {
+        lineSegments.push({ pts: curSeg, isProspectOnly: curProspectOnly });
+      }
+      stepConnectors.push({
+        x1: prevCoord.x,
+        y1: prevCoord.y,
+        x2: coord.x,
+        y2: coord.y,
+        isExit: pt.valueType === 'free_agent',
+      });
+      curSeg = [coord];
+      curProspectOnly = pt.valueType === 'prospect';
+    } else if (prev && prevCoord && prev.valueType === 'prospect' && pt.valueType !== 'prospect') {
+      if (curSeg.length >= 2) {
+        lineSegments.push({ pts: curSeg, isProspectOnly: true });
+      }
+      graduationBridges.push({
+        x1: prevCoord.x,
+        y1: prevCoord.y,
+        x2: coord.x,
+        y2: coord.y,
+      });
+      curSeg = [coord];
+      curProspectOnly = false;
+    } else if (
+      prev &&
+      prevCoord &&
+      ((prev.valueType === 'free_agent' && pt.valueType !== 'free_agent') ||
+        (prev.valueType !== 'free_agent' && pt.valueType === 'free_agent'))
+    ) {
+      if (curSeg.length >= 2) {
+        lineSegments.push({ pts: curSeg, isProspectOnly: curProspectOnly });
+      }
+      curSeg = [prevCoord, coord];
       curProspectOnly = pt.valueType === 'prospect';
     } else {
       curSeg.push(coord);
       if (pt.valueType !== 'prospect') curProspectOnly = false;
     }
   }
-  if (curSeg.length > 0) {
+  if (curSeg.length >= 2) {
     lineSegments.push({ pts: curSeg, isProspectOnly: curProspectOnly });
+  }
+
+  // Build exact on-curve event annotations directly from `sorted[i].transactionType`
+  const eventKnots = sorted
+    .map((pt, idx) => {
+      if (!pt.transactionType) return null;
+      const tx = pt.transactionType;
+      const priority = EVENT_PRIORITY[tx] ?? 10;
+      const cx = x(pt._fx);
+      const cy = y(getYVal(pt));
+      const style = EVENT_STYLE(tx);
+      const callout = parseEventCallout(tx, pt.label);
+      const prev = idx > 0 ? sorted[idx - 1] : null;
+      const stepDelta =
+        prev && isStepPair(prev, pt) ? pt.value - prev.value : null;
+      return { idx, pt, tx, priority, cx, cy, style, callout, stepDelta };
+    })
+    .filter((e): e is NonNullable<typeof e> => e !== null);
+
+  // Greedy horizontal collision avoidance for visible callout labels
+  const visibleLabelIdxSet = new Set<number>();
+  if (!isMobile) {
+    const placedX: number[] = [];
+    const minGapPx = 74;
+    const prioritized = [...eventKnots]
+      .filter((e) => e.callout && e.priority <= 5)
+      .sort((a, b) => (a.priority !== b.priority ? a.priority - b.priority : b.cx - a.cx));
+
+    for (const ev of prioritized) {
+      const clampedX = Math.max(MARGIN.left + 32, Math.min(MARGIN.left + plotW - 32, ev.cx));
+      if (placedX.every((px) => Math.abs(px - clampedX) >= minGapPx)) {
+        placedX.push(clampedX);
+        visibleLabelIdxSet.add(ev.idx);
+      }
+    }
   }
 
   // P10-P90 uncertainty band polygon
@@ -383,7 +542,7 @@ const TradeValueChart: React.FC<Props> = ({ data, transactions }) => {
     flushBand();
   }
 
-  // Voronoi-style hit strips for smooth scrubbing
+  // Voronoi-style hit strips (prioritize post-event knot over 1-day pre-event anchor on overlap)
   const hitZones = sorted.map((d, i) => {
     const cx = x(d._fx);
     const left = i === 0 ? MARGIN.left : (x(sorted[i - 1]._fx) + cx) / 2;
@@ -391,21 +550,12 @@ const TradeValueChart: React.FC<Props> = ({ data, transactions }) => {
     return { x: left, width: Math.max(right - left, 4) };
   });
 
-  const interpolateY = (fx: number): number => {
-    if (sorted.length === 0) return 0;
-    if (fx <= sorted[0]._fx) return getYVal(sorted[0]);
-    if (fx >= sorted[sorted.length - 1]._fx) return getYVal(sorted[sorted.length - 1]);
-    for (let i = 0; i < sorted.length - 1; i++) {
-      if (fx >= sorted[i]._fx && fx <= sorted[i + 1]._fx) {
-        const span = sorted[i + 1]._fx - sorted[i]._fx;
-        const t = span > 0 ? (fx - sorted[i]._fx) / span : 0;
-        return getYVal(sorted[i]) + t * (getYVal(sorted[i + 1]) - getYVal(sorted[i]));
-      }
-    }
-    return getYVal(sorted[sorted.length - 1]);
-  };
-
   const hovered = activeIdx != null ? sorted[activeIdx] : null;
+  const hoveredStepDelta =
+    hovered && activeIdx != null && activeIdx > 0 && isStepPair(sorted[activeIdx - 1], hovered)
+      ? hovered.value - sorted[activeIdx - 1].value
+      : null;
+
   const lastPt = sorted[sorted.length - 1];
   const lastVal = getYVal(lastPt);
 
@@ -427,7 +577,7 @@ const TradeValueChart: React.FC<Props> = ({ data, transactions }) => {
               </span>
               <span className="text-xs font-semibold text-ink">{fmtDollarFull(kpis.peak.value)}</span>
               <span className="text-[10.5px] text-slate-400 ml-1">
-                ({fmtDateLabel(kpis.peak.date, kpis.peak.year)})
+                ({fmtMonthYear(kpis.peak.date, kpis.peak.year)})
               </span>
             </div>
             {sorted.length >= 2 && (
@@ -454,7 +604,7 @@ const TradeValueChart: React.FC<Props> = ({ data, transactions }) => {
         {/* Controls: Metric toggle, P10-P90 toggle, Time Range */}
         <div className="flex flex-wrap items-center gap-2">
           {hasWarData && (
-            <div className="inline-flex border border-hairline bg-white">
+            <div className="inline-flex border border-hairline bg-white rounded-sm overflow-hidden">
               <button
                 type="button"
                 onClick={() => setMetric('surplus')}
@@ -484,7 +634,7 @@ const TradeValueChart: React.FC<Props> = ({ data, transactions }) => {
             <button
               type="button"
               onClick={() => setShowBand((b) => !b)}
-              className={`px-2 py-0.5 text-[10.5px] font-mono border transition-colors ${
+              className={`px-2 py-0.5 text-[10.5px] font-mono border rounded-sm transition-colors ${
                 showBand
                   ? 'border-navy-700 text-navy-700 bg-paper font-semibold'
                   : 'border-hairline text-slate-500 hover:text-ink bg-white'
@@ -495,7 +645,7 @@ const TradeValueChart: React.FC<Props> = ({ data, transactions }) => {
           )}
 
           {totalSpanYears > 1.5 && (
-            <div className="inline-flex border border-hairline bg-white">
+            <div className="inline-flex border border-hairline bg-white rounded-sm overflow-hidden">
               {TIME_RANGE_OPTIONS.map((opt, idx) => (
                 <button
                   key={opt.key}
@@ -518,10 +668,10 @@ const TradeValueChart: React.FC<Props> = ({ data, transactions }) => {
       </div>
 
       {/* Fixed-Height Editorial Hover Readout (Zero Layout Shift, Never Covers the Curve) */}
-      <div className="min-h-[28px] py-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono tabular-nums border-b border-hairline/60">
+      <div className="min-h-[30px] py-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono tabular-nums border-b border-hairline/60">
         {hovered ? (
           <>
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5">
+            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
               <span className="font-semibold text-ink">
                 {fmtDateLabel(hovered.date, hovered.year)}
               </span>
@@ -530,38 +680,54 @@ const TradeValueChart: React.FC<Props> = ({ data, transactions }) => {
                   ? `${fmtWar(Number(hovered.projectedWar ?? 0))} WAR`
                   : fmtDollarFull(hovered.value)}
               </span>
+              {metric === 'surplus' && hoveredStepDelta != null && Math.abs(hoveredStepDelta) >= 500_000 && (
+                <span
+                  className={`text-[10.5px] font-semibold ${
+                    hoveredStepDelta > 0 ? 'text-gain' : 'text-loss'
+                  }`}
+                  title="Change vs. pre-event valuation"
+                >
+                  ({fmtDollarFull(hoveredStepDelta, true)})
+                </span>
+              )}
               {hovered.valueType === 'prospect' && (
-                <span className="text-[10px] font-sans uppercase tracking-wider px-1 py-px border border-slate-300 text-slate-600">
+                <span className="text-[10px] font-sans uppercase tracking-wider px-1.5 py-px rounded-sm border border-hairline bg-paper text-slate-600">
                   Prospect
                 </span>
               )}
               {hovered.transactionType && (
-                <span className="text-[10px] font-sans uppercase tracking-wider px-1 py-px border border-slate-300 text-ink">
+                <span
+                  className={`text-[10px] font-sans font-semibold uppercase tracking-wider px-1.5 py-px rounded-sm border ${
+                    EVENT_STYLE(hovered.transactionType).badgeClass
+                  }`}
+                >
                   {txnLabel(hovered.transactionType)}
                 </span>
               )}
               {hovered.yearsControl != null && hovered.yearsControl > 0 && (
-                <span className="text-slate-500">
-                  {Math.round(hovered.yearsControl)}y ctrl
-                </span>
+                <span className="text-slate-500">{Math.round(hovered.yearsControl)}y ctrl</span>
               )}
               {hovered.projectedWar != null && metric === 'surplus' && (
                 <span className="text-slate-500">{fmtWar(hovered.projectedWar)} WAR</span>
               )}
               {hovered.projectedSalary != null && (
-                <span className="text-slate-500">
-                  {fmtDollarFull(hovered.projectedSalary)} sal
-                </span>
+                <span className="text-slate-500">{fmtDollarFull(hovered.projectedSalary)} sal</span>
               )}
-              {metric === 'surplus' && hovered.valueP10 != null && hovered.valueP90 != null && showBand && (
-                <span className="text-slate-400">
-                  [{fmtDollar(hovered.valueP10)} to {fmtDollar(hovered.valueP90)}]
-                </span>
-              )}
+              {metric === 'surplus' &&
+                hovered.valueP10 != null &&
+                hovered.valueP90 != null &&
+                showBand && (
+                  <span className="text-slate-400">
+                    [{fmtDollar(hovered.valueP10)} to {fmtDollar(hovered.valueP90)}]
+                  </span>
+                )}
             </div>
             <div className="flex items-center gap-2 min-w-0">
               {hovered.label && (
-                <span className="font-sans text-[11px] text-slate-500 truncate max-w-[340px]">
+                <span
+                  className="font-sans text-[11px] text-slate-600 truncate max-w-[380px]"
+                  title={hovered.label}
+                >
                   {hovered.label}
                 </span>
               )}
@@ -577,9 +743,27 @@ const TradeValueChart: React.FC<Props> = ({ data, transactions }) => {
             </div>
           </>
         ) : (
-          <span className="text-[10.5px] font-sans text-slate-400">
-            Hover or click chart to inspect valuation snapshots &amp; transactions
-          </span>
+          <div className="flex flex-wrap items-center justify-between w-full gap-2">
+            <span className="text-[10.5px] font-sans text-slate-400">
+              Hover or click any point or event marker to inspect valuations &amp; transactions
+            </span>
+            {eventKnots.length > 0 && (
+              <div className="hidden sm:flex items-center gap-3 text-[10px] font-sans text-slate-400">
+                <span className="inline-flex items-center gap-1">
+                  <svg width="8" height="8" viewBox="0 0 8 8"><polygon points="4,0.5 7.5,4 4,7.5 0.5,4" fill={INK_NAVY} /></svg>
+                  Trade
+                </span>
+                <span className="inline-flex items-center gap-1">
+                  <svg width="7" height="7" viewBox="0 0 7 7"><rect x="0.5" y="0.5" width="6" height="6" fill={INK_GAIN} /></svg>
+                  Extension
+                </span>
+                <span className="inline-flex items-center gap-1">
+                  <svg width="7" height="7" viewBox="0 0 7 7"><rect x="0.5" y="0.5" width="6" height="6" fill={INK_NAVY_MID} /></svg>
+                  FA Signing
+                </span>
+              </div>
+            )}
+          </div>
         )}
       </div>
 
@@ -614,7 +798,7 @@ const TradeValueChart: React.FC<Props> = ({ data, transactions }) => {
             {prospectBand.x2 - prospectBand.x1 > 46 && (
               <text
                 x={prospectBand.x1 + 5}
-                y={MARGIN.top + 10}
+                y={MARGIN.top + 11}
                 className="fill-slate-400 text-[8.5px] font-mono uppercase tracking-wider"
               >
                 Prospect
@@ -654,7 +838,21 @@ const TradeValueChart: React.FC<Props> = ({ data, transactions }) => {
           <path key={`band-${i}`} d={bp} fill={INK_NAVY} fillOpacity={0.07} stroke="none" />
         ))}
 
-        {/* Value Curve Segments */}
+        {/* Prospect -> MLB Graduation Bridge */}
+        {graduationBridges.map((br, i) => (
+          <line
+            key={`grad-${i}`}
+            x1={br.x1}
+            y1={br.y1}
+            x2={br.x2}
+            y2={br.y2}
+            stroke={INK_PROSPECT}
+            strokeWidth={1.4}
+            strokeDasharray="3 3"
+          />
+        ))}
+
+        {/* Continuous Value Curve Segments */}
         {lineSegments.map((seg, i) => (
           <path
             key={`seg-${i}`}
@@ -668,32 +866,79 @@ const TradeValueChart: React.FC<Props> = ({ data, transactions }) => {
           />
         ))}
 
-        {/* Transaction Annotation Markers */}
-        {chartTxns.map((txn, i) => {
-          const cx = x(txn._fx);
-          const cy = y(interpolateY(txn._fx));
+        {/* Crisp Vertical Contract Discontinuity Step Connectors */}
+        {stepConnectors.map((st, i) => (
+          <line
+            key={`step-${i}`}
+            x1={st.x1}
+            y1={st.y1}
+            x2={st.x2}
+            y2={st.y2}
+            stroke={st.isExit ? '#94A3B8' : INK_NAVY}
+            strokeWidth={st.isExit ? 1.4 : 1.8}
+            strokeDasharray={st.isExit ? '3 2' : undefined}
+          />
+        ))}
+
+        {/* Exact On-Curve Event Markers & Collision-Free Callouts */}
+        {eventKnots.map((ev) => {
+          const showText = visibleLabelIdxSet.has(ev.idx);
+          const labelX = Math.max(MARGIN.left + 32, Math.min(MARGIN.left + plotW - 32, ev.cx));
           return (
-            <g key={`txn-${i}`}>
-              <line
-                x1={cx}
-                x2={cx}
-                y1={cy + 4}
-                y2={MARGIN.top + plotH}
-                stroke="#D4D8DF"
-                strokeWidth={1}
-                strokeDasharray="2 2"
-              />
-              <circle cx={cx} cy={cy} r={2.8} fill={INK_EVENT} stroke="#FFFFFF" strokeWidth={1.2} />
-              {!isMobile && (
+            <g key={`ev-${ev.idx}`}>
+              {/* Subtle vertical guide line from marker to top callout */}
+              {showText && (
+                <line
+                  x1={ev.cx}
+                  x2={ev.cx}
+                  y1={MARGIN.top - 4}
+                  y2={ev.cy - 5}
+                  stroke="#CBD2DA"
+                  strokeWidth={1}
+                  strokeDasharray="2 2"
+                />
+              )}
+
+              {/* Editorial Callout Label at top rail */}
+              {showText && (
                 <text
-                  x={cx}
-                  y={MARGIN.top + plotH - 4}
+                  x={labelX}
+                  y={MARGIN.top - 8}
                   textAnchor="middle"
-                  className="text-[8px] font-mono font-semibold uppercase"
-                  fill={INK_EVENT}
+                  className="text-[8.5px] font-mono font-semibold uppercase tracking-tight"
+                  fill={ev.style.color}
                 >
-                  {txnShortLabel(txn.typeCode)}
+                  {ev.callout}
                 </text>
+              )}
+
+              {/* Exact On-Curve Event Shape */}
+              {ev.style.shape === 'diamond' ? (
+                <polygon
+                  points={`${ev.cx},${ev.cy - 4.4} ${ev.cx + 4.4},${ev.cy} ${ev.cx},${ev.cy + 4.4} ${ev.cx - 4.4},${ev.cy}`}
+                  fill={ev.style.color}
+                  stroke="#FFFFFF"
+                  strokeWidth={1.3}
+                />
+              ) : ev.style.shape === 'square' ? (
+                <rect
+                  x={ev.cx - 3.4}
+                  y={ev.cy - 3.4}
+                  width={6.8}
+                  height={6.8}
+                  fill={ev.style.color}
+                  stroke="#FFFFFF"
+                  strokeWidth={1.3}
+                />
+              ) : (
+                <circle
+                  cx={ev.cx}
+                  cy={ev.cy}
+                  r={2.8}
+                  fill={ev.style.color}
+                  stroke="#FFFFFF"
+                  strokeWidth={1.2}
+                />
               )}
             </g>
           );
@@ -712,7 +957,7 @@ const TradeValueChart: React.FC<Props> = ({ data, transactions }) => {
           />
         )}
 
-        {/* Active Dot & Endpoint Dot */}
+        {/* Endpoint Dot */}
         <circle
           cx={x(lastPt._fx)}
           cy={y(lastVal)}
@@ -721,14 +966,16 @@ const TradeValueChart: React.FC<Props> = ({ data, transactions }) => {
           stroke="#FFFFFF"
           strokeWidth={1.5}
         />
+
+        {/* Active Hover / Pinned Highlight Ring */}
         {hovered && (
           <circle
             cx={x(hovered._fx)}
             cy={y(getYVal(hovered))}
-            r={4}
-            fill={hovered.transactionType ? INK_EVENT : INK_NAVY}
+            r={4.5}
+            fill={hovered.transactionType ? EVENT_STYLE(hovered.transactionType).color : INK_NAVY}
             stroke="#FFFFFF"
-            strokeWidth={1.6}
+            strokeWidth={1.8}
           />
         )}
 

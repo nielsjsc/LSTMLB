@@ -116,14 +116,10 @@ const ContractValuationSection: React.FC<{
   projections: PlayerStats['projections'];
 }> = ({
   currentYear,
-  faEarliest,
   faProbable,
   faLatest,
   yearsControl,
   tradeValue,
-  tradeValueP10,
-  tradeValueP50,
-  tradeValueP90,
   prospectAdj,
   projections,
 }) => {

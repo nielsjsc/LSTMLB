@@ -296,6 +296,64 @@ def test_v4_hedonic_super2_and_reliever_invariants():
     assert marte_tv >= 10_000_000, f"Expected Ketel Marte >= $10M, got ${marte_tv/1e6:.1f}M"
 
 
+def test_flat_offseason_and_contract_step_invariants():
+    """Verify 0 clean-offseason Oct->Apr drifts, 0 2026-04-01 1y collapses, and zero extension lookahead."""
+    tvh_path = Config.Paths.TRADE_VALUE_HISTORY_FILE
+    assert tvh_path.exists(), f"Missing {tvh_path}"
+    df = pd.read_csv(tvh_path, low_memory=False)
+    contract_txns = {
+        "extension", "fa_signing", "signing", "opt_out",
+        "option_declined", "non_tendered", "released", "designated", "elected_fa",
+    }
+
+    drifts = 0
+    ctrl_jumps = 0
+    for mid, grp in df.groupby("mlbam_id", sort=False):
+        mlb = grp[grp["value_type"] == "mlb_surplus"]
+        if mlb.empty:
+            continue
+        by_date = {}
+        for _, r in mlb.iterrows():
+            ds = str(r["date"])
+            if ds.endswith("-10-01") or ds.endswith("-04-01"):
+                if ds not in by_date or pd.isna(r.get("transaction_type")):
+                    by_date[ds] = r
+        for ds in list(by_date):
+            if not ds.endswith("-10-01"):
+                continue
+            yr = int(ds[:4])
+            apr_d = f"{yr + 1}-04-01"
+            if apr_d not in by_date:
+                continue
+            in_win = grp[(grp["date"] > ds) & (grp["date"] <= apr_d)]
+            if in_win["transaction_type"].astype(str).isin(contract_txns).any():
+                continue
+            r_oct, r_apr = by_date[ds], by_date[apr_d]
+            if abs(float(r_oct["value"]) - float(r_apr["value"])) > 10_000:
+                drifts += 1
+            if pd.notna(r_oct["years_control"]) and pd.notna(r_apr["years_control"]):
+                if abs(float(r_oct["years_control"]) - float(r_apr["years_control"])) > 0.1:
+                    ctrl_jumps += 1
+
+    assert drifts == 0, f"Found {drifts} clean-offseason Oct->Apr value drifts (>$10K)"
+    assert ctrl_jumps == 0, f"Found {ctrl_jumps} clean-offseason Oct->Apr years_control jumps"
+
+    # Verify zero lookahead on Cristopher Sánchez (650911): 2026-03-22 extension must NOT copy 2026-12-01
+    sanchez = df[df["mlbam_id"] == 650911]
+    ext_rows = sanchez[(sanchez["date"] == "2026-03-22") & (sanchez["transaction_type"] == "extension")]
+    dec_rows = sanchez[sanchez["date"] == "2026-12-01"]
+    assert not ext_rows.empty and not dec_rows.empty, "Missing Cristopher Sánchez 2026 rows"
+    assert abs(float(ext_rows["value"].iloc[0]) - float(dec_rows["value"].iloc[0])) > 1_000_000, (
+        f"Cristopher Sánchez 2026-03-22 ({ext_rows['value'].iloc[0]}) copied 2026-12-01 ({dec_rows['value'].iloc[0]})!"
+    )
+
+    # Verify PCA (691718) 2026-04-01 does NOT collapse to 1.0y control
+    pca_apr = df[(df["mlbam_id"] == 691718) & (df["date"] == "2026-04-01")]
+    assert not pca_apr.empty and float(pca_apr["years_control"].iloc[0]) >= 6.0, (
+        f"PCA 2026-04-01 control collapsed: {pca_apr[['date', 'years_control', 'value']].to_dict('records')}"
+    )
+
+
 class TestV2ValuationSuite(unittest.TestCase):
     def test_01_player_option_never_increases_club_value(self):
         test_player_option_never_increases_club_value()
@@ -323,6 +381,9 @@ class TestV2ValuationSuite(unittest.TestCase):
 
     def test_09_v4_hedonic_super2_and_reliever_invariants(self):
         test_v4_hedonic_super2_and_reliever_invariants()
+
+    def test_10_flat_offseason_and_contract_step_invariants(self):
+        test_flat_offseason_and_contract_step_invariants()
 
 
 if __name__ == "__main__":

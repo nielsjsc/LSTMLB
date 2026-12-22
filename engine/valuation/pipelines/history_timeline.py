@@ -240,7 +240,7 @@ def build_mlb_timeline(
             })
 
     for snap_year in sorted(surplus_by_year):
-        if snap_year < CURRENT_YEAR:
+        if snap_year <= CURRENT_YEAR:
             _process_sdf(surplus_by_year[snap_year], f"{snap_year}-04-01", snap_year)
 
     for snap_year in sorted(surplus_eoy_by_year):
@@ -354,6 +354,105 @@ def _build_cots_lookup(name_to_mlb: dict[str, int]) -> dict[tuple[int, int], dic
     return lookup
 
 
+_STEP_ANCHOR_TYPES = {
+    "extension", "fa_signing", "signing",
+    "opt_out", "non_tendered", "released", "designated", "option_declined",
+}
+_CONTRACT_TXN_TYPES = _STEP_ANCHOR_TYPES | {"elected_fa"}
+_FLAT_SYNC_COLS = (
+    "value", "value_p10", "value_p90", "label",
+    "years_control", "projected_war", "projected_salary", "war_per_year",
+)
+
+
+def _enforce_flat_offseasons(df: pd.DataFrame) -> pd.DataFrame:
+    """Lock clean offseason `YYYY-10-01 -> (YYYY+1)-04-01` pairs to identical values.
+
+    When a player has NO contract-altering transaction in `(Y-10-01, (Y+1)-04-01]`,
+    their `Y-10-01` snapshot is locked to `(Y+1)-04-01` (`surplus_{Y+1}.csv`), and
+    any non-contract row (e.g., an offseason trade) between them is snapped to that
+    same flat value — guaranteeing 0.0% offseason drift with zero games played.
+    """
+    if df.empty:
+        return df
+
+    out = df.copy()
+    has_txn_col = "transaction_type" in out.columns
+    updated = 0
+
+    for mid, grp in out.groupby("mlbam_id", sort=False):
+        mlb_rows = grp[grp["value_type"] == "mlb_surplus"]
+        if mlb_rows.empty:
+            continue
+        date_to_idx: dict[str, int] = {}
+        for idx, d in zip(mlb_rows.index, mlb_rows["date"]):
+            ds = str(d)
+            if ds.endswith("-10-01") or ds.endswith("-04-01"):
+                # Keep non-transaction snapshot row if duplicate date exists
+                if ds not in date_to_idx or (has_txn_col and pd.isna(out.at[idx, "transaction_type"])):
+                    date_to_idx[ds] = idx
+
+        oct_years = sorted({int(ds[:4]) for ds in date_to_idx if ds.endswith("-10-01")})
+        for yr in oct_years:
+            oct_d = f"{yr}-10-01"
+            apr_d = f"{yr + 1}-04-01"
+            if oct_d not in date_to_idx or apr_d not in date_to_idx:
+                continue
+
+            # Check whether any contract-altering transaction occurred in (oct_d, apr_d]
+            if has_txn_col:
+                in_win = grp[(grp["date"] > oct_d) & (grp["date"] <= apr_d)]
+                has_contract_txn = in_win["transaction_type"].astype(str).isin(_CONTRACT_TXN_TYPES).any()
+            else:
+                has_contract_txn = False
+
+            if has_contract_txn:
+                continue
+
+            apr_idx = date_to_idx[apr_d]
+            oct_idx = date_to_idx[oct_d]
+            for col in _FLAT_SYNC_COLS:
+                if col in out.columns:
+                    out.at[oct_idx, col] = out.at[apr_idx, col]
+
+            # Snap any non-contract rows (e.g., offseason trades) inside (oct_d, apr_d) to the flat value
+            in_between = grp[(grp["date"] > oct_d) & (grp["date"] < apr_d) & (grp["value_type"] == "mlb_surplus")]
+            for b_idx in in_between.index:
+                for col in ("value", "value_p10", "value_p90", "years_control", "projected_war", "projected_salary", "war_per_year"):
+                    if col in out.columns:
+                        out.at[b_idx, col] = out.at[apr_idx, col]
+            updated += 1
+
+    if updated:
+        logger.info("Locked %d clean offseason Oct->Apr pairs to 0.0%% drift", updated)
+    return out
+
+
+def _build_trade_transfer_lookup() -> dict[int, list[tuple[pd.Timestamp, str, str]]]:
+    """Load `(date, from_team, to_team)` per `mlbam_id` from `trades.csv` + `trade_players.csv`."""
+    lookup: dict[int, list[tuple[pd.Timestamp, str, str]]] = {}
+    trades_csv = Config.Paths.DATA_DIR / "transactions" / "trades.csv"
+    tp_csv = Config.Paths.DATA_DIR / "transactions" / "trade_players.csv"
+    if not trades_csv.exists() or not tp_csv.exists():
+        return lookup
+    try:
+        tr = pd.read_csv(trades_csv, usecols=["trade_id", "date"], low_memory=False)
+        tp = pd.read_csv(tp_csv, usecols=["trade_id", "mlbam_id", "from_team", "to_team"], low_memory=False)
+        merged = tp.merge(tr, on="trade_id", how="inner")
+        merged["mlbam_id"] = pd.to_numeric(merged["mlbam_id"], errors="coerce")
+        merged["_dt"] = pd.to_datetime(merged["date"], errors="coerce")
+        merged = merged.dropna(subset=["mlbam_id", "_dt"])
+        for _, r in merged.iterrows():
+            mid = int(r["mlbam_id"])
+            ft = str(r.get("from_team") or "").strip().upper()
+            tt = str(r.get("to_team") or "").strip().upper()
+            if ft and tt:
+                lookup.setdefault(mid, []).append((r["_dt"], ft, tt))
+    except Exception as exc:
+        logger.debug("Could not load trade transfer lookup: %s", exc)
+    return lookup
+
+
 def build_transaction_entries(
     player_values: Optional[pd.DataFrame],
     value_timeline: pd.DataFrame,
@@ -364,6 +463,7 @@ def build_transaction_entries(
     txn = pd.read_csv(SPOTRAC_TRANSACTIONS_FILE, parse_dates=["date"], low_memory=False)
     mlb_to_name, name_to_mlb = _build_name_maps(player_values)
     cots_lookup = _build_cots_lookup(name_to_mlb)
+    trade_transfers = _build_trade_transfer_lookup()
 
     # Reclassify arb / pre-arb / minor-league / initial signings & QOs
     arb_mask = txn["transaction_type"].isin(["fa_signing", "signing"]) & txn["description"].str.contains(
@@ -441,6 +541,7 @@ def build_transaction_entries(
 
         canon_name = mlb_to_name.get(mid, str(pname))
         p_tl = value_map[mid]
+        emitted_for_player: list[tuple[pd.Timestamp, dict]] = []
 
         for _, ev in p_txns.sort_values("date").iterrows():
             ev_type = str(ev["transaction_type"])
@@ -456,10 +557,64 @@ def build_transaction_entries(
                 elif "termination" in dl or "opted out" in dl or "opt out" in dl:
                     ev_type = "opt_out"
 
+            # Enrich traded descriptions with FROM -> TO team transfer if missing
+            if ev_type == "traded" and mid in trade_transfers:
+                if "from " not in desc.lower() or "to " not in desc.lower():
+                    for t_dt, ft, tt in trade_transfers[mid]:
+                        if abs((ev_date - t_dt).days) <= 3:
+                            desc = f"Traded from {ft} to {tt}" + (f" — {desc}" if desc else "")
+                            break
+
             if ev_type in _ZERO_VALUE_TYPES:
                 val, p10, p90 = 0, 0, 0
                 vtype = "free_agent"
                 yrs_ctrl = proj_war = proj_sal = war_yr = pd.NA
+            elif ev_type == "traded":
+                # Time-interpolate between surrounding MLB snapshots when traded mid-season
+                mlb_tl_p = p_tl[p_tl["value_type"] == "mlb_surplus"]
+                before = mlb_tl_p[mlb_tl_p["_dt"] <= ev_date]
+                after = mlb_tl_p[mlb_tl_p["_dt"] > ev_date]
+                if not before.empty and not after.empty:
+                    ra = before.iloc[-1]
+                    rb = after.iloc[0]
+                    span_days = (rb["_dt"] - ra["_dt"]).days
+                    if 0 < span_days <= 220:
+                        frac = (ev_date - ra["_dt"]).days / span_days
+                        val = float(ra["value"]) + frac * (float(rb["value"]) - float(ra["value"]))
+                        p10 = (
+                            float(ra["value_p10"]) + frac * (float(rb["value_p10"]) - float(ra["value_p10"]))
+                            if pd.notna(ra.get("value_p10")) and pd.notna(rb.get("value_p10"))
+                            else ra.get("value_p10", pd.NA)
+                        )
+                        p90 = (
+                            float(ra["value_p90"]) + frac * (float(rb["value_p90"]) - float(ra["value_p90"]))
+                            if pd.notna(ra.get("value_p90")) and pd.notna(rb.get("value_p90"))
+                            else ra.get("value_p90", pd.NA)
+                        )
+                        vtype = ra["value_type"]
+                        yrs_ctrl = ra.get("years_control")
+                        proj_war = ra.get("projected_war")
+                        proj_sal = ra.get("projected_salary")
+                        war_yr = ra.get("war_per_year")
+                    else:
+                        ref = ra
+                        val, p10, p90 = ref["value"], ref.get("value_p10", pd.NA), ref.get("value_p90", pd.NA)
+                        vtype = ref["value_type"]
+                        yrs_ctrl, proj_war, proj_sal, war_yr = (
+                            ref.get("years_control"), ref.get("projected_war"),
+                            ref.get("projected_salary"), ref.get("war_per_year"),
+                        )
+                else:
+                    cand = before if not before.empty else p_tl[p_tl["_dt"] <= ev_date]
+                    if cand.empty:
+                        continue
+                    ref = cand.iloc[-1]
+                    val, p10, p90 = ref["value"], ref.get("value_p10", pd.NA), ref.get("value_p90", pd.NA)
+                    vtype = ref["value_type"]
+                    yrs_ctrl, proj_war, proj_sal, war_yr = (
+                        ref.get("years_control"), ref.get("projected_war"),
+                        ref.get("projected_salary"), ref.get("war_per_year"),
+                    )
             else:
                 if ev_type in ("extension", "fa_signing", "signing"):
                     cand = p_tl[(p_tl["_dt"] > ev_date) & (p_tl["value_type"] == "mlb_surplus")]
@@ -481,6 +636,7 @@ def build_transaction_entries(
                     and (cand["_dt"] > ev_date).any()
                 )
                 ref = cand.iloc[0] if use_earliest_future else cand.iloc[-1]
+
                 val = ref["value"]
                 p10 = ref.get("value_p10", pd.NA)
                 p90 = ref.get("value_p90", pd.NA)
@@ -498,9 +654,48 @@ def build_transaction_entries(
             ):
                 continue
 
-            rows.append({
+            # Emit explicit pre-event step anchor (date - 1 day) for discontinuous contract events
+            if ev_type in _STEP_ANCHOR_TYPES:
+                # Find the latest prior knot across both valuation snapshots and prior events
+                prior_candidates: list[tuple[pd.Timestamp, dict]] = []
+                tl_prior = p_tl[p_tl["_dt"] < ev_date]
+                if not tl_prior.empty:
+                    r_prev = tl_prior.iloc[-1]
+                    prior_candidates.append((r_prev["_dt"], r_prev.to_dict()))
+                for e_dt, e_row in emitted_for_player:
+                    if e_dt < ev_date:
+                        prior_candidates.append((e_dt, e_row))
+                if prior_candidates:
+                    prior_candidates.sort(key=lambda item: item[0])
+                    prev_dt, prev_row = prior_candidates[-1]
+                    prev_val = float(prev_row["value"])
+                    prev_vtype = prev_row["value_type"]
+                    if (ev_date - prev_dt).days > 2 and (
+                        abs(float(val) - prev_val) > 500_000 or vtype != prev_vtype
+                    ):
+                        pre_date = ev_date - pd.Timedelta(days=1)
+                        pre_row = {
+                            "mlbam_id": mid,
+                            "player_name": canon_name,
+                            "date": pre_date.strftime("%Y-%m-%d"),
+                            "year": pre_date.year,
+                            "value": round(prev_val),
+                            "value_p10": round(float(prev_row["value_p10"])) if pd.notna(prev_row.get("value_p10")) else pd.NA,
+                            "value_p90": round(float(prev_row["value_p90"])) if pd.notna(prev_row.get("value_p90")) else pd.NA,
+                            "value_type": prev_vtype,
+                            "transaction_type": pd.NA,
+                            "label": prev_row.get("label", pd.NA),
+                            "years_control": prev_row.get("years_control", pd.NA),
+                            "projected_war": prev_row.get("projected_war", pd.NA),
+                            "projected_salary": prev_row.get("projected_salary", pd.NA),
+                            "war_per_year": prev_row.get("war_per_year", pd.NA),
+                        }
+                        rows.append(pre_row)
+                        emitted_for_player.append((pre_date, pre_row))
+
+            ev_row_out = {
                 "mlbam_id": mid,
-                    "player_name": canon_name,
+                "player_name": canon_name,
                 "date": ev_date.strftime("%Y-%m-%d"),
                 "year": ev_date.year,
                 "value": round(float(val)),
@@ -508,12 +703,14 @@ def build_transaction_entries(
                 "value_p90": round(float(p90)) if pd.notna(p90) else pd.NA,
                 "value_type": vtype,
                 "transaction_type": "fa_signing" if ev_type == "signing" else ev_type,
-                "label": desc.strip() or ev_type.replace("_", " ").title(),
+                "label": desc.strip() or ("Elected Free Agency" if ev_type == "elected_fa" else ev_type.replace("_", " ").title()),
                 "years_control": yrs_ctrl,
                 "projected_war": proj_war,
                 "projected_salary": proj_sal,
                 "war_per_year": war_yr,
-            })
+            }
+            rows.append(ev_row_out)
+            emitted_for_player.append((ev_date, ev_row_out))
 
     out = pd.DataFrame(rows)
     if not out.empty:
@@ -638,10 +835,13 @@ def generate_timeline() -> pd.DataFrame:
         )
         combined = combined[~post_debut_prospect].copy()
     if not combined.empty:
+        combined = _enforce_flat_offseasons(combined)
         combined = combined.sort_values(["mlbam_id", "date"]).reset_index(drop=True)
-        qo_mask = combined["transaction_type"] == "elected_fa"
-        combined.loc[qo_mask, "label"] = pd.NA
-        combined.loc[combined["transaction_type"] == "elected_fa", "transaction_type"] = pd.NA
+        # Preserve elected_fa with a clean label instead of wiping it
+        qo_mask = (combined["transaction_type"] == "elected_fa") & (
+            combined["label"].isna() | (combined["label"].astype(str).str.strip() == "")
+        )
+        combined.loc[qo_mask, "label"] = "Elected Free Agency"
 
     col_order = [
         "mlbam_id", "player_name", "date", "year",
