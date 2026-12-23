@@ -72,7 +72,7 @@ def parse_fv_numeric(fv_raw: Any) -> Optional[float]:
         val = float(s.replace("+", "")) + plus
     except ValueError:
         return None
-    return val if val > 0 else None
+    return val if 20.0 <= val <= 80.0 else None
 
 
 def classify_prospect_role(

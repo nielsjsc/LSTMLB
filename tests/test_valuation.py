@@ -354,6 +354,56 @@ def test_flat_offseason_and_contract_step_invariants():
     )
 
 
+def test_in_season_extensions_and_offseason_trade_invariants():
+    """Verify 0 overnight WAR/yr jumps & 0 control zigzags on Apr 2–Sep 30 extensions, and flat offseason trades."""
+    tvh_path = Config.Paths.TRADE_VALUE_HISTORY_FILE
+    assert tvh_path.exists(), f"Missing {tvh_path}"
+    df = pd.read_csv(tvh_path, low_memory=False)
+    df["_dt"] = pd.to_datetime(df["date"], errors="coerce")
+    df = df.sort_values(["mlbam_id", "date"]).reset_index(drop=True)
+
+    in_ext = df[
+        (df["transaction_type"] == "extension")
+        & df["_dt"].notna()
+        & (((df["_dt"].dt.month == 4) & (df["_dt"].dt.day >= 2)) | df["_dt"].dt.month.between(5, 9))
+    ]
+    by_pid = {int(mid): grp.reset_index(drop=True) for mid, grp in df.groupby("mlbam_id", sort=False)}
+
+    wpy_jumps = []
+    zigzags = []
+    for _, er in in_ext.iterrows():
+        mid = int(er["mlbam_id"])
+        yr = int(er["_dt"].year)
+        ev_d = str(er["date"])
+        grp = by_pid[mid]
+        apr = grp[(grp["date"] == f"{yr}-04-01") & (grp["value_type"] == "mlb_surplus")]
+        oct_ = grp[(grp["date"] == f"{yr}-10-01") & (grp["value_type"] == "mlb_surplus")]
+        prev = grp[grp["date"] < ev_d]
+        pr = prev.iloc[-1] if not prev.empty else None
+
+        if not apr.empty and pr is not None and pd.notna(pr["war_per_year"]) and pd.notna(er["war_per_year"]):
+            delta = abs(float(er["war_per_year"]) - float(pr["war_per_year"]))
+            if delta >= 0.05:
+                wpy_jumps.append((er["player_name"], ev_d, float(pr["war_per_year"]), float(er["war_per_year"])))
+
+        c_ext = float(er["years_control"]) if pd.notna(er["years_control"]) else None
+        c_oct = float(oct_["years_control"].iloc[0]) if not oct_.empty and pd.notna(oct_["years_control"].iloc[0]) else None
+        c_pre = float(pr["years_control"]) if pr is not None and pd.notna(pr["years_control"]) else None
+        if c_ext is not None and c_oct is not None and c_oct > c_ext + 0.05:
+            zigzags.append((er["player_name"], ev_d, c_pre, c_ext, c_oct))
+        elif c_pre is not None and c_ext is not None and c_ext + 0.05 < c_pre:
+            zigzags.append((er["player_name"], ev_d, c_pre, c_ext, c_oct))
+
+    assert not wpy_jumps, f"Overnight WAR/yr jumps on in-season extensions: {wpy_jumps}"
+    assert not zigzags, f"Control-year zigzags/drops on in-season extensions: {zigzags}"
+
+    # Verify offseason trade prior to same-winter extension stays flat at Oct 1 (Francisco Lindor 2021-01-07)
+    lindor = by_pid[596019]
+    oct20 = float(lindor.loc[lindor["date"] == "2020-10-01", "value"].iloc[0])
+    trd21 = float(lindor.loc[(lindor["date"] == "2021-01-07") & (lindor["transaction_type"] == "traded"), "value"].iloc[0])
+    assert abs(trd21 - oct20) < 1.0, f"Lindor offseason trade drifted from Oct 1: {oct20} -> {trd21}"
+
+
 class TestV2ValuationSuite(unittest.TestCase):
     def test_01_player_option_never_increases_club_value(self):
         test_player_option_never_increases_club_value()
@@ -384,6 +434,9 @@ class TestV2ValuationSuite(unittest.TestCase):
 
     def test_10_flat_offseason_and_contract_step_invariants(self):
         test_flat_offseason_and_contract_step_invariants()
+
+    def test_11_in_season_extensions_and_offseason_trade_invariants(self):
+        test_in_season_extensions_and_offseason_trade_invariants()
 
 
 if __name__ == "__main__":

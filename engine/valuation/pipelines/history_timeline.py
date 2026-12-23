@@ -365,7 +365,15 @@ _FLAT_SYNC_COLS = (
 )
 
 
-def _enforce_flat_offseasons(df: pd.DataFrame) -> pd.DataFrame:
+def _is_in_season(dt: pd.Timestamp) -> bool:
+    """Return True for regular-season dates Apr 2 through Sep 30."""
+    return (dt.month == 4 and dt.day >= 2) or (5 <= dt.month <= 9)
+
+
+def _enforce_flat_offseasons(
+    df: pd.DataFrame,
+    contract_txn_offseasons: Optional[set[tuple[int, int]]] = None,
+) -> pd.DataFrame:
     """Lock clean offseason `YYYY-10-01 -> (YYYY+1)-04-01` pairs to identical values.
 
     When a player has NO contract-altering transaction in `(Y-10-01, (Y+1)-04-01]`,
@@ -400,11 +408,10 @@ def _enforce_flat_offseasons(df: pd.DataFrame) -> pd.DataFrame:
                 continue
 
             # Check whether any contract-altering transaction occurred in (oct_d, apr_d]
-            if has_txn_col:
+            has_contract_txn = bool(contract_txn_offseasons and (int(mid), yr) in contract_txn_offseasons)
+            if not has_contract_txn and has_txn_col:
                 in_win = grp[(grp["date"] > oct_d) & (grp["date"] <= apr_d)]
                 has_contract_txn = in_win["transaction_type"].astype(str).isin(_CONTRACT_TXN_TYPES).any()
-            else:
-                has_contract_txn = False
 
             if has_contract_txn:
                 continue
@@ -453,17 +460,16 @@ def _build_trade_transfer_lookup() -> dict[int, list[tuple[pd.Timestamp, str, st
     return lookup
 
 
-def build_transaction_entries(
+def _load_cleaned_spotrac_transactions(
     player_values: Optional[pd.DataFrame],
-    value_timeline: pd.DataFrame,
-) -> pd.DataFrame:
-    if not SPOTRAC_TRANSACTIONS_FILE.exists() or value_timeline.empty:
-        return pd.DataFrame()
+) -> tuple[pd.DataFrame, dict[int, str], dict[str, int]]:
+    """Load and classify Spotrac transactions once so pre-pass offseason locking and overlay stay in sync."""
+    mlb_to_name, name_to_mlb = _build_name_maps(player_values)
+    if not SPOTRAC_TRANSACTIONS_FILE.exists():
+        return pd.DataFrame(), mlb_to_name, name_to_mlb
 
     txn = pd.read_csv(SPOTRAC_TRANSACTIONS_FILE, parse_dates=["date"], low_memory=False)
-    mlb_to_name, name_to_mlb = _build_name_maps(player_values)
     cots_lookup = _build_cots_lookup(name_to_mlb)
-    trade_transfers = _build_trade_transfer_lookup()
 
     # Reclassify arb / pre-arb / minor-league / initial signings & QOs
     arb_mask = txn["transaction_type"].isin(["fa_signing", "signing"]) & txn["description"].str.contains(
@@ -527,6 +533,58 @@ def build_transaction_entries(
         keep_o = txn.loc[other_m, "description"].str.contains(_KEEP_OTHER_PATTERNS, na=False)
         txn = txn[~(other_m & ~keep_o)].copy()
 
+    return txn, mlb_to_name, name_to_mlb
+
+
+def _find_contract_txn_offseasons(
+    txn: pd.DataFrame,
+    name_to_mlb: dict[str, int],
+) -> set[tuple[int, int]]:
+    """Return `(mlbam_id, offseason_oct_year)` for every offseason containing a contract event."""
+    out: set[tuple[int, int]] = set()
+    if txn.empty:
+        return out
+    for _, ev in txn.iterrows():
+        ev_type = str(ev.get("transaction_type", ""))
+        desc_l = str(ev.get("description", "") or "").lower()
+        if ev_type == "other":
+            if "non" in desc_l and "tender" in desc_l:
+                ev_type = "non_tendered"
+            elif "termination" in desc_l or "opted out" in desc_l or "opt out" in desc_l:
+                ev_type = "opt_out"
+        if ev_type not in _CONTRACT_TXN_TYPES:
+            continue
+        ev_date = pd.to_datetime(ev.get("date"), errors="coerce")
+        if pd.isna(ev_date) or _is_in_season(ev_date):
+            continue
+        mid = name_to_mlb.get(_normalise_name(str(ev.get("player_name", ""))))
+        if mid is None:
+            continue
+        # Offseason window is (Y-10-01, (Y+1)-04-01]
+        if ev_date.month >= 10 and not (ev_date.month == 10 and ev_date.day == 1):
+            out.add((mid, int(ev_date.year)))
+        elif ev_date.month <= 4 and (ev_date.month < 4 or ev_date.day == 1):
+            out.add((mid, int(ev_date.year) - 1))
+    return out
+
+
+def build_transaction_entries(
+    player_values: Optional[pd.DataFrame],
+    value_timeline: pd.DataFrame,
+    cleaned_bundle: Optional[tuple[pd.DataFrame, dict[int, str], dict[str, int]]] = None,
+) -> pd.DataFrame:
+    if not SPOTRAC_TRANSACTIONS_FILE.exists() or value_timeline.empty:
+        return pd.DataFrame()
+
+    if cleaned_bundle is not None:
+        txn, mlb_to_name, name_to_mlb = cleaned_bundle
+    else:
+        txn, mlb_to_name, name_to_mlb = _load_cleaned_spotrac_transactions(player_values)
+    if txn.empty:
+        return pd.DataFrame()
+
+    trade_transfers = _build_trade_transfer_lookup()
+
     valid = value_timeline[value_timeline["value_type"].isin(["prospect", "mlb_surplus"])].copy()
     valid["_dt"] = pd.to_datetime(valid["date"], errors="coerce")
     valid = valid.dropna(subset=["_dt"]).sort_values("_dt")
@@ -565,16 +623,19 @@ def build_transaction_entries(
                             desc = f"Traded from {ft} to {tt}" + (f" — {desc}" if desc else "")
                             break
 
+            emitted_custom_pre = False
             if ev_type in _ZERO_VALUE_TYPES:
                 val, p10, p90 = 0, 0, 0
                 vtype = "free_agent"
                 yrs_ctrl = proj_war = proj_sal = war_yr = pd.NA
             elif ev_type == "traded":
-                # Time-interpolate between surrounding MLB snapshots when traded mid-season
+                # Time-interpolate ONLY for in-season trades (Apr 2 - Sep 30).
+                # Offseason trades (Oct 2 - Apr 1) stay strictly flat at the latest preceding valuation
+                # so they never smear toward a subsequent same-winter extension (e.g. Lindor 2021-01-07).
                 mlb_tl_p = p_tl[p_tl["value_type"] == "mlb_surplus"]
                 before = mlb_tl_p[mlb_tl_p["_dt"] <= ev_date]
                 after = mlb_tl_p[mlb_tl_p["_dt"] > ev_date]
-                if not before.empty and not after.empty:
+                if _is_in_season(ev_date) and not before.empty and not after.empty:
                     ra = before.iloc[-1]
                     rb = after.iloc[0]
                     span_days = (rb["_dt"] - ra["_dt"]).days
@@ -605,16 +666,156 @@ def build_transaction_entries(
                             ref.get("projected_salary"), ref.get("war_per_year"),
                         )
                 else:
+                    prior_opts: list[tuple[pd.Timestamp, dict]] = []
                     cand = before if not before.empty else p_tl[p_tl["_dt"] <= ev_date]
-                    if cand.empty:
+                    if not cand.empty:
+                        r_c = cand.iloc[-1]
+                        prior_opts.append((r_c["_dt"], r_c.to_dict()))
+                    for e_dt, e_row in emitted_for_player:
+                        if e_dt <= ev_date:
+                            prior_opts.append((e_dt, e_row))
+                    if not prior_opts:
                         continue
-                    ref = cand.iloc[-1]
+                    prior_opts.sort(key=lambda item: item[0])
+                    ref = prior_opts[-1][1]
                     val, p10, p90 = ref["value"], ref.get("value_p10", pd.NA), ref.get("value_p90", pd.NA)
                     vtype = ref["value_type"]
                     yrs_ctrl, proj_war, proj_sal, war_yr = (
                         ref.get("years_control"), ref.get("projected_war"),
                         ref.get("projected_salary"), ref.get("war_per_year"),
                     )
+            elif ev_type == "extension" and _is_in_season(ev_date):
+                # Separate in-season performance ramp from the 1-day contract step so WAR/yr never
+                # teleports overnight and control years never zigzag (Apr 1 -> ext -> Oct 1).
+                yr = ev_date.year
+                apr_dt = pd.Timestamp(yr, 4, 1)
+                oct_dt = pd.Timestamp(yr, 10, 1)
+                f = float(np.clip((ev_date - apr_dt).days / (oct_dt - apr_dt).days, 0.005, 0.995))
+
+                mlb_tl_p = p_tl[p_tl["value_type"] == "mlb_surplus"]
+                apr_m = mlb_tl_p[mlb_tl_p["_dt"] == apr_dt]
+                oct_m = mlb_tl_p[mlb_tl_p["_dt"] == oct_dt]
+                if oct_m.empty:
+                    oct_m = mlb_tl_p[mlb_tl_p["_dt"] == pd.Timestamp(yr + 1, 4, 1)]
+
+                if not apr_m.empty and not oct_m.empty:
+                    # Case A: Established MLB player with both Apr 1 and Oct 1/next-Apr-1 anchors
+                    ra = apr_m.iloc[0]
+                    rb = oct_m.iloc[0]
+                    ctrl_apr = float(ra.get("years_control") or 0.0)
+                    ctrl_oct = float(rb.get("years_control") or 0.0)
+                    wpy_apr = float(ra.get("war_per_year") or 0.0)
+                    wpy_oct = float(rb.get("war_per_year") or 0.0)
+                    war_apr = float(ra.get("projected_war") or 0.0)
+                    war_oct = float(rb.get("projected_war") or 0.0)
+                    sal_apr = float(ra.get("projected_salary") or 0.0)
+                    sal_oct = float(rb.get("projected_salary") or 0.0)
+                    val_apr = float(ra["value"])
+                    val_oct = float(rb["value"])
+
+                    wpy_mid = (1.0 - f) * wpy_apr + f * wpy_oct
+                    vpw_apr = (val_apr + sal_apr) / war_apr if war_apr > 0.5 else 0.0
+                    vpw_oct = (val_oct + sal_oct) / war_oct if war_oct > 0.5 else 0.0
+                    if war_apr > 0.5 and war_oct > 0.5:
+                        vpw_mid = (1.0 - f) * vpw_apr + f * vpw_oct
+                    else:
+                        vpw_mid = vpw_oct if war_oct > 0.5 else vpw_apr
+
+                    lo_apr = (val_apr - float(ra["value_p10"])) if pd.notna(ra.get("value_p10")) else None
+                    lo_oct = (val_oct - float(rb["value_p10"])) if pd.notna(rb.get("value_p10")) else None
+                    hi_apr = (float(ra["value_p90"]) - val_apr) if pd.notna(ra.get("value_p90")) else None
+                    hi_oct = (float(rb["value_p90"]) - val_oct) if pd.notna(rb.get("value_p90")) else None
+                    spread_lo = (
+                        ((1.0 - f) * lo_apr + f * lo_oct)
+                        if (lo_apr is not None and lo_oct is not None)
+                        else (lo_oct if lo_oct is not None else lo_apr)
+                    )
+                    spread_hi = (
+                        ((1.0 - f) * hi_apr + f * hi_oct)
+                        if (hi_apr is not None and hi_oct is not None)
+                        else (hi_oct if hi_oct is not None else hi_apr)
+                    )
+
+                    # Pre-extension anchor on ev_date - 1 day (skip if ev_date == Apr 2 since Apr 1 is adjacent)
+                    ctrl_pre = round(max(1.0 - f, ctrl_apr - f), 1)
+                    war_pre = round(wpy_mid * ctrl_pre, 1)
+                    base_sal_pre = sal_apr * (ctrl_pre / ctrl_apr) if ctrl_apr > 0 else sal_apr
+                    # Scale pre-arb/arb future salary projection with mid-season talent breakouts
+                    # (fixed guaranteed veteran contracts >= $8M/yr AAV do not re-price mid-season)
+                    avg_sal_apr = sal_apr / max(ctrl_apr, 1.0)
+                    if avg_sal_apr < 8_000_000.0 and wpy_apr > 0.25 and wpy_mid > wpy_apr:
+                        arb_scale = float(np.clip(wpy_mid / wpy_apr, 1.0, 2.5))
+                        sal_pre = round(base_sal_pre * arb_scale)
+                    else:
+                        sal_pre = round(base_sal_pre)
+                    val_pre = round(vpw_mid * war_pre - sal_pre)
+                    p10_pre = round(val_pre - spread_lo) if spread_lo is not None else pd.NA
+                    p90_pre = round(val_pre + spread_hi) if spread_hi is not None else pd.NA
+
+                    pre_date = ev_date - pd.Timedelta(days=1)
+                    if pre_date > apr_dt:
+                        pre_row = {
+                            "mlbam_id": mid,
+                            "player_name": canon_name,
+                            "date": pre_date.strftime("%Y-%m-%d"),
+                            "year": pre_date.year,
+                            "value": val_pre,
+                            "value_p10": p10_pre,
+                            "value_p90": p90_pre,
+                            "value_type": "mlb_surplus",
+                            "transaction_type": pd.NA,
+                            "label": f"{ctrl_pre:.1f}yr control, {war_pre:.1f} WAR",
+                            "years_control": ctrl_pre,
+                            "projected_war": war_pre,
+                            "projected_salary": sal_pre,
+                            "war_per_year": round(wpy_mid, 2),
+                        }
+                        rows.append(pre_row)
+                        emitted_for_player.append((pre_date, pre_row))
+                    emitted_custom_pre = True
+
+                    # Post-extension knot on ev_date (identical wpy_mid and V3 pricing curve)
+                    ctrl_post = round(ctrl_oct + (1.0 - f), 1)
+                    war_post = round(wpy_mid * ctrl_post, 1)
+                    sal_post = round(sal_oct + (1.0 - f) * (sal_apr / max(ctrl_apr, 1.0)))
+                    val = round(vpw_mid * war_post - sal_post)
+                    p10 = round(val - spread_lo) if spread_lo is not None else pd.NA
+                    p90 = round(val + spread_hi) if spread_hi is not None else pd.NA
+                    vtype = "mlb_surplus"
+                    yrs_ctrl = ctrl_post
+                    proj_war = war_post
+                    proj_sal = sal_post
+                    war_yr = round(wpy_mid, 2)
+                elif not oct_m.empty:
+                    # Case B: Rookie mid-season debut (no Apr 1 MLB row; prior row is prospect)
+                    rb = oct_m.iloc[0]
+                    ctrl_oct = float(rb.get("years_control") or 0.0)
+                    wpy_oct = float(rb.get("war_per_year") or 0.0)
+                    ctrl_post = round(ctrl_oct + (1.0 - f), 1)
+                    war_post = round(wpy_oct * ctrl_post, 1)
+                    val = rb["value"]
+                    p10 = rb.get("value_p10", pd.NA)
+                    p90 = rb.get("value_p90", pd.NA)
+                    vtype = rb["value_type"]
+                    yrs_ctrl = ctrl_post
+                    proj_war = war_post
+                    proj_sal = rb.get("projected_salary")
+                    war_yr = round(wpy_oct, 2)
+                else:
+                    cand = mlb_tl_p[(mlb_tl_p["_dt"] > ev_date) & ((mlb_tl_p["_dt"] - ev_date).dt.days <= 400)]
+                    if cand.empty:
+                        cand = mlb_tl_p[mlb_tl_p["_dt"] <= ev_date]
+                    if cand.empty:
+                        continue
+                    ref = cand.iloc[0] if (cand["_dt"] > ev_date).any() else cand.iloc[-1]
+                    val = ref["value"]
+                    p10 = ref.get("value_p10", pd.NA)
+                    p90 = ref.get("value_p90", pd.NA)
+                    vtype = ref["value_type"]
+                    yrs_ctrl = ref.get("years_control")
+                    proj_war = ref.get("projected_war")
+                    proj_sal = ref.get("projected_salary")
+                    war_yr = ref.get("war_per_year")
             else:
                 if ev_type in ("extension", "fa_signing", "signing"):
                     cand = p_tl[(p_tl["_dt"] > ev_date) & (p_tl["value_type"] == "mlb_surplus")]
@@ -655,7 +856,7 @@ def build_transaction_entries(
                 continue
 
             # Emit explicit pre-event step anchor (date - 1 day) for discontinuous contract events
-            if ev_type in _STEP_ANCHOR_TYPES:
+            if ev_type in _STEP_ANCHOR_TYPES and not emitted_custom_pre:
                 # Find the latest prior knot across both valuation snapshots and prior events
                 prior_candidates: list[tuple[pd.Timestamp, dict]] = []
                 tl_prior = p_tl[p_tl["_dt"] < ev_date]
@@ -825,7 +1026,15 @@ def generate_timeline() -> pd.DataFrame:
             .drop(columns=["_p"])
         )
 
-    txn_entries = build_transaction_entries(pv, pre_combined)
+    cleaned_bundle = _load_cleaned_spotrac_transactions(pv)
+    contract_txn_offseasons = _find_contract_txn_offseasons(cleaned_bundle[0], cleaned_bundle[2])
+
+    # Reconcile clean offseasons FIRST so Y-10-01 already carries canonical post-extension
+    # club-option horizons from surplus_{Y+1}.csv before in-season extension knots are computed.
+    if not pre_combined.empty:
+        pre_combined = _enforce_flat_offseasons(pre_combined, contract_txn_offseasons=contract_txn_offseasons)
+
+    txn_entries = build_transaction_entries(pv, pre_combined, cleaned_bundle=cleaned_bundle)
     combined = pd.concat([pre_combined, txn_entries], ignore_index=True)
     if not combined.empty and first_mlb_date:
         # Never allow a post-debut prospect/draft name-collision row after MLB debut

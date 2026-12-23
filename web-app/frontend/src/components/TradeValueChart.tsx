@@ -705,7 +705,11 @@ const TradeValueChart: React.FC<Props> = ({ data }) => {
                 </span>
               )}
               {hovered.yearsControl != null && hovered.yearsControl > 0 && (
-                <span className="text-slate-500">{Math.round(hovered.yearsControl)}y ctrl</span>
+                <span className="text-slate-500">
+                  {Number.isInteger(hovered.yearsControl)
+                    ? hovered.yearsControl
+                    : hovered.yearsControl.toFixed(1)}y ctrl
+                </span>
               )}
               {hovered.projectedWar != null && metric === 'surplus' && (
                 <span className="text-slate-500">{fmtWar(hovered.projectedWar)} WAR</span>
