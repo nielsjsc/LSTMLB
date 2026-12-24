@@ -1030,6 +1030,10 @@ def calculate_trade_values(
     star_war_scale = np.array([1.4 if r == "RP" else 2.8 for r in player_roles], dtype=float)[:, None]
     peak_arr = np.array(peak3_wars, dtype=float)[:, None]
     talent_mod = 0.42 + 0.58 * np.clip(np.maximum(ref_war, 0.0) / star_war_scale, 0.0, 1.0)
+    # Smooth low-end RP volatility floor strictly below 0.60 WAR (= talent_mod(0.60) = 0.6686)
+    # so <0.60 WAR pre-arb RPs retain realistic breakout dispersion while >=0.60 WAR RPs are bit-for-bit untouched.
+    rp_low_mask = (role_codes == 2)[:, None] & (ref_war < 0.60)
+    talent_mod = np.where(rp_low_mask, np.maximum(talent_mod, 0.42 + 0.58 * (0.60 / 1.4)), talent_mod)
     sigma_it = player_sigma[:, None] * pt_full * talent_mod                                  # (N, T)
 
     yr_ref_idx = 1 if T > 1 else 0
@@ -1131,7 +1135,9 @@ def calculate_trade_values(
                     rp_sig_up[i_rp] = 0.48 if (fv_i >= 45.0 and age_i <= 26.0) else 0.36
                     rp_sig_dn[i_rp] = 0.40
 
-            rp_viab = np.clip((np.maximum(ref_war, 0.0) - 0.12) / 0.48, 0.15, 1.0) * pt_full
+            # Floor low-end RP permanent-upside viability at 0.60 (strictly affecting < 0.41 WAR RPs;
+            # >= 0.41 WAR RPs are bit-for-bit identical to the prior ramp, and >= 0.60 WAR is 1.0 * pt_full).
+            rp_viab = np.clip((np.maximum(ref_war, 0.0) - 0.12) / 0.48, 0.60, 1.0) * pt_full
             rp_s_dn_it = rp_viab * rp_sig_dn[:, None]
             rp_s_up_it = rp_viab * rp_sig_up[:, None]
             rp_perm = np.where(
@@ -1626,10 +1632,17 @@ def calculate_trade_values(
         cup_thresh = blend_thresh
         pinfo = recent_prospects.get(pid)
         proj_2yr_war = float(np.sum(np.maximum(mu_war[i, 1:min(3, T)], 0.0))) if T > 1 else float(max(0.0, mu_war[i, 0]))
+        # Distinguish graduated prospects (>=130 PA or >=45 IP) from dropped non-graduated
+        # prospects who fell off the current_year Top-30 list (e.g. Jack Brannigan).
+        is_graduated = (c_vol >= 130.0) if role == "Batter" else (c_vol >= 45.0)
+        pinfo_yr = int(pinfo.get("year") or 0) if pinfo is not None else 0
+        is_current_or_graduated = (pinfo is not None) and (pinfo_yr >= current_year or is_graduated)
         has_ranked_pros = (
-            pinfo is not None
+            is_current_or_graduated
             and (float(pinfo.get("fv") or 0.0) >= 45.0 or pd.notna(pinfo.get("top_100")))
         )
+        # Symmetric impact threshold for unranked rookies (prevents AAAA batter-only FV 42.5 floor)
+        unranked_2yr_thresh = 1.5 if role == "RP" else 2.5
         if c_vol < cup_thresh and (not has_signed_extension[i]) and base_age_arr[i] <= 25.5 and proj_2yr_war >= 0.60:
             w_mlb = float(np.clip(c_vol / max(cup_thresh, 1.0), 0.0, 1.0))
             if has_ranked_pros:
@@ -1645,8 +1658,8 @@ def calculate_trade_values(
                 tv_p10[i] = w_mlb * tv_p10[i] + (1.0 - w_mlb) * pval["trade_value_p10"]
                 tv_p50[i] = w_mlb * tv_p50[i] + (1.0 - w_mlb) * pval["trade_value_p50"]
                 tv_p90[i] = w_mlb * tv_p90[i] + (1.0 - w_mlb) * pval["trade_value_p90"]
-            elif role == "Batter" and (pinfo is None):
-                # Unranked low-PA batter debutant: anchor smoothly toward FV 42.5 baseline
+            elif (pinfo is None) and (proj_2yr_war >= unranked_2yr_thresh):
+                # Symmetric unranked impact-rookie baseline (only for >= 2.5 2-yr WAR Bat/SP or >= 1.5 RP)
                 pval = compute_single_prospect_valuation(
                     fv=42.5,
                     top_100=None,

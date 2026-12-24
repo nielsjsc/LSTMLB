@@ -404,6 +404,52 @@ def test_in_season_extensions_and_offseason_trade_invariants():
     assert abs(trd21 - oct20) < 1.0, f"Lindor offseason trade drifted from Oct 1: {oct20} -> {trd21}"
 
 
+def test_low_end_calibration_invariants():
+    """Verify dropped non-graduated prospects, unranked low-WAR batters, and pre-arb RP option value."""
+    pv_path = Config.Paths.OUTPUT_DIR / "player_values_complete.csv"
+    pv = pd.read_csv(pv_path, low_memory=False)
+    cur = pv[pv["year"] == 2026].set_index("mlbam_id")
+    yr1 = pv[pv["year"] == 2027].set_index("mlbam_id")
+
+    # 1. Dropped non-graduated prospect (Jack Brannigan, 687394) must NOT receive stale FV 45 ($3.3M) floor
+    if 687394 in cur.index:
+        brannigan_tv = float(cur.loc[687394, "trade_value"])
+        assert brannigan_tv < 1_000_000, f"Jack Brannigan still inflated by stale FV blend: ${brannigan_tv/1e6:.2f}M"
+
+    # 2. Controllable pre-arb RP with >= 0.15 yr1 WAR (Nolan Hoffman, 676510) carries realistic non-zero option value
+    if 676510 in cur.index:
+        hoffman_tv = float(cur.loc[676510, "trade_value"])
+        assert hoffman_tv >= 50_000, f"Nolan Hoffman option value still crushed: ${hoffman_tv:,.0f}"
+
+    # 3. Unranked low-WAR (<2.5 ctrl WAR) pre-arb batters must NOT receive free FV 42.5 (~$2M) floor
+    from engine.projections.player_utils import load_recent_prospect_info
+    bat_26 = cur[(cur["player_role"] == "Batter") & (cur["status"] == "Pre-Arb")].join(
+        yr1[["war"]], rsuffix="_27", how="inner"
+    )
+    low_bat = bat_26[(bat_26["war_27"] < 0.75) & (bat_26["control_war"] < 2.5)]
+    recent_pros = load_recent_prospect_info(as_of_year=2026, recency_years=Config.Prospects.RECENCY_YEARS)
+    pedigreed_ids = {
+        mid for mid, info in recent_pros.items()
+        if float(info.get("fv") or 0.0) >= 45.0 or pd.notna(info.get("top_100"))
+    }
+    unranked_low_bat = low_bat[~low_bat.index.isin(pedigreed_ids)]
+    if not unranked_low_bat.empty:
+        max_unranked_tv = float(unranked_low_bat["trade_value"].max())
+        assert max_unranked_tv < 1_500_000, (
+            f"Unranked low-WAR pre-arb batter still inflated: ${max_unranked_tv/1e6:.2f}M"
+        )
+
+    # 4. Pre-arb RPs in [0.15, 0.25) 2027 WAR bucket should have < 45% with P90 == $0 (was 74.1%)
+    rp_26 = cur[(cur["player_role"] == "RP") & (cur["status"] == "Pre-Arb")]
+    rp_15_25 = rp_26.join(yr1[["war"]], rsuffix="_27", how="inner")
+    rp_15_25 = rp_15_25[(rp_15_25["war_27"] >= 0.15) & (rp_15_25["war_27"] < 0.25)]
+    if not rp_15_25.empty:
+        pct_zero_p90 = float((rp_15_25["trade_value_p90"].fillna(0) <= 0).mean())
+        med_p90 = float(rp_15_25["trade_value_p90"].fillna(0).median())
+        assert pct_zero_p90 < 0.45, f"Too many [0.15, 0.25) pre-arb RPs still have P90==$0: {100*pct_zero_p90:.1f}%"
+        assert med_p90 > 0, f"[0.15, 0.25) pre-arb RP median P90 still $0: ${med_p90:,.0f}"
+
+
 class TestV2ValuationSuite(unittest.TestCase):
     def test_01_player_option_never_increases_club_value(self):
         test_player_option_never_increases_club_value()
@@ -437,6 +483,9 @@ class TestV2ValuationSuite(unittest.TestCase):
 
     def test_11_in_season_extensions_and_offseason_trade_invariants(self):
         test_in_season_extensions_and_offseason_trade_invariants()
+
+    def test_12_low_end_calibration_invariants(self):
+        test_low_end_calibration_invariants()
 
 
 if __name__ == "__main__":
