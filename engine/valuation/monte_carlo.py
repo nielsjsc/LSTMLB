@@ -1934,7 +1934,7 @@ def add_control_horizon_metrics(
                 and pd.notna(fa_year)
                 and float(max_fa) > float(fa_year)
                 and pd.notna(tv_val)
-                and float(tv_val) > 250_000.0
+                and float(tv_val) > 0.0
                 and status_col_name in p.columns
             ):
                 ext_fa = float(fa_year)
@@ -1962,7 +1962,10 @@ def add_control_horizon_metrics(
             n_fractional = float(n)
 
         ctrl_war = float(control["WAR"].fillna(0.0).sum())
-        if (not is_fa_player) and ("tv_discount_adj" in p.columns):
+        if n_fractional <= 1e-6:
+            # Never pair 0 years of control / 0.0 WAR with non-zero buyout-only salary/surplus
+            val_slice = control.iloc[0:0]
+        elif (not is_fa_player) and ("tv_discount_adj" in p.columns):
             mc_active = future[future["tv_discount_adj"].notna()]
             val_slice = mc_active if not mc_active.empty else control.iloc[0:0]
         else:

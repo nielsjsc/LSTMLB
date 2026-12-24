@@ -204,6 +204,176 @@ def export_value_data(
         {"POS": "Batter", "batter": "Batter", "hitter": "Batter"}
     )
 
+    # ── Backfill missing age / position / player_role for Spotrac-only players ──
+    # Players who entered via Spotrac with no prediction rows can arrive with NaN age
+    # and NaN position. Backfill from current_rosters.csv, mlb_salary_data.csv, and
+    # prospect_values.csv so every active player has valid bio & role alignment.
+    _active_cur = export_df["year"] >= _CUR_YR
+    _needs_bio = _active_cur & (
+        export_df["age"].isna()
+        | export_df["position"].isna()
+        | (export_df["position"].astype(str).str.strip().isin(["", "nan", "None"]))
+    )
+    if _needs_bio.any():
+        from engine.paths import CURRENT_ROSTERS_CSV, MLB_SALARY_CSV, PROSPECT_VALUES_CSV
+
+        _POS_NAME_MAP = {
+            "Pitcher": "RP",
+            "Catcher": "C",
+            "First Base": "1B",
+            "First Baseman": "1B",
+            "Second Base": "2B",
+            "Second Baseman": "2B",
+            "Third Base": "3B",
+            "Third Baseman": "3B",
+            "Shortstop": "SS",
+            "Outfielder": "OF",
+            "Outfield": "OF",
+            "Left Field": "LF",
+            "Center Field": "CF",
+            "Right Field": "RF",
+            "Designated Hitter": "DH",
+            "Two-Way Player": "SP/DH",
+        }
+        _roster_pos: dict[int, tuple[str, str]] = {}
+        if CURRENT_ROSTERS_CSV.exists():
+            try:
+                _rdf = pd.read_csv(CURRENT_ROSTERS_CSV, low_memory=False)
+                for _, _rr in _rdf.dropna(subset=["mlbam_id"]).iterrows():
+                    _mid = int(float(_rr["mlbam_id"]))
+                    _pname = str(_rr.get("position_name", "") or "").strip()
+                    _ptype = str(_rr.get("position_type", "") or "").strip()
+                    _pos_code = _POS_NAME_MAP.get(_pname) or _POS_NAME_MAP.get(_ptype)
+                    if _pos_code:
+                        _role = "RP" if _pos_code in ("SP", "RP") else ("SP" if _pos_code == "SP/DH" else "Batter")
+                        _roster_pos[_mid] = (_pos_code, _role)
+            except Exception as _exc:
+                logger.warning("Could not load current_rosters.csv for bio backfill: %s", _exc)
+
+        _prosp_bio: dict[int, tuple[Optional[float], Optional[str], Optional[str]]] = {}
+        if PROSPECT_VALUES_CSV.exists():
+            try:
+                _pdf = pd.read_csv(PROSPECT_VALUES_CSV, low_memory=False)
+                _pdf = _pdf.sort_values("year", ascending=False).drop_duplicates("mlbam_id")
+                for _, _pr in _pdf.dropna(subset=["mlbam_id"]).iterrows():
+                    _mid = int(float(_pr["mlbam_id"]))
+                    _pa = float(_pr["age"]) if pd.notna(_pr.get("age")) else None
+                    _ppos = str(_pr.get("position", "") or "").strip() or None
+                    _prole = str(_pr.get("player_role", "") or "").strip() or None
+                    _prosp_bio[_mid] = (_pa, _ppos, _prole)
+            except Exception as _exc:
+                logger.warning("Could not load prospect_values.csv for bio backfill: %s", _exc)
+
+        _sal_age_by_name: dict[str, tuple[int, float]] = {}
+        if MLB_SALARY_CSV.exists():
+            try:
+                _sdf = pd.read_csv(MLB_SALARY_CSV, usecols=["player_name", "year", "age"], low_memory=False)
+                _sdf = _sdf.dropna(subset=["player_name", "year", "age"]).sort_values("year", ascending=False)
+                for _, _sr in _sdf.drop_duplicates("player_name").iterrows():
+                    _sal_age_by_name[str(_sr["player_name"]).strip().lower()] = (
+                        int(float(_sr["year"])),
+                        float(_sr["age"]),
+                    )
+            except Exception as _exc:
+                logger.warning("Could not load mlb_salary_data.csv for age backfill: %s", _exc)
+
+        _miss_ids = export_df.loc[_needs_bio, "mlbam_id"].unique()
+        for _mid in _miss_ids:
+            _pmask = export_df["mlbam_id"] == _mid
+            # 1. Backfill Position & player_role from current_rosters / prospect_values
+            _pos_missing = export_df.loc[_pmask, "position"].isna() | (
+                export_df.loc[_pmask, "position"].astype(str).str.strip().isin(["", "nan", "None"])
+            )
+            if _pos_missing.any():
+                _new_pos, _new_role = None, None
+                if _mid in _roster_pos:
+                    _new_pos, _new_role = _roster_pos[_mid]
+                    if _new_pos == "RP" and _mid in _prosp_bio and _prosp_bio[_mid][2] == "SP":
+                        _new_pos, _new_role = "SP", "SP"
+                elif _mid in _prosp_bio and _prosp_bio[_mid][1]:
+                    _new_pos = _prosp_bio[_mid][1]
+                    _new_role = _prosp_bio[_mid][2] or ("RP" if _new_pos in ("SP", "RP", "RHP", "LHP", "P") else "Batter")
+                if _new_pos:
+                    export_df.loc[_pmask, "position"] = _new_pos
+                    export_df.loc[_pmask, "player_role"] = _new_role
+
+            # 2. Backfill Age from mlb_salary_data / prospect_values
+            _age_missing = export_df.loc[_pmask, "age"].isna()
+            if _age_missing.any():
+                _pname_l = str(export_df.loc[_pmask, "player_name"].dropna().iloc[0]).strip().lower() if export_df.loc[_pmask, "player_name"].notna().any() else ""
+                _base_yr, _base_age = None, None
+                if _pname_l in _sal_age_by_name:
+                    _base_yr, _base_age = _sal_age_by_name[_pname_l]
+                elif _mid in _prosp_bio and _prosp_bio[_mid][0] is not None:
+                    _base_yr, _base_age = _CUR_YR, float(int(_prosp_bio[_mid][0]))
+                if _base_age is not None and _base_yr is not None:
+                    export_df.loc[_pmask & export_df["age"].isna(), "age"] = (
+                        _base_age + (export_df.loc[_pmask & export_df["age"].isna(), "year"] - _base_yr)
+                    )
+
+    # ── Enforce canonical display status = "Signed" on guaranteed contracts ──
+    # Strictly post-Monte Carlo (zero valuation drift): mirrors monte_carlo.py's
+    # internal _ST_SIGNED promotion so newly signed FAs (e.g. Skubal, Peralta, Sale)
+    # and extended young stars (e.g. Witt, Merrill, McGonigle, PCA, Griffin) never
+    # display misleading "Pre-Arb" / "Arb-*" badges in the UI.
+    _PREARB_ARB = {"Pre-Arb", "Arb-1", "Arb-2", "Arb-3", "Arb-4", "Arb-1 (Super 2)"}
+    if {"year", "status", "spotrac_salary"}.issubset(export_df.columns):
+        _fut_sal = export_df[export_df["year"] > _CUR_YR]
+        _guar_counts = (
+            _fut_sal[_fut_sal["spotrac_salary"].fillna(0) > 0]
+            .groupby("mlbam_id")["year"]
+            .nunique()
+            .to_dict()
+        )
+        # 1. Promote future Pre-Arb/Arb-* rows with explicit guaranteed Spotrac salary
+        _fut_promote = (
+            (export_df["year"] > _CUR_YR)
+            & export_df["status"].isin(_PREARB_ARB)
+            & (export_df["spotrac_salary"].fillna(0) > 0)
+            & (
+                export_df["mlbam_id"].map(lambda m: _guar_counts.get(m, 0) >= 2)
+                | (export_df["spotrac_salary"].fillna(0) >= 3_000_000)
+            )
+        )
+        if _fut_promote.any():
+            export_df.loc[_fut_promote, "status"] = "Signed"
+
+        # 2. Promote CURRENT_YEAR Pre-Arb/Arb-* rows whenever CURRENT_YEAR + 1 is Signed
+        _next_signed_ids = set(
+            export_df.loc[
+                (export_df["year"] == _CUR_YR + 1) & (export_df["status"] == "Signed"),
+                "mlbam_id",
+            ]
+        )
+        if _next_signed_ids:
+            _cur_promote = (
+                (export_df["year"] == _CUR_YR)
+                & export_df["status"].isin(_PREARB_ARB)
+                & export_df["mlbam_id"].isin(_next_signed_ids)
+            )
+            if _cur_promote.any():
+                export_df.loc[_cur_promote, "status"] = "Signed"
+
+    # ── Enforce 0-years-control zero-value invariant ──
+    # If a player has 0 playable years of control on CURRENT_YEAR, clear any residual
+    # buyout-only salary/trade_value so 0y / 0.0 WAR never pairs with non-zero dollars.
+    if {"year", "years_control", "trade_value"}.issubset(export_df.columns):
+        _zero_ctrl = (
+            (export_df["year"] >= _CUR_YR)
+            & (export_df["years_control"].fillna(0) <= 0)
+            & (
+                (export_df["trade_value"].fillna(0).abs() > 0)
+                | (export_df["control_salary_cost"].fillna(0).abs() > 0)
+            )
+        )
+        if _zero_ctrl.any():
+            for _zc in ("trade_value", "trade_value_p10", "trade_value_p50", "trade_value_p90"):
+                if _zc in export_df.columns:
+                    export_df.loc[_zero_ctrl, _zc] = np.nan
+            for _sc in ("control_salary_cost", "control_production_value", "control_surplus"):
+                if _sc in export_df.columns:
+                    export_df.loc[_zero_ctrl, _sc] = 0.0
+
     for col in ("production_value", "salary_cost", "annual_surplus"):
         if col in export_df.columns:
             export_df[col] = pd.to_numeric(export_df[col], errors="coerce").round(2)

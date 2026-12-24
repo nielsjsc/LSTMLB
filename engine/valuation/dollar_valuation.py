@@ -139,9 +139,24 @@ def join_predictions_with_timeline(
         war_agg = pd.concat([non_dup, pd.DataFrame(dup_rows)], ignore_index=True)
     else:
         war_agg = preds[["mlbam_id", "prediction_year", "WAR"] + component_cols].copy()
-        war_agg["_tw_pit_share"] = 1.0
-        war_agg["WAR_batter"] = np.nan
-        war_agg["WAR_pitcher"] = np.nan
+        wb_col = "WAR_batter" if "WAR_batter" in preds.columns else ("WAR_bat" if "WAR_bat" in preds.columns else None)
+        wp_col = "WAR_pitcher" if "WAR_pitcher" in preds.columns else ("WAR_pit" if "WAR_pit" in preds.columns else None)
+        if wb_col and wp_col:
+            wb_s = pd.to_numeric(preds[wb_col], errors="coerce")
+            wp_s = pd.to_numeric(preds[wp_col], errors="coerce")
+            w_s = pd.to_numeric(preds["WAR"], errors="coerce")
+            tw_m = (wb_s > 0.5) & (wp_s > 0.5) & (w_s > 0.5)
+            war_agg["WAR_batter"] = np.where(tw_m, wb_s, np.nan)
+            war_agg["WAR_pitcher"] = np.where(tw_m, wp_s, np.nan)
+            war_agg["_tw_pit_share"] = np.where(
+                tw_m,
+                np.clip(wp_s / np.maximum(w_s, 0.5), 0.0, 1.0),
+                1.0,
+            )
+        else:
+            war_agg["_tw_pit_share"] = 1.0
+            war_agg["WAR_batter"] = np.nan
+            war_agg["WAR_pitcher"] = np.nan
 
     if "Age" in preds.columns:
         age_agg = preds.groupby(["mlbam_id", "prediction_year"], as_index=False)["Age"].first()

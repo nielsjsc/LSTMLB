@@ -336,7 +336,9 @@ def assemble_player_timeline(
             result.loc[miss_idx, "Age"] = base_age + (result.loc[miss_idx, "Year"] - base_yr)
 
     if "Position" in result.columns:
-        result["Position"] = result.groupby("mlbam_id")["Position"].bfill().ffill()
+        result["Position"] = result.groupby("mlbam_id")["Position"].transform(
+            lambda s: s.bfill().ffill()
+        )
 
     # Replace raw Status with Normalized_Status and drop temporary columns
     if "Normalized_Status" in result.columns:

@@ -619,9 +619,16 @@ def compute_surplus_for_snapshot(
             bw = float(bat_r["WAR"].iloc[0]) if not bat_r.empty else 0.0
             pw = float(pit_r["WAR"].iloc[0]) if not pit_r.empty else 0.0
             if bw > 0 and pw > 0:
-                base = grp.sort_values("WAR", ascending=False).iloc[0].copy()
+                base = pit_r.iloc[0].copy()
                 base["WAR"] = bw + pw
+                base["WAR_bat"] = bw
+                base["WAR_pit"] = pw
+                base["Position"] = "SP/DH"
+                base["player_role"] = "SP"
                 base["player_type"] = "two_way"
+                for _bc in ("PA", "Bat", "BsR", "Fld", "Pos", "Def"):
+                    if _bc in bat_r.columns and pd.notna(bat_r[_bc].iloc[0]):
+                        base[_bc] = bat_r[_bc].iloc[0]
             elif pw >= bw and not pit_r.empty:
                 base = pit_r.iloc[0].copy()
             else:
