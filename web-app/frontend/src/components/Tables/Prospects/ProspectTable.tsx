@@ -137,7 +137,9 @@ const ProspectsTable: React.FC<ProspectsTableProps> = ({
     switch (key) {
       case 'name': {
         const href = getPlayerHref(p);
-        const isLiveMlb = (p as unknown as { value_source?: string }).value_source === 'mlb';
+        const isLiveMlb =
+          (p as unknown as { value_source?: string }).value_source === 'mlb' ||
+          String((p as unknown as { level?: string }).level || '').toUpperCase() === 'MLB';
         return (
           <span className="inline-flex items-center gap-1.5">
             {href ? (

@@ -180,7 +180,7 @@ const CombinedFieldingTable: React.FC<CombinedFieldingTableProps> = ({
       season: 'Total',
       team: '',
       pos: '',
-      age: '',
+      age: null,
       g: sum('g'),
       gs: sum('gs'),
       inn: sum('inn'),

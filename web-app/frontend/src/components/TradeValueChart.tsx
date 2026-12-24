@@ -356,8 +356,12 @@ const TradeValueChart: React.FC<Props> = ({ data }) => {
     const allY: number[] = [];
     for (const d of sorted) {
       allY.push(getYVal(d));
-      if (metric === 'surplus' && showBand && d.valueP10 != null) allY.push(d.valueP10);
-      if (metric === 'surplus' && showBand && d.valueP90 != null) allY.push(d.valueP90);
+      if (metric === 'surplus' && showBand && d.valueP10 != null && isFinite(Number(d.valueP10))) {
+        allY.push(Number(d.valueP10));
+      }
+      if (metric === 'surplus' && showBand && d.valueP90 != null && isFinite(Number(d.valueP90))) {
+        allY.push(Number(d.valueP90));
+      }
     }
     let lo = Math.min(...allY);
     let hi = Math.max(...allY);
@@ -371,8 +375,8 @@ const TradeValueChart: React.FC<Props> = ({ data }) => {
     const niceSteps = [1, 2, 2.5, 5, 10];
     const step = mag * (niceSteps.find((n) => n * mag >= rawStep) ?? 10);
 
-    const niceMin = Math.floor((lo - rawRange * 0.06) / step) * step;
-    const niceMax = Math.ceil((hi + rawRange * 0.08) / step) * step;
+    const niceMin = Math.floor((lo - rawRange * 0.08) / step) * step;
+    const niceMax = Math.ceil((hi + rawRange * 0.10) / step) * step;
 
     const ticks: number[] = [];
     for (let t = niceMin; t <= niceMax + step * 0.01; t += step) {
@@ -771,15 +775,21 @@ const TradeValueChart: React.FC<Props> = ({ data }) => {
         )}
       </div>
 
-      {/* Main SVG Plot */}
+      {/* Main SVG Plot + Floating In-Chart Tooltip */}
+      <div className="relative mt-1">
       <svg
         width={dims.width}
         height={dims.height}
-        className="select-none overflow-visible mt-1"
+        className="select-none overflow-visible"
         onMouseLeave={() => {
           if (pinnedIdx == null) setHoverIdx(null);
         }}
       >
+        <defs>
+          <clipPath id="tvc-plot-clip">
+            <rect x={MARGIN.left} y={MARGIN.top} width={Math.max(1, plotW)} height={Math.max(1, plotH)} />
+          </clipPath>
+        </defs>
         {/* Subtle Prospect Era Background Shading */}
         {prospectBand && (
           <g>
@@ -838,9 +848,11 @@ const TradeValueChart: React.FC<Props> = ({ data }) => {
         })}
 
         {/* Optional P10–P90 Band */}
-        {bandPaths.map((bp, i) => (
-          <path key={`band-${i}`} d={bp} fill={INK_NAVY} fillOpacity={0.07} stroke="none" />
-        ))}
+        <g clipPath="url(#tvc-plot-clip)">
+          {bandPaths.map((bp, i) => (
+            <path key={`band-${i}`} d={bp} fill={INK_NAVY} fillOpacity={0.07} stroke="none" />
+          ))}
+        </g>
 
         {/* Prospect -> MLB Graduation Bridge */}
         {graduationBridges.map((br, i) => (
@@ -1029,6 +1041,53 @@ const TradeValueChart: React.FC<Props> = ({ data }) => {
           />
         ))}
       </svg>
+
+      {/* Floating In-Chart Cursor Tooltip */}
+      {hovered && (() => {
+        const ptX = x(hovered._fx);
+        const ptY = y(getYVal(hovered));
+        const flipLeft = ptX > dims.width * 0.62;
+        const leftPx = flipLeft
+          ? Math.max(MARGIN.left + 4, ptX - 188)
+          : Math.min(dims.width - 184, ptX + 12);
+        const topPx = Math.max(4, Math.min(dims.height - 84, ptY - 28));
+        return (
+          <div
+            className="pointer-events-none absolute z-20 w-[176px] rounded-sm border border-slate-200 bg-white/95 backdrop-blur-xs shadow-md px-2.5 py-1.5 text-[11px] leading-snug"
+            style={{ left: `${leftPx}px`, top: `${topPx}px` }}
+          >
+            <div className="flex items-center justify-between gap-1.5 text-[10px] font-mono text-slate-500">
+              <span>{fmtDateLabel(hovered.date, hovered.year)}</span>
+              {hovered.valueType === 'prospect' && (
+                <span className="uppercase text-[9px] font-semibold text-slate-400">MiLB</span>
+              )}
+            </div>
+            <div className="mt-0.5 flex items-baseline gap-1.5 font-mono font-bold text-slate-900 tabular-nums">
+              <span>
+                {metric === 'war'
+                  ? `${fmtWar(Number(hovered.projectedWar ?? 0))} WAR`
+                  : fmtDollarFull(hovered.value)}
+              </span>
+              {metric === 'surplus' && hoveredStepDelta != null && Math.abs(hoveredStepDelta) >= 500_000 && (
+                <span className={`text-[10px] font-semibold ${hoveredStepDelta > 0 ? 'text-gain' : 'text-loss'}`}>
+                  {fmtDollarFull(hoveredStepDelta, true)}
+                </span>
+              )}
+            </div>
+            {metric === 'surplus' && hovered.valueP10 != null && hovered.valueP90 != null && (
+              <div className="mt-0.5 text-[10px] font-mono text-slate-500 tabular-nums">
+                P10–P90: {fmtDollar(hovered.valueP10)} to {fmtDollar(hovered.valueP90)}
+              </div>
+            )}
+            {hovered.label && (
+              <div className="mt-0.5 text-[10px] text-slate-600 truncate" title={hovered.label}>
+                {hovered.label}
+              </div>
+            )}
+          </div>
+        );
+      })()}
+      </div>
     </div>
   );
 };

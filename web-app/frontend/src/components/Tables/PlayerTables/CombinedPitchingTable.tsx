@@ -39,6 +39,7 @@ interface CombinedPitchingTableProps {
   showCareerTotals?: boolean;
   hideXStats?: boolean;
   defaultSortDirection?: 'asc' | 'desc';
+  isSecondaryTwoWay?: boolean;
 }
 interface FormattedPitchingRow extends Record<string, any> {
   year: number;
@@ -68,6 +69,7 @@ const CombinedPitchingTable: React.FC<CombinedPitchingTableProps> = ({
   teamSplits,
   showCareerTotals = false,
   hideXStats = false,
+  isSecondaryTwoWay = false,
 }) => {
   const [showMinors, setShowMinors] = useState(false);
   const [expandedMilbYears, setExpandedMilbYears] = useState<Set<number>>(() => new Set());
@@ -175,8 +177,8 @@ const CombinedPitchingTable: React.FC<CombinedPitchingTableProps> = ({
         : null,
     proj_accuracy_prob: row.value?.proj_accuracy_prob ?? null,
     production_value: row.value.production_value,
-    salary_cost: (row.value as any).raw_salary_cost ?? row.value.salary_cost,
-    annual_surplus: row.value.annual_surplus,
+    salary_cost: isSecondaryTwoWay ? (null as any) : ((row.value as any).raw_salary_cost ?? row.value.salary_cost),
+    annual_surplus: isSecondaryTwoWay ? (null as any) : row.value.annual_surplus,
     status: row.status,
     ...row.pitching
   })) as FormattedPitchingRow[];
@@ -504,6 +506,11 @@ const CombinedPitchingTable: React.FC<CombinedPitchingTableProps> = ({
         </tbody>
       </table>
       </div>
+      {isSecondaryTwoWay && (
+        <p className="mt-1.5 text-[11px] text-slate-400">
+          Contract salary and combined annual surplus are accounted for in the Batting table above.
+        </p>
+      )}
     </div>
   );
 };

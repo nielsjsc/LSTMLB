@@ -64,6 +64,7 @@ const TeamPlayerList: React.FC<TeamPlayerListProps> = ({
   const [activeTab, setActiveTab] = useState<'mlb' | 'prospects'>('mlb');
   const [posFilter, setPosFilter] = useState<PosFilter>('ALL');
   const [sortMode, setSortMode] = useState<SortMode>('value');
+  const [prospectSortMode, setProspectSortMode] = useState<'value' | 'fv' | 'age'>('value');
   const [selectedSource, setSelectedSource] = useState<string>(sourceTeams[0] || '');
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -90,7 +91,11 @@ const TeamPlayerList: React.FC<TeamPlayerListProps> = ({
     .filter((p) => !usedAssetTokens.has(assetToken(p, true)))
     .filter((p) => matchesPosFilter(p.position, posFilter))
     .filter((p) => !foldedQuery || foldText(p.name).includes(foldedQuery))
-    .sort((a, b) => (b.trade_value || 0) - (a.trade_value || 0));
+    .sort((a, b) => {
+      if (prospectSortMode === 'fv') return (parseFloat(String(b.fv || 0)) || 0) - (parseFloat(String(a.fv || 0)) || 0);
+      if (prospectSortMode === 'age') return (a.age ?? 99) - (b.age ?? 99);
+      return (b.trade_value || 0) - (a.trade_value || 0);
+    });
 
   const packageSum =
     receivingAssets.reduce((sum, { asset }) => sum + (asset.trade_value ?? 0), 0) +
@@ -334,7 +339,7 @@ const TeamPlayerList: React.FC<TeamPlayerListProps> = ({
                 </button>
               ))}
             </div>
-            {activeTab === 'mlb' && (
+            {activeTab === 'mlb' ? (
               <select
                 value={sortMode}
                 onChange={(e) => setSortMode(e.target.value as SortMode)}
@@ -343,6 +348,16 @@ const TeamPlayerList: React.FC<TeamPlayerListProps> = ({
                 <option value="value">Sort: Surplus</option>
                 <option value="control">Sort: Control</option>
                 <option value="salary">Sort: Salary</option>
+              </select>
+            ) : (
+              <select
+                value={prospectSortMode}
+                onChange={(e) => setProspectSortMode(e.target.value as 'value' | 'fv' | 'age')}
+                className="text-[11px] bg-white border border-hairline px-1.5 py-0.5 text-slate-600 focus:outline-none focus:border-slate-400"
+              >
+                <option value="value">Sort: Value</option>
+                <option value="fv">Sort: FV Grade</option>
+                <option value="age">Sort: Youngest</option>
               </select>
             )}
           </div>

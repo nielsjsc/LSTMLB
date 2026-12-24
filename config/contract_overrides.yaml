@@ -51,6 +51,7 @@ players:
     salaries:
       2027: 3100000
     statuses:
+      2026: "Active"
       2027: "Active"
 
   - name: "Tony Gonsolin"

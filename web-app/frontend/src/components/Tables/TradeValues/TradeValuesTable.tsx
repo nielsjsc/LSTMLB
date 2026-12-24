@@ -126,7 +126,7 @@ const TradeValuesTable: React.FC<TradeValuesTableProps> = ({
         <table className="min-w-full border-collapse">
           <thead>
             <tr className="bg-slate-50 border-b border-slate-200">
-              <th className="pl-2.5 pr-1.5 py-2 text-right text-[10px] font-semibold text-slate-400 uppercase tracking-wider w-9">
+              <th className="pl-2 pr-1 py-2 text-right text-[10px] font-semibold text-slate-400 uppercase tracking-wider w-8">
                 #
               </th>
               {HEADERS.map((h) => {
@@ -142,7 +142,7 @@ const TradeValuesTable: React.FC<TradeValuesTableProps> = ({
                   <th
                     key={h.key}
                     onClick={() => h.sortable && onSort(h.key)}
-                    className={`px-2.5 py-2 text-[10px] font-semibold uppercase tracking-wider select-none whitespace-nowrap transition-colors ${
+                    className={`px-1.5 lg:px-2 py-2 text-[10px] font-semibold uppercase tracking-wider select-none whitespace-nowrap transition-colors ${
                       h.align === 'right' ? 'text-right' : 'text-left'
                     } ${isSticky ? 'sticky left-0 z-10 bg-slate-50 shadow-[1px_0_0_rgba(15,23,42,0.06)]' : ''} ${
                       h.sortable ? 'cursor-pointer hover:text-slate-900 hover:bg-slate-100/70' : ''
@@ -181,11 +181,11 @@ const TradeValuesTable: React.FC<TradeValuesTableProps> = ({
                     isEven ? 'bg-slate-50/40' : 'bg-white'
                   }`}
                 >
-                  <td className="pl-2.5 pr-1.5 py-1.5 text-right font-mono text-[11px] text-slate-400 tabular-nums">
+                  <td className="pl-2 pr-1 py-1.5 text-right font-mono text-[11px] text-slate-400 tabular-nums">
                     {rank}
                   </td>
                   <td
-                    className={`px-2.5 py-1.5 whitespace-nowrap font-medium sticky left-0 z-[1] shadow-[1px_0_0_rgba(15,23,42,0.06)] transition-colors ${
+                    className={`px-1.5 lg:px-2 py-1.5 whitespace-nowrap font-medium sticky left-0 z-[1] shadow-[1px_0_0_rgba(15,23,42,0.06)] transition-colors ${
                       isEven ? 'bg-[#FBFDFE]' : 'bg-white'
                     } group-hover:bg-slate-50`}
                   >
@@ -203,7 +203,7 @@ const TradeValuesTable: React.FC<TradeValuesTableProps> = ({
                       )}
                     </div>
                   </td>
-                  <td className="px-2.5 py-1.5 whitespace-nowrap text-xs font-medium text-slate-600">
+                  <td className="px-1.5 lg:px-2 py-1.5 whitespace-nowrap text-xs font-medium text-slate-600">
                     {p.team && p.team !== 'FA' ? (
                       <Link
                         to={`/teams/${p.team.toUpperCase()}`}
@@ -219,11 +219,11 @@ const TradeValuesTable: React.FC<TradeValuesTableProps> = ({
                       </span>
                     )}
                   </td>
-                  <td className="px-2.5 py-1.5 whitespace-nowrap text-slate-600">{p.position}</td>
-                  <td className="px-2.5 py-1.5 whitespace-nowrap text-right tabular-nums text-slate-600">
+                  <td className="px-1.5 lg:px-2 py-1.5 whitespace-nowrap text-slate-600">{p.position}</td>
+                  <td className="px-1.5 lg:px-2 py-1.5 whitespace-nowrap text-right tabular-nums text-slate-600">
                     {p.age != null ? Math.floor(p.age) : '—'}
                   </td>
-                  <td className="px-2.5 py-1.5 whitespace-nowrap text-right tabular-nums text-slate-700">
+                  <td className="px-1.5 lg:px-2 py-1.5 whitespace-nowrap text-right tabular-nums text-slate-700">
                     {isProspect ? (
                       <span className="font-mono text-[11px] font-medium text-slate-700">{fvLabel}</span>
                     ) : p.years_control != null ? (
@@ -232,10 +232,10 @@ const TradeValuesTable: React.FC<TradeValuesTableProps> = ({
                       '—'
                     )}
                   </td>
-                  <td className="px-2.5 py-1.5 whitespace-nowrap text-right tabular-nums text-slate-500">
+                  <td className="px-1.5 lg:px-2 py-1.5 whitespace-nowrap text-right tabular-nums text-slate-500">
                     {isProspect ? (p.eta ? `ETA ${p.eta}` : '—') : p.control_through || '—'}
                   </td>
-                  <td className="px-2.5 py-1.5 whitespace-nowrap text-right tabular-nums font-medium text-slate-900">
+                  <td className="px-1.5 lg:px-2 py-1.5 whitespace-nowrap text-right tabular-nums font-medium text-slate-900">
                     {isProspect ? (
                       <span className="text-slate-400">—</span>
                     ) : p.control_war != null ? (
@@ -244,19 +244,19 @@ const TradeValuesTable: React.FC<TradeValuesTableProps> = ({
                       '—'
                     )}
                   </td>
-                  <td className="px-2.5 py-1.5 whitespace-nowrap text-right tabular-nums text-slate-700">
+                  <td className="px-1.5 lg:px-2 py-1.5 whitespace-nowrap text-right tabular-nums text-slate-700">
                     {isProspect ? <span className="text-slate-400">—</span> : fmtMillions(p.control_production_value)}
                   </td>
-                  <td className="px-2.5 py-1.5 whitespace-nowrap text-right tabular-nums text-slate-600">
+                  <td className="px-1.5 lg:px-2 py-1.5 whitespace-nowrap text-right tabular-nums text-slate-600">
                     {isProspect ? <span className="text-slate-400">—</span> : fmtMillions(p.control_salary_cost)}
                   </td>
                   <td
-                    className={`px-2.5 py-1.5 whitespace-nowrap text-right tabular-nums font-semibold ${
+                    className={`px-1.5 lg:px-2 py-1.5 whitespace-nowrap text-right tabular-nums font-semibold ${
                       isNeg ? 'text-loss' : 'text-slate-900'
                     }`}
                   >
-                    <div className="inline-flex items-center justify-end gap-2">
-                      <div className="w-12 h-1.5 bg-slate-100 rounded-[1px] overflow-hidden hidden lg:block">
+                    <div className="inline-flex items-center justify-end gap-1.5">
+                      <div className="w-10 h-1.5 bg-slate-100 rounded-[1px] overflow-hidden hidden xl:block">
                         <div
                           className={`h-full rounded-[1px] ${isNeg ? 'bg-loss/80' : 'bg-gain/80'}`}
                           style={{ width: `${barPct}%` }}
@@ -266,7 +266,7 @@ const TradeValuesTable: React.FC<TradeValuesTableProps> = ({
                     </div>
                   </td>
                   <td
-                    className={`px-2.5 py-1.5 whitespace-nowrap text-right tabular-nums text-[11px] ${
+                    className={`px-1.5 lg:px-2 py-1.5 whitespace-nowrap text-right tabular-nums text-[11px] ${
                       p.trade_value_p10 != null && p.trade_value_p10 < 0
                         ? 'text-loss/80'
                         : 'text-slate-600'
@@ -275,7 +275,7 @@ const TradeValuesTable: React.FC<TradeValuesTableProps> = ({
                     {fmtMillions(p.trade_value_p10, true)}
                   </td>
                   <td
-                    className={`px-2.5 py-1.5 pr-3 whitespace-nowrap text-right tabular-nums text-[11px] ${
+                    className={`px-1.5 lg:px-2 pr-2.5 py-1.5 whitespace-nowrap text-right tabular-nums text-[11px] ${
                       p.trade_value_p90 != null && p.trade_value_p90 < 0
                         ? 'text-loss/80'
                         : 'text-slate-600'

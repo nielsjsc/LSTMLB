@@ -374,6 +374,56 @@ def export_value_data(
                 if _sc in export_df.columns:
                     export_df.loc[_zero_ctrl, _sc] = 0.0
 
+    # ── Zero-projection 40-man pre-debut prospects & pre-arb floor ──
+    # Players who entered via Spotrac 40-man with 0 MLB history and 0 WAR projections:
+    #   1. If they have an active CURRENT_YEAR row in prospect_values.csv, drop them
+    #      from player_values_complete.csv so `prospects` owns their canonical FV value
+    #      (no negative-TV shadowing or TeamHub double-counting).
+    #   2. Otherwise, if Pre-Arb, floor non-guaranteed trade_value/quantiles at $0.0
+    #      (clubs can option/DFA a pre-arb depth player for free).
+    if {"year", "mlbam_id", "war", "trade_value"}.issubset(export_df.columns):
+        _hist_mlb_ids = set(
+            export_df.loc[
+                (export_df["year"] < _CUR_YR) & (export_df["war"].notna()),
+                "mlbam_id",
+            ]
+        )
+        _fut_rows = export_df[export_df["year"] >= _CUR_YR]
+        _has_proj_ids = set(
+            _fut_rows.loc[_fut_rows["war"].notna() & (_fut_rows["war"].abs() > 1e-6), "mlbam_id"]
+        )
+        _zero_proj_ids = set(_fut_rows["mlbam_id"].unique()) - _has_proj_ids - _hist_mlb_ids
+        if _zero_proj_ids:
+            from engine.paths import PROSPECT_VALUES_CSV
+            _cur_prospect_ids: set[int] = set()
+            if PROSPECT_VALUES_CSV.exists():
+                try:
+                    _pv_df = pd.read_csv(PROSPECT_VALUES_CSV, usecols=["mlbam_id", "year"], low_memory=False)
+                    _cur_prospect_ids = set(
+                        _pv_df.loc[_pv_df["year"] == _CUR_YR, "mlbam_id"].dropna().astype(int)
+                    )
+                except Exception as _exc:
+                    logger.warning("Could not load prospect_values.csv for zero-proj filter: %s", _exc)
+
+            _drop_prosp_ids = _zero_proj_ids & _cur_prospect_ids
+            if _drop_prosp_ids:
+                export_df = export_df[~export_df["mlbam_id"].isin(_drop_prosp_ids)].copy()
+                logger.info(
+                    "Excluded %d zero-projection pre-debut 40-man prospects from players export (canonical FV owned by prospects table)",
+                    len(_drop_prosp_ids),
+                )
+
+            _depth_ids = _zero_proj_ids - _drop_prosp_ids
+            if _depth_ids:
+                _depth_prearb = (
+                    export_df["mlbam_id"].isin(_depth_ids)
+                    & (export_df["year"] >= _CUR_YR)
+                    & (export_df["status"].astype(str) == "Pre-Arb")
+                )
+                for _zc in ("trade_value", "trade_value_p10", "trade_value_p50", "trade_value_p90"):
+                    if _zc in export_df.columns:
+                        export_df.loc[_depth_prearb & (export_df[_zc] < 0), _zc] = 0.0
+
     for col in ("production_value", "salary_cost", "annual_surplus"):
         if col in export_df.columns:
             export_df[col] = pd.to_numeric(export_df[col], errors="coerce").round(2)

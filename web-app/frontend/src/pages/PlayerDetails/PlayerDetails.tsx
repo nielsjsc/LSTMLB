@@ -1681,6 +1681,7 @@ const PlayerDetails: React.FC = () => {
                     teamSplits={teamSplits?.pitching}
                     showCareerTotals
                     defaultSortDirection="desc"
+                    isSecondaryTwoWay={hasBattingBlock && !pitchingFirst}
                   />
                 </CollapsibleSection>
               )}
@@ -1695,6 +1696,7 @@ const PlayerDetails: React.FC = () => {
                     data={projectedPitching}
                     hideXStats
                     defaultSortDirection="asc"
+                    isSecondaryTwoWay={hasBattingBlock && !pitchingFirst}
                   />
                 </CollapsibleSection>
               )}

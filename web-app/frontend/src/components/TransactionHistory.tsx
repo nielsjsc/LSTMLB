@@ -32,6 +32,16 @@ function formatYear(dateStr: string): string {
   return dateStr.slice(0, 4);
 }
 
+function fixArticleGrammar(text: string): string {
+  // Normalize Spotrac's "an 10 year..." -> "a 10 year...", preserving "an" before
+  // vowel-sound numbers (8, 11, 18, 80-89).
+  return text.replace(/\b([Aa])n (\d+)\b/g, (match, aChar, numStr) => {
+    const n = Number(numStr);
+    const vowelNum = n === 8 || n === 11 || n === 18 || (n >= 80 && n <= 89);
+    return vowelNum ? match : `${aChar} ${numStr}`;
+  });
+}
+
 /** Render description with player names as hyperlinks */
 function DescriptionWithLinks({
   description,
@@ -40,8 +50,9 @@ function DescriptionWithLinks({
   description: string;
   linkedPlayers: Transaction['linkedPlayers'];
 }) {
+  const cleanDesc = fixArticleGrammar(description);
   if (!linkedPlayers.length) {
-    return <span>{description}</span>;
+    return <span>{cleanDesc}</span>;
   }
 
   // Sort by position in string (longest name first to avoid partial matches)
@@ -56,7 +67,7 @@ function DescriptionWithLinks({
   for (const p of sorted) {
     let searchFrom = 0;
     while (true) {
-      const idx = description.indexOf(p.name, searchFrom);
+      const idx = cleanDesc.indexOf(p.name, searchFrom);
       if (idx === -1) break;
       // Check for overlap with existing markers
       const overlaps = markers.some(
@@ -75,13 +86,13 @@ function DescriptionWithLinks({
   let cursor = 0;
   for (const m of markers) {
     if (m.start > cursor) {
-      segments.push({ type: 'text', value: description.slice(cursor, m.start) });
+      segments.push({ type: 'text', value: cleanDesc.slice(cursor, m.start) });
     }
     segments.push({ type: 'link', name: m.name, id: m.id });
     cursor = m.end;
   }
-  if (cursor < description.length) {
-    segments.push({ type: 'text', value: description.slice(cursor) });
+  if (cursor < cleanDesc.length) {
+    segments.push({ type: 'text', value: cleanDesc.slice(cursor) });
   }
 
   return (

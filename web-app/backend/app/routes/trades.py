@@ -1613,26 +1613,33 @@ def _compute_confidence_and_featured(trades: List[Dict[str, Any]], db=None) -> N
         else:
             trade["evaluation_confidence"] = "early"
 
-        is_notable = False
-        for side in trade.get("sides", []):
-            for p in side.get("players_received", []):
-                if p.get("is_cash") or p.get("is_ptbnl") or p.get("is_draft_pick"):
-                    continue
-                has_mlb_actual = (int(p.get("seasons_with_team") or 0) > 0) or (abs(float(p.get("war_with_team") or 0)) > 0.01)
-                mid = p.get("mlb_id")
-                mid_int = int(mid) if mid else None
-                in_mlb_hist = bool(mid_int and mid_int in mlb_hist_ids)
-                t100 = p.get("prospect_top_100")
-                is_t100 = (
-                    (t100 is True)
-                    or (isinstance(t100, (int, float)) and 1 <= t100 <= 100)
-                    or bool(mid_int and ((trade_year, mid_int) in hist_t100_pairs or (trade_year + 1, mid_int) in hist_t100_pairs))
-                )
-                if has_mlb_actual or in_mlb_hist or is_t100:
-                    is_notable = True
+        total_w = abs(float(trade.get("total_trade_war") or 0))
+        proj_w = abs(float(trade.get("projected_total_war") or 0))
+        is_notable = (total_w >= 2.0) or (proj_w >= 5.0)
+        if not is_notable:
+            for side in trade.get("sides", []):
+                for p in side.get("players_received", []):
+                    if p.get("is_cash") or p.get("is_ptbnl") or p.get("is_draft_pick"):
+                        continue
+                    mid = p.get("mlb_id")
+                    mid_int = int(mid) if mid else None
+                    t100 = p.get("prospect_top_100")
+                    is_t100 = (
+                        (t100 is True)
+                        or (isinstance(t100, (int, float)) and 1 <= t100 <= 100)
+                        or bool(mid_int and ((trade_year, mid_int) in hist_t100_pairs or (trade_year + 1, mid_int) in hist_t100_pairs))
+                    )
+                    max_val = max(
+                        abs(float(p.get("cumulative_value") or 0)),
+                        abs(float(p.get("forward_trade_value") or 0)),
+                        abs(float(p.get("surplus") or 0)),
+                        abs(float(p.get("prospect_value") or 0)),
+                    )
+                    if is_t100 or max_val >= 5_000_000.0:
+                        is_notable = True
+                        break
+                if is_notable:
                     break
-            if is_notable:
-                break
         trade["is_featured"] = is_notable
 
     featured_count = sum(1 for t in trades if t.get("is_featured"))

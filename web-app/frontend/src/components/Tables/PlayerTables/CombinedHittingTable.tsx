@@ -447,7 +447,7 @@ const CombinedHittingTable: React.FC<CombinedHittingTableProps> = ({
               return (
                 <th
                   key={header.key}
-                  className={`px-1.5 py-2 text-[10px] font-semibold text-slate-500 uppercase tracking-tight select-none whitespace-nowrap ${
+                  className={`px-1 py-1.5 text-[10px] font-semibold text-slate-500 uppercase tracking-tight select-none whitespace-nowrap ${
                     left ? 'text-left' : 'text-right'
                   } ${isYear ? 'sticky left-0 z-20 bg-slate-50 shadow-[1px_0_0_rgba(0,0,0,0.06)]' : ''}`}
                 >
@@ -509,7 +509,7 @@ const CombinedHittingTable: React.FC<CombinedHittingTableProps> = ({
                 return (
                   <td
                     key={header.key}
-                    className={`px-1.5 ${isSplit ? 'py-1' : 'py-1.5'} whitespace-nowrap ${
+                    className={`px-1 ${isSplit ? 'py-1' : 'py-1.5'} whitespace-nowrap text-[11px] ${
                       left ? 'text-left' : 'text-right tabular-nums'
                     } ${
                       isMilb

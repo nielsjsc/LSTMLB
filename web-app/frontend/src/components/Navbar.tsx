@@ -61,14 +61,14 @@ const Navbar = () => {
           </Link>
 
           {/* Desktop Navigation — flush bottom-bordered tabs */}
-          <div className="hidden md:flex items-stretch h-full ml-7 gap-1">
+          <div className="hidden md:flex items-stretch h-full ml-4 xl:ml-6 gap-0.5 xl:gap-1 shrink-0">
             {navLinks.map(({ to, label, matchPrefix }) => {
               const isActive = checkActive(to, matchPrefix);
               return (
                 <Link
                   key={to}
                   to={to}
-                  className={`relative flex items-center px-3 text-[13px] font-medium transition-colors ${
+                  className={`relative flex items-center px-2 xl:px-3 text-[13px] font-medium whitespace-nowrap shrink-0 transition-colors ${
                     isActive
                       ? 'text-white'
                       : 'text-slate-300 hover:text-white'
@@ -84,8 +84,8 @@ const Navbar = () => {
           </div>
 
           {/* Desktop Search */}
-          <div className="hidden md:flex flex-1 justify-end ml-4">
-            <div className="w-full max-w-[240px]">
+          <div className="hidden md:flex flex-1 justify-end ml-3 xl:ml-4 min-w-[200px]">
+            <div className="w-full min-w-[200px] max-w-[250px]">
               <PlayerSearch enableShortcut />
             </div>
           </div>
