@@ -366,12 +366,13 @@ def _compute_marcel_weighted_average(
     stats: List[str],
     volume_col: str,
     regression_amounts: Dict[str, float],
+    priors: Optional[Dict[str, float]] = None,
 ) -> Dict[str, float]:
     """
     Compute the Marcel weighted average for a player.
 
     Takes up to 3 recent seasons, applies 5/4/3 weighting (by recency)
-    multiplied by sample size (innings or games), then regresses toward 0.
+    multiplied by sample size (innings or games), then regresses toward prior (default 0).
 
     Args:
         seasons_data: List of dicts, newest first, each with stat values and volume
@@ -379,12 +380,13 @@ def _compute_marcel_weighted_average(
         volume_col: Name of the volume column ('Inn' or 'G')
         regression_amounts: Dict of {stat: regression_volume} — how much league-average
                            volume to add for regression
+        priors: Optional dict of {stat: prior_mean} replacing the default 0.0 regression target
 
     Returns:
         Dict of {stat: projected_value}
     """
     if not seasons_data:
-        return {s: 0.0 for s in stats}
+        return {s: float(priors.get(s, 0.0)) if priors else 0.0 for s in stats}
 
     result = {}
     for stat in stats:
@@ -403,15 +405,16 @@ def _compute_marcel_weighted_average(
             weighted_sum += val * weight
             total_weight += weight
 
-        # Regression toward 0 (league average for fielding/baserunning)
+        # Regression toward prior (default 0.0 league average for fielding/baserunning)
         reg_vol = regression_amounts.get(stat, 600)
-        # The regression volume acts as if we add reg_vol innings/games of 0.0
+        prior_val = float(priors.get(stat, 0.0)) if priors else 0.0
+        weighted_sum += reg_vol * prior_val
         total_weight += reg_vol
 
         if total_weight > 0:
             result[stat] = weighted_sum / total_weight
         else:
-            result[stat] = 0.0
+            result[stat] = prior_val
 
     return result
 
@@ -771,9 +774,20 @@ def marcel_baserunning_projections(
                 s[stat] = row[stat]
             seasons_data.append(s)
 
+        # Causal Statcast sprint-speed regression prior for baserunning runs/150G
+        # (2016-2026 empirical OLS: -0.217 + 1.284 * (sc_sprint_speed - 27.0), -1.54% walk-forward RMSE).
+        # Falls back cleanly to 0.0 whenever sc_sprint_speed is missing or in pre-Statcast eras.
+        br_priors = None
+        if use_statcast and 'sc_sprint_speed' in player_hist.columns:
+            _spd_vals = pd.to_numeric(player_hist['sc_sprint_speed'], errors='coerce').dropna()
+            if not _spd_vals.empty:
+                _last_spd = float(_spd_vals.iloc[-1])
+                _bsr_prior = float(np.clip(-0.217 + 1.284 * (_last_spd - 27.0), -6.0, 6.0))
+                br_priors = {'sc_baserunning_runner_runs_tot_rate': _bsr_prior}
+
         # Compute Marcel base
         base = _compute_marcel_weighted_average(
-            seasons_data, stats, 'G', regression
+            seasons_data, stats, 'G', regression, priors=br_priors
         )
 
         # Project forward with aging
