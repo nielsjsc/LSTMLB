@@ -96,6 +96,7 @@ const TeamDetail = ({ teamCode }: { teamCode: string }) => {
 
   const { data: mlbData, isFetching: mlbLoading } = useTradeValues({
     team: codeUpper,
+    level: 'mlb',
     page: 1,
     pageSize: 100,
     sortBy: 'trade_value',
@@ -336,10 +337,16 @@ const TeamDetail = ({ teamCode }: { teamCode: string }) => {
                           {p.age != null ? Math.round(p.age) : '—'}
                         </td>
                         <td className="px-3 py-2 text-right tabular-nums text-slate-600">
-                          {p.years_control}y
+                          {p.is_prospect
+                            ? p.fv
+                              ? `FV ${p.fv}${p.top_100 ? ` · #${p.top_100}` : ''}`
+                              : 'MiLB'
+                            : p.years_control != null
+                            ? `${p.years_control}y`
+                            : '—'}
                         </td>
                         <td className="px-3 py-2 text-right tabular-nums font-medium text-slate-900">
-                          {p.control_war.toFixed(1)}
+                          {p.control_war != null ? p.control_war.toFixed(1) : '—'}
                         </td>
                         <td className="px-3 py-2 text-right tabular-nums text-slate-700">
                           {fmtM(p.control_production_value)}

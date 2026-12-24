@@ -89,6 +89,7 @@ export function useProspects(params: {
 // ── Trade Value Rankings ─────────────────────────────────────────────────────
 
 export function useTradeValues(params: {
+  level?: 'all' | 'mlb' | 'prospects';
   team?: string;
   position?: string;
   playerType?: 'hitter' | 'pitcher';
@@ -104,6 +105,7 @@ export function useTradeValues(params: {
     queryKey: ['tradeValues', params] as const,
     queryFn: () =>
       getTradeValueRankings({
+        level: params.level ?? 'all',
         team: params.team,
         position: params.position,
         playerType: params.playerType,

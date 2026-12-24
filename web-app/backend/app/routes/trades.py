@@ -300,9 +300,40 @@ async def get_all_prospects(
     return {"players": result["players"]}
 
 
+def _matches_position_filter(pos_str: Optional[str], role_str: Optional[str], target_pos: str) -> bool:
+    """Match MLB or prospect positions (including slash combos and LHP/RHP -> SP/RP via role)."""
+    t = target_pos.upper().strip()
+    pos_u = (pos_str or "").upper().strip()
+    role_u = (role_str or "").upper().strip()
+    tokens = [tok.strip() for tok in pos_u.split("/") if tok.strip()]
+
+    if t == "OF":
+        return any(tok in ("OF", "LF", "CF", "RF") for tok in tokens)
+    if t in ("SP", "RP"):
+        if role_u == t:
+            return True
+        return t in tokens
+    return t in tokens
+
+
+def _matches_age_filter(age_val: Optional[float], op: Optional[str], target: Optional[int]) -> bool:
+    if target is None or not op:
+        return True
+    if age_val is None:
+        return False
+    if op == ">=":
+        return float(age_val) >= target
+    if op == "<=":
+        return float(age_val) <= target
+    if op == "=":
+        return int(float(age_val)) == target
+    return True
+
+
 @router.get("/trade-val-rank")
 def get_trade_value_rankings(
     db: Session = Depends(get_db),
+    level: str = Query("all", pattern="^(all|mlb|prospects)$"),
     team: Optional[str] = None,
     position: Optional[str] = None,
     player_type: Optional[str] = None,
@@ -320,110 +351,204 @@ def get_trade_value_rankings(
     sort_direction: str = Query("desc", pattern="^(asc|desc)$"),
 ):
     try:
-        query = db.query(Player).filter(
-            Player.year == CURRENT_YEAR,
-            Player.projection_type == "ros",
-            Player.trade_value.isnot(None),
+        from app.database import fold_text
+
+        search_folded = fold_text(search.strip()) if (search and search.strip()) else None
+        team_upper = team.upper().strip() if team else None
+
+        # Always collect active MLB mlbam_ids first so strict 1-row-per-mlbam_id
+        # deduplication matches the Trade Simulator regardless of `level` filter.
+        mlb_rows_all = (
+            db.query(Player)
+            .filter(
+                Player.year == CURRENT_YEAR,
+                Player.projection_type == "ros",
+                Player.trade_value.isnot(None),
+            )
+            .all()
         )
+        mlb_ids: set[int] = {int(p.mlbam_id) for p in mlb_rows_all if p.mlbam_id is not None}
 
-        if search and search.strip():
-            from app.database import fold_text
-            query = query.filter(func.FOLD_TEXT(Player.name).like(f"%{fold_text(search.strip())}%"))
+        combined: List[Dict[str, Any]] = []
 
-        if player_type == "hitter":
-            query = query.filter(
-                or_(Player.war_bat.isnot(None), ~Player.position.in_(["SP", "RP", "P", "CL"]))
+        if level in ("all", "mlb"):
+            seen_mlb: set[int] = set()
+            for p in mlb_rows_all:
+                mid = int(p.mlbam_id) if p.mlbam_id is not None else None
+                if mid is not None:
+                    if mid in seen_mlb:
+                        continue
+                    seen_mlb.add(mid)
+
+                if search_folded and search_folded not in fold_text(p.name or ""):
+                    continue
+
+                is_pit = (p.war_pit is not None) or ((p.position or "").upper() in ("SP", "RP", "P", "CL"))
+                is_hit = (p.war_bat is not None) or ((p.position or "").upper() not in ("SP", "RP", "P", "CL"))
+                if player_type == "hitter" and not is_hit:
+                    continue
+                if player_type == "pitcher" and not is_pit:
+                    continue
+
+                yc = p.years_control
+                if control == "rental" and yc != 1:
+                    continue
+                if control == "2plus" and (yc is None or yc < 2):
+                    continue
+                if control == "4plus" and (yc is None or yc < 4):
+                    continue
+                if control == "6plus" and (yc is None or yc < 6):
+                    continue
+
+                tv = p.trade_value
+                if surplus == "positive" and (tv is None or tv <= 0):
+                    continue
+                if surplus == "negative" and (tv is None or tv >= 0):
+                    continue
+
+                p_team = (p.team or "FA").upper()
+                if team_upper and p_team != team_upper:
+                    continue
+
+                if position and not _matches_position_filter(p.position, p.player_role, position):
+                    continue
+
+                if not _matches_age_filter(p.age, age_operator, age_value):
+                    continue
+
+                combined.append({
+                    "id": p.mlbam_id,
+                    "mlbam_id": p.mlbam_id,
+                    "name": p.name,
+                    "team": p.team,
+                    "position": p.position,
+                    "player_role": p.player_role,
+                    "age": p.age,
+                    "trade_value": p.trade_value,
+                    "trade_value_p10": p.trade_value_p10,
+                    "trade_value_p50": p.trade_value_p50,
+                    "trade_value_p90": p.trade_value_p90,
+                    "control_war": p.control_war,
+                    "avg_war": p.avg_war,
+                    "control_salary_cost": p.control_salary_cost,
+                    "avg_salary_cost": p.avg_salary_cost,
+                    "control_production_value": p.control_production_value,
+                    "control_surplus": p.control_surplus,
+                    "control_through": p.control_through,
+                    "years_control": p.years_control,
+                    "projected_15yr_war": p.projected_15yr_war,
+                    "projected_15yr_value": p.projected_15yr_value,
+                    "past_career_war": p.past_career_war,
+                    "past_career_value": p.past_career_value,
+                    "asset_type": "mlb",
+                    "is_prospect": False,
+                    "fv": None,
+                    "top_100": None,
+                    "org_rank": None,
+                    "eta": None,
+                    "prospect_level": None,
+                })
+
+        if level in ("all", "prospects") and not control:
+            # Pre-debut prospects (`has_mlb == False`, excluding any mlbam_id already in MLB pool)
+            pros_rows = (
+                db.query(Prospect)
+                .filter(
+                    Prospect.year == PROSPECT_DEFAULT_YEAR,
+                    Prospect.has_mlb == False,  # noqa: E712
+                    Prospect.trade_value.isnot(None),
+                    Prospect.trade_value > 0,
+                )
+                .order_by(desc(Prospect.trade_value))
+                .all()
             )
-        elif player_type == "pitcher":
-            query = query.filter(
-                or_(Player.war_pit.isnot(None), Player.position.in_(["SP", "RP", "P", "CL"]))
-            )
+            seen_pros: set[int] = set()
+            for pr in pros_rows:
+                mid = int(pr.mlbam_id) if pr.mlbam_id is not None else None
+                if mid is not None:
+                    if mid in mlb_ids or mid in seen_pros:
+                        continue
+                    seen_pros.add(mid)
 
-        if control == "rental":
-            query = query.filter(Player.years_control == 1)
-        elif control == "2plus":
-            query = query.filter(Player.years_control >= 2)
-        elif control == "4plus":
-            query = query.filter(Player.years_control >= 4)
-        elif control == "6plus":
-            query = query.filter(Player.years_control >= 6)
+                if search_folded and search_folded not in fold_text(pr.name or ""):
+                    continue
 
-        if surplus == "positive":
-            query = query.filter(Player.trade_value > 0)
-        elif surplus == "negative":
-            query = query.filter(Player.trade_value < 0)
+                pos_l = (pr.position or "").lower()
+                is_pit = (pr.player_role in ("SP", "RP")) or ("p" in pos_l)
+                if player_type == "hitter" and is_pit:
+                    continue
+                if player_type == "pitcher" and not is_pit:
+                    continue
 
-        if team:
-            if team.upper() == "FA":
-                query = query.filter(Player.team == "FA")
-            else:
-                query = query.filter(func.upper(Player.team) == team.upper())
+                tv = pr.trade_value
+                if surplus == "positive" and (tv is None or tv <= 0):
+                    continue
+                if surplus == "negative" and (tv is None or tv >= 0):
+                    continue
 
-        if position:
-            if position == "OF":
-                query = query.filter(or_(
-                    Player.position.in_(["LF", "CF", "RF"]),
-                    Player.position.like("%/LF%"),
-                    Player.position.like("%/CF%"),
-                    Player.position.like("%/RF%"),
-                    Player.position.like("LF/%"),
-                    Player.position.like("CF/%"),
-                    Player.position.like("RF/%"),
-                ))
-            else:
-                query = query.filter(or_(
-                    Player.position == position,
-                    Player.position.like(f"{position}/%"),
-                    Player.position.like(f"%/{position}"),
-                ))
+                p_org = (pr.org or "").upper()
+                if team_upper and p_org != team_upper:
+                    continue
 
-        if age_value is not None and age_operator:
-            if age_operator == ">=":
-                query = query.filter(Player.age >= age_value)
-            elif age_operator == "<=":
-                query = query.filter(Player.age <= age_value)
-            elif age_operator == "=":
-                query = query.filter(Player.age == age_value)
+                if position and not _matches_position_filter(pr.position, pr.player_role, position):
+                    continue
 
-        sort_column = getattr(Player, sort_by)
-        query = query.order_by(desc(sort_column) if sort_direction == "desc" else asc(sort_column))
+                if not _matches_age_filter(pr.age, age_operator, age_value):
+                    continue
 
-        total_count = query.count()
-        players = query.offset((page - 1) * page_size).limit(page_size).all()
+                combined.append({
+                    "id": pr.mlbam_id or pr.id,
+                    "mlbam_id": pr.mlbam_id,
+                    "name": pr.name,
+                    "team": pr.org,
+                    "position": pr.position,
+                    "player_role": pr.player_role,
+                    "age": int(pr.age) if pr.age is not None else None,
+                    "trade_value": pr.trade_value,
+                    "trade_value_p10": pr.trade_value_p10,
+                    "trade_value_p50": pr.trade_value_p50,
+                    "trade_value_p90": pr.trade_value_p90,
+                    "control_war": None,
+                    "avg_war": None,
+                    "control_salary_cost": None,
+                    "avg_salary_cost": None,
+                    "control_production_value": None,
+                    "control_surplus": None,
+                    "control_through": None,
+                    "years_control": None,
+                    "projected_15yr_war": None,
+                    "projected_15yr_value": None,
+                    "past_career_war": None,
+                    "past_career_value": None,
+                    "asset_type": "prospect",
+                    "is_prospect": True,
+                    "fv": pr.fv,
+                    "top_100": int(pr.top_100) if pr.top_100 is not None else None,
+                    "org_rank": int(pr.org_rank) if pr.org_rank is not None else None,
+                    "eta": int(pr.eta) if pr.eta is not None else None,
+                    "prospect_level": pr.level,
+                })
 
-        results = [
-            {
-                "id": p.mlbam_id,
-                "mlbam_id": p.mlbam_id,
-                "name": p.name,
-                "team": p.team,
-                "position": p.position,
-                "player_role": p.player_role,
-                "age": p.age,
-                "trade_value": p.trade_value,
-                "trade_value_p10": p.trade_value_p10,
-                "trade_value_p50": p.trade_value_p50,
-                "trade_value_p90": p.trade_value_p90,
-                "control_war": p.control_war,
-                "avg_war": p.avg_war,
-                "control_salary_cost": p.control_salary_cost,
-                "avg_salary_cost": p.avg_salary_cost,
-                "control_production_value": p.control_production_value,
-                "control_surplus": p.control_surplus,
-                "control_through": p.control_through,
-                "years_control": p.years_control,
-                "projected_15yr_war": p.projected_15yr_war,
-                "projected_15yr_value": p.projected_15yr_value,
-                "past_career_war": p.past_career_war,
-                "past_career_value": p.past_career_value,
-            }
-            for p in players
-        ]
+        # Sort with nulls ALWAYS last regardless of asc/desc
+        reverse = sort_direction == "desc"
+        non_null = [r for r in combined if r.get(sort_by) is not None]
+        is_null = [r for r in combined if r.get(sort_by) is None]
+
+        if sort_by in ("name", "team", "position"):
+            non_null.sort(key=lambda r: (str(r.get(sort_by) or "").lower(), -(r.get("trade_value") or 0)), reverse=reverse)
+        else:
+            non_null.sort(key=lambda r: (float(r.get(sort_by) or 0), float(r.get("trade_value") or 0)), reverse=reverse)
+        is_null.sort(key=lambda r: float(r.get("trade_value") or 0), reverse=True)
+
+        ordered = non_null + is_null
+        total_count = len(ordered)
+        start = (page - 1) * page_size
+        results = ordered[start : start + page_size]
 
         return {
             "players": results,
             "total_count": total_count,
-            "total_pages": (total_count + page_size - 1) // page_size,
+            "total_pages": (total_count + page_size - 1) // page_size if total_count > 0 else 0,
             "current_page": page,
         }
 

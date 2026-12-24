@@ -19,6 +19,9 @@ const PAGE_SIZE = 50;
 const TradeValues = () => {
   const [searchParams, setSearchParams] = useSearchParams();
 
+  const rawLevel = searchParams.get('level');
+  const level: 'all' | 'mlb' | 'prospects' =
+    rawLevel === 'mlb' || rawLevel === 'prospects' ? rawLevel : 'all';
   const team = searchParams.get('team') || undefined;
   const rawType = searchParams.get('type');
   const playerType: 'hitter' | 'pitcher' | undefined =
@@ -79,7 +82,8 @@ const TradeValues = () => {
   };
 
   const hasFilters = Boolean(
-    team ||
+    level !== 'all' ||
+      team ||
       playerType ||
       position ||
       control ||
@@ -98,6 +102,7 @@ const TradeValues = () => {
     playerType === 'hitter' ? HITTER_POS : playerType === 'pitcher' ? PITCHER_POS : ALL_POS;
 
   const { data, isFetching: loading, error } = useTradeValues({
+    level,
     team,
     position,
     playerType,
@@ -117,17 +122,55 @@ const TradeValues = () => {
         <div className="max-w-7xl mx-auto px-4 sm:px-6 pt-5 pb-4">
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 mb-3.5">
             <h1 className="text-2xl sm:text-[28px] font-extrabold text-slate-900 tracking-tight font-display leading-none">
-              MLB Trade Values
+              Trade Values
             </h1>
             {data && (
               <div className="text-xs text-slate-500 tabular-nums shrink-0">
-                {loading ? 'Updating…' : `${data.total_count.toLocaleString()} players`}
+                {loading
+                  ? 'Updating…'
+                  : `${data.total_count.toLocaleString()} ${
+                      level === 'prospects'
+                        ? data.total_count === 1
+                          ? 'prospect'
+                          : 'prospects'
+                        : data.total_count === 1
+                        ? 'player'
+                        : 'players'
+                    }`}
               </div>
             )}
           </div>
 
-          {/* Filter Row 1: Type, Search, Team, Control Window, Surplus */}
+          {/* Filter Row 1: Level, Type, Search, Team, Control Window, Surplus */}
           <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex rounded-sm border border-slate-300 bg-white p-0.5">
+              {(
+                [
+                  { id: 'all', label: 'All' },
+                  { id: 'mlb', label: 'MLB' },
+                  { id: 'prospects', label: 'Prospects' },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  onClick={() =>
+                    updateParams({
+                      level: opt.id === 'all' ? undefined : opt.id,
+                      ctrl: opt.id === 'prospects' ? undefined : control,
+                      page: undefined,
+                    })
+                  }
+                  className={`px-2.5 py-1 rounded-sm text-xs font-semibold transition-colors ${
+                    level === opt.id
+                      ? 'bg-navy-700 text-white'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+
             <div className="inline-flex rounded-sm border border-slate-300 bg-white p-0.5">
               {(
                 [
@@ -269,6 +312,7 @@ const TradeValues = () => {
         {data && (
           <TradeValuesTable
             data={data}
+            level={level}
             currentPage={page}
             pageSize={PAGE_SIZE}
             totalPages={data.total_pages}

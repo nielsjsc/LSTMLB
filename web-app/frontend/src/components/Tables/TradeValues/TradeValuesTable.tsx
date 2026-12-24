@@ -6,6 +6,7 @@ import TeamLogo from '../../TeamLogo';
 
 interface TradeValuesTableProps {
   data: TradeValueRankingsResponse;
+  level?: 'all' | 'mlb' | 'prospects';
   currentPage: number;
   pageSize?: number;
   totalPages: number;
@@ -41,6 +42,7 @@ const HEADERS: Array<{ key: string; label: string; align: 'left' | 'right'; sort
 
 const TradeValuesTable: React.FC<TradeValuesTableProps> = ({
   data,
+  level = 'all',
   currentPage,
   pageSize = 50,
   totalPages,
@@ -50,6 +52,7 @@ const TradeValuesTable: React.FC<TradeValuesTableProps> = ({
   sortDirection,
 }) => {
   const rankOffset = (currentPage - 1) * pageSize;
+  const isProspectsTab = level === 'prospects';
 
   if (data.players.length === 0) {
     return (
@@ -67,9 +70,15 @@ const TradeValuesTable: React.FC<TradeValuesTableProps> = ({
           const rank = rankOffset + i + 1;
           const playerLink = `/players/${p.mlbam_id || p.fg_id}`;
           const isPos = p.trade_value >= 0;
+          const isProspect = Boolean(p.is_prospect || p.asset_type === 'prospect');
+          const fvLabel = p.fv
+            ? `FV ${p.fv}${p.top_100 ? ` · #${p.top_100}` : ''}`
+            : p.top_100
+            ? `#${p.top_100}`
+            : 'Prospect';
           return (
             <Link
-              key={p.fg_id || i}
+              key={p.mlbam_id ?? p.fg_id ?? i}
               to={playerLink}
               className="flex items-center justify-between gap-3 px-4 py-3 hover:bg-slate-50 transition-colors"
             >
@@ -78,10 +87,18 @@ const TradeValuesTable: React.FC<TradeValuesTableProps> = ({
                   {rank}
                 </span>
                 <div className="min-w-0">
-                  <div className="text-sm font-semibold text-accent-blue truncate">{p.name}</div>
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <span className="text-sm font-semibold text-accent-blue truncate">{p.name}</span>
+                    {isProspect && (
+                      <span className="px-1.5 py-px text-[9.5px] font-mono font-semibold uppercase tracking-wider rounded-sm bg-slate-100 text-slate-600 border border-slate-200 shrink-0">
+                        MiLB
+                      </span>
+                    )}
+                  </div>
                   <div className="text-xs text-slate-500 mt-0.5">
                     {p.team} &middot; {p.position}
-                    {p.age ? ` · Age ${Math.round(p.age)}` : ''} &middot; {p.years_control}y ctrl
+                    {p.age != null ? ` · Age ${Math.floor(p.age)}` : ''} &middot;{' '}
+                    {isProspect ? fvLabel : p.years_control != null ? `${p.years_control}y ctrl` : '—'}
                   </div>
                 </div>
               </div>
@@ -90,7 +107,13 @@ const TradeValuesTable: React.FC<TradeValuesTableProps> = ({
                   {fmtMillions(p.trade_value, true)}
                 </div>
                 <div className="text-[11px] text-slate-500 mt-0.5">
-                  {p.control_war.toFixed(1)} WAR
+                  {isProspect
+                    ? p.eta
+                      ? `ETA ${p.eta}`
+                      : '—'
+                    : p.control_war != null
+                    ? `${p.control_war.toFixed(1)} WAR`
+                    : '—'}
                 </div>
               </div>
             </Link>
@@ -109,6 +132,12 @@ const TradeValuesTable: React.FC<TradeValuesTableProps> = ({
               {HEADERS.map((h) => {
                 const active = sortBy === h.key;
                 const isSticky = h.key === 'name';
+                const headerLabel =
+                  isProspectsTab && h.key === 'years_control'
+                    ? 'FV'
+                    : isProspectsTab && h.key === 'control_through'
+                    ? 'ETA'
+                    : h.label;
                 return (
                   <th
                     key={h.key}
@@ -123,7 +152,7 @@ const TradeValuesTable: React.FC<TradeValuesTableProps> = ({
                       {h.align === 'right' && active && (
                         <span className="text-brand-500">{sortDirection === 'asc' ? '↑' : '↓'}</span>
                       )}
-                      <InfoTooltip term={h.key}>{h.label}</InfoTooltip>
+                      <InfoTooltip term={h.key}>{headerLabel}</InfoTooltip>
                       {h.align === 'left' && active && (
                         <span className="text-brand-500">{sortDirection === 'asc' ? '↑' : '↓'}</span>
                       )}
@@ -138,10 +167,16 @@ const TradeValuesTable: React.FC<TradeValuesTableProps> = ({
               const rank = rankOffset + i + 1;
               const isNeg = p.trade_value < 0;
               const isEven = i % 2 === 1;
+              const isProspect = Boolean(p.is_prospect || p.asset_type === 'prospect');
+              const fvLabel = p.fv
+                ? `FV ${p.fv}${p.top_100 ? ` · #${p.top_100}` : ''}`
+                : p.top_100
+                ? `#${p.top_100}`
+                : '—';
               const barPct = Math.min(100, Math.max(2, (Math.abs(p.trade_value) / 280_000_000) * 100));
               return (
                 <tr
-                  key={p.fg_id || i}
+                  key={p.mlbam_id ?? p.fg_id ?? i}
                   className={`group hover:bg-slate-50 transition-colors text-xs ${
                     isEven ? 'bg-slate-50/40' : 'bg-white'
                   }`}
@@ -154,12 +189,19 @@ const TradeValuesTable: React.FC<TradeValuesTableProps> = ({
                       isEven ? 'bg-[#FBFDFE]' : 'bg-white'
                     } group-hover:bg-slate-50`}
                   >
-                    <Link
-                      to={`/players/${p.mlbam_id || p.fg_id}`}
-                      className="text-slate-900 hover:text-accent-blue font-semibold transition-colors"
-                    >
-                      {p.name}
-                    </Link>
+                    <div className="inline-flex items-center gap-1.5">
+                      <Link
+                        to={`/players/${p.mlbam_id || p.fg_id}`}
+                        className="text-slate-900 hover:text-accent-blue font-semibold transition-colors"
+                      >
+                        {p.name}
+                      </Link>
+                      {isProspect && (
+                        <span className="px-1.5 py-px text-[9.5px] font-mono font-semibold uppercase tracking-wider rounded-sm bg-slate-100 text-slate-600 border border-slate-200">
+                          MiLB
+                        </span>
+                      )}
+                    </div>
                   </td>
                   <td className="px-2.5 py-1.5 whitespace-nowrap text-xs font-medium text-slate-600">
                     {p.team && p.team !== 'FA' ? (
@@ -179,22 +221,34 @@ const TradeValuesTable: React.FC<TradeValuesTableProps> = ({
                   </td>
                   <td className="px-2.5 py-1.5 whitespace-nowrap text-slate-600">{p.position}</td>
                   <td className="px-2.5 py-1.5 whitespace-nowrap text-right tabular-nums text-slate-600">
-                    {p.age != null ? Math.round(p.age) : '—'}
+                    {p.age != null ? Math.floor(p.age) : '—'}
                   </td>
                   <td className="px-2.5 py-1.5 whitespace-nowrap text-right tabular-nums text-slate-700">
-                    {p.years_control != null ? `${p.years_control}y` : '—'}
+                    {isProspect ? (
+                      <span className="font-mono text-[11px] font-medium text-slate-700">{fvLabel}</span>
+                    ) : p.years_control != null ? (
+                      `${p.years_control}y`
+                    ) : (
+                      '—'
+                    )}
                   </td>
                   <td className="px-2.5 py-1.5 whitespace-nowrap text-right tabular-nums text-slate-500">
-                    {p.control_through || '—'}
+                    {isProspect ? (p.eta ? `ETA ${p.eta}` : '—') : p.control_through || '—'}
                   </td>
                   <td className="px-2.5 py-1.5 whitespace-nowrap text-right tabular-nums font-medium text-slate-900">
-                    {p.control_war != null ? p.control_war.toFixed(1) : '—'}
+                    {isProspect ? (
+                      <span className="text-slate-400">—</span>
+                    ) : p.control_war != null ? (
+                      p.control_war.toFixed(1)
+                    ) : (
+                      '—'
+                    )}
                   </td>
                   <td className="px-2.5 py-1.5 whitespace-nowrap text-right tabular-nums text-slate-700">
-                    {fmtMillions(p.control_production_value)}
+                    {isProspect ? <span className="text-slate-400">—</span> : fmtMillions(p.control_production_value)}
                   </td>
                   <td className="px-2.5 py-1.5 whitespace-nowrap text-right tabular-nums text-slate-600">
-                    {fmtMillions(p.control_salary_cost)}
+                    {isProspect ? <span className="text-slate-400">—</span> : fmtMillions(p.control_salary_cost)}
                   </td>
                   <td
                     className={`px-2.5 py-1.5 whitespace-nowrap text-right tabular-nums font-semibold ${

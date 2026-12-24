@@ -54,7 +54,7 @@ const Home = () => {
     const fetchData = async () => {
       try {
         const [tvTop, hitPros, pitPros, tradeRes] = await Promise.all([
-          getTradeValueRankings({ pageSize: 10, sortBy: 'trade_value', sortDirection: 'desc' }),
+          getTradeValueRankings({ level: 'all', pageSize: 10, sortBy: 'trade_value', sortDirection: 'desc' }),
           getProspects('hitter', undefined, undefined, PROSPECT_DEFAULT_YEAR, 1, 8, 'trade_value', 'desc'),
           getProspects('pitcher', undefined, undefined, PROSPECT_DEFAULT_YEAR, 1, 8, 'trade_value', 'desc'),
           getPastTrades({ page_size: 6, sort_by: 'date', sort_dir: 'desc', featured: true }),
@@ -157,7 +157,7 @@ const Home = () => {
                       const pct = Math.max(4, Math.min(100, ((p.trade_value ?? 0) / maxTopVal) * 100));
                       return (
                         <tr
-                          key={p.fg_id}
+                          key={p.mlbam_id ?? p.fg_id ?? i}
                           className="hover:bg-slate-50/80 transition-colors"
                         >
                           <td className="pr-3 py-2.5 text-right font-mono text-xs text-slate-400 tabular-nums">
@@ -188,10 +188,16 @@ const Home = () => {
                           </td>
                           <td className="px-2 py-2.5 text-slate-600 text-xs">{p.position}</td>
                           <td className="px-2 py-2.5 text-right text-slate-600 tabular-nums hidden sm:table-cell">
-                            {p.years_control}y
+                            {p.is_prospect
+                              ? p.fv
+                                ? `FV ${p.fv}`
+                                : 'MiLB'
+                              : p.years_control != null
+                              ? `${p.years_control}y`
+                              : '—'}
                           </td>
                           <td className="px-2 py-2.5 text-right font-medium text-slate-800 tabular-nums hidden sm:table-cell">
-                            {p.control_war.toFixed(1)}
+                            {p.control_war != null ? p.control_war.toFixed(1) : '—'}
                           </td>
                           <td className="pl-3 py-2.5 text-right tabular-nums whitespace-nowrap">
                             <div className="flex items-center justify-end gap-2.5">

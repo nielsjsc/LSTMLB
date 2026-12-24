@@ -889,7 +889,7 @@ export const getPlayerMiLBStats = async (playerId: number): Promise<MiLBStatsRes
 // TRADE VALUE RANKING
 
 export interface TradeValueRankings {
-  fg_id: number;
+  fg_id?: number;
   mlbam_id: number | null;
   name: string;
   team: string;
@@ -900,18 +900,25 @@ export interface TradeValueRankings {
   trade_value_p10?: number | null;
   trade_value_p50?: number | null;
   trade_value_p90?: number | null;
-  control_war: number;
-  avg_war: number;
-  control_salary_cost: number;
-  avg_salary_cost: number;
-  control_production_value: number;
+  control_war: number | null;
+  avg_war: number | null;
+  control_salary_cost: number | null;
+  avg_salary_cost: number | null;
+  control_production_value: number | null;
   control_surplus?: number | null;
-  control_through: number;
-  years_control: number;
-  projected_15yr_war: number;
-  projected_15yr_value: number;
-  past_career_war: number;
-  past_career_value: number;
+  control_through: number | null;
+  years_control: number | null;
+  projected_15yr_war: number | null;
+  projected_15yr_value: number | null;
+  past_career_war: number | null;
+  past_career_value: number | null;
+  asset_type?: 'mlb' | 'prospect';
+  is_prospect?: boolean;
+  fv?: string | null;
+  top_100?: number | null;
+  org_rank?: number | null;
+  eta?: number | null;
+  prospect_level?: string | null;
 }
 
 export interface TradeValueRankingsResponse {
@@ -923,6 +930,7 @@ export interface TradeValueRankingsResponse {
 
 export const getTradeValueRankings = async (
   params: {
+    level?: 'all' | 'mlb' | 'prospects';
     team?: string;
     position?: string;
     playerType?: 'hitter' | 'pitcher';
@@ -938,6 +946,7 @@ export const getTradeValueRankings = async (
   } = {}
 ): Promise<TradeValueRankingsResponse> => {
   const {
+    level = 'all',
     team,
     position,
     playerType,
@@ -953,6 +962,7 @@ export const getTradeValueRankings = async (
   } = params;
 
   const queryParams = new URLSearchParams({
+    level,
     page: page.toString(),
     page_size: pageSize.toString(),
     sort_by: sortBy,
