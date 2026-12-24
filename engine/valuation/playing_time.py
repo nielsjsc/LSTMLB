@@ -1083,11 +1083,12 @@ def _estimate_single_batter_pa(
             # (raw_mlb_pa >= 150, protecting Sept cup-of-coffee -> mid-season breakouts).
             # Never credit 1-for-1 AAA PA on failed post-debut demotions (e.g. Jace Jung).
             recent_milb_pa = 0.0
-            pas, weights = [], []
+            pas, pas_years, weights = [], [], []
             bat_weights = [0.55, 0.30, 0.15]
             if is_healthy_aaa_demoted and not (recent["season"] == max_hist_yr).any():
                 # Record healthy 0-MLB-PA AAA-demotion season explicitly instead of skipping
                 pas.append(max_yr_mlb_pa)
+                pas_years.append(max_hist_yr)
             for _, r in recent.iterrows():
                 if len(pas) >= TRAILING_YEARS:
                     break
@@ -1106,11 +1107,14 @@ def _estimate_single_batter_pa(
                         pass
                 pa_val = min(FULL_SEASON_PA, pa_val)
                 pas.append(pa_val)
+                pas_years.append(szn_yr)
             weights = [bat_weights[idx_w] if idx_w < len(bat_weights) else 0.10 for idx_w in range(len(pas))]
 
-            # Downweight a single isolated IL-shortened year (<490 PA) when the batter
-            # has healthy >=540 PA seasons in the window and everyday-bat skill
-            # (never downweight a healthy AAA-demotion season as if it were an injury).
+            # Downweight a single isolated IL-shortened year:
+            # (a) Everyday regulars (skill_pa >= 500, max_pa >= 540) with one <490 PA season, OR
+            # (b) 300-500 PA regulars with 3 trailing seasons where exactly one season is <150 PA
+            #     and the other two are >=300 PA, strictly guarded against healthy AAA demotions
+            #     (milb_upper_pa < 200 in that <150 PA season).
             if (
                 not is_healthy_aaa_demoted
                 and len(pas) >= 2
@@ -1122,6 +1126,22 @@ def _estimate_single_batter_pa(
                     w * float(np.clip(p / 520.0, 0.25, 1.0)) if p < 490.0 else w
                     for p, w in zip(pas, weights)
                 ]
+            elif (
+                not is_healthy_aaa_demoted
+                and len(pas) == 3
+                and sum(1 for p in pas if p < 150.0) == 1
+                and sum(1 for p in pas if p >= 300.0) == 2
+            ):
+                low_idx = next(i for i, p in enumerate(pas) if p < 150.0)
+                low_szn_yr = pas_years[low_idx]
+                low_szn_milb_pa = 0.0
+                try:
+                    from engine.projections.milb_translations import get_milb_upper_pa
+                    low_szn_milb_pa = float(get_milb_upper_pa(int(mlbam_id), low_szn_yr) or 0.0)
+                except Exception:
+                    low_szn_milb_pa = 0.0
+                if low_szn_milb_pa < 200.0:
+                    weights[low_idx] = weights[low_idx] * float(np.clip(pas[low_idx] / 350.0, 0.25, 1.0))
 
             total_w = sum(weights)
             trailing_pa_raw = sum(p * (w / total_w) for p, w in zip(pas, weights))
@@ -1208,9 +1228,11 @@ def _estimate_single_batter_pa(
                     base_pa = min(base_pa, 635.0)
 
     # Sub-regular non-prospects gradually lose MLB playing time to roster competition
+    # Smooth linear ramp: 1.00 at eff_wrc >= 90.0 tapering down to 0.88 at eff_wrc <= 78.0.
     wrc_approx = 100.0 + ((proj_woba - 0.313) / 1.232) / 0.117 * 100.0 + _POS_PT_BONUS.get(primary_pos, 0.0)
     if not has_pedigree and wrc_approx < 90.0 and yr_offset >= 1:
-        base_pa *= (0.88 ** yr_offset)
+        sub_reg_mult = float(np.clip(0.88 + 0.12 * (wrc_approx - 78.0) / 12.0, 0.88, 1.00))
+        base_pa *= (sub_reg_mult ** yr_offset)
 
     # Catcher availability & workload cap:
     # Apply the 0.88x catcher haircut only to the skill prior (not already-realized MLB PA),

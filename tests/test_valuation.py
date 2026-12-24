@@ -471,11 +471,27 @@ def test_aaa_demotion_and_stalled_graduate_invariants():
         assert 60.0 <= ip27 <= 120.0, f"Joe Boyle (671212) 2027 IP out of depth-SP range: {ip27:.1f} IP"
 
     # 3. Stalled graduate (Carson Williams, 700246: 146 MLB + 476 AAA in 2026) must decay out of stale 2025 FV 55 (#9)
+    #    while preserving a modest non-zero low-PA depth-option value.
     if 700246 in cur.index:
         cw_tv = float(cur.loc[700246, "trade_value"])
-        assert cw_tv < 5_000_000, f"Carson Williams still inflated by stale 2025 FV blend: ${cw_tv/1e6:.2f}M"
+        assert 25_000 <= cw_tv <= 750_000, f"Carson Williams out of bounded option-value band: ${cw_tv:,.0f}"
 
-    # 4. Genuine 2026 debuts (Héctor Rodríguez 699302, Tommy Troy 694371) keep positive prospect blend intact
+    # 4. Low-PA bounded option-value & upstream PA cleanup invariants
+    for mid, name, lo, hi in [
+        (690291, "Jace Jung", 25_000, 750_000),
+        (677595, "Ronny Mauricio", 25_000, 750_000),
+        (664770, "Nathan Lukes", 200_000, 1_500_000),
+        (687394, "Jack Brannigan", 0, 250_000),
+        (669261, "Jack Suwinski", 0, 250_000),
+    ]:
+        if mid in cur.index:
+            tv = float(cur.loc[mid, "trade_value"])
+            assert lo <= tv <= hi, f"{name} ({mid}) TV ${tv:,.0f} outside [${lo:,.0f}, ${hi:,.0f}]"
+    if 676356 in yr1.index:
+        deluca_pa = float(yr1.loc[676356, "pa"])
+        assert deluca_pa >= 300.0, f"Jonny DeLuca 2027 PA still over-penalized by 2025 IL year: {deluca_pa:.0f} PA"
+
+    # 5. Genuine 2026 debuts (Héctor Rodríguez 699302, Tommy Troy 694371) keep positive prospect blend intact
     if 699302 in cur.index:
         hr_tv = float(cur.loc[699302, "trade_value"])
         assert hr_tv >= 4_000_000, f"2026 debut Héctor Rodríguez unfairly penalized: ${hr_tv/1e6:.2f}M"

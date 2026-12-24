@@ -1221,12 +1221,55 @@ def calculate_trade_values(
             q_v3_mat = np.vstack([v3_dist_map[player_ids[i]] for i in v3_idx])  # (n_v3, 7)
             u_v3 = rng.uniform(0.01, 0.99, size=(len(v3_idx), M))
             delta_wrc = sample_v3_wrc_deviations(q_v3_mat, u_v3)               # (n_v3, M), zero-mean
-            pa_v3 = np.where(pa_mat[v3_idx] > 10.0, pa_mat[v3_idx], 600.0 * pt_full[v3_idx])
-            delta_bat_war = (delta_wrc[:, :, None] / 100.0) * 0.117 * pa_v3[:, None, :] / rpw
+            pt_v3 = pt_full[v3_idx]                                            # (n_v3, T)
+            pa_v3 = np.where(pa_mat[v3_idx] > 10.0, pa_mat[v3_idx], 600.0 * pt_v3)
             eta_def = rng.standard_normal((len(v3_idx), M))
             eta_def = eta_def - eta_def.mean(axis=1, keepdims=True)
-            z_def_perm = (0.35 * pt_full[v3_idx, None, :]) * eta_def[:, :, None]
-            z_perm[v3_idx] = (delta_bat_war + z_def_perm) * viab_gate[v3_idx, None, :]
+
+            # Minimal low-PA / low-WAR option-value floor strictly for Year-1 low-WAR batters
+            # (ref_war[:, 0] < 1.20): keep viab_gate 100% identical above 0.15 and for all
+            # established regulars/stars (exact $0.0K drift on stars including outer contract years).
+            low_war_yr1 = (ref_war[v3_idx, 0] < 1.20)[:, None]                 # (n_v3, 1)
+            v3_viab = np.where(
+                low_war_yr1,
+                np.maximum(viab_gate[v3_idx], 0.15),
+                viab_gate[v3_idx],
+            )                                                                  # (n_v3, T)
+
+            # Modest martingale-safe endogenous upside PA gain strictly below 300 PA
+            # (Year-1 pt_full < 0.50): apply empirical unproven low-FV right-tail taper on
+            # positive wRC+ draws, expand effective PA modestly on >1.75 WAR/600 breakouts
+            # (cap 0.78), and zero-center before empirical Martingale location shift.
+            # Leaves >=300 PA bats (Brannigan, Suwinski, Lukes, all regulars/stars) untouched.
+            low_pa_player = (pt_v3[:, 0] < 0.50)                               # (n_v3,)
+            fv_up_v3 = ((1.0 - unproven_w[v3_idx]) + unproven_w[v3_idx] * fv_up_mult[v3_idx])[:, None]
+            delta_wrc_eff = np.where(
+                low_pa_player[:, None] & (delta_wrc > 0.0),
+                delta_wrc * fv_up_v3,
+                delta_wrc,
+            )
+            delta_bat_war = (delta_wrc_eff[:, :, None] / 100.0) * 0.117 * pa_v3[:, None, :] / rpw
+            z_def_perm = (0.35 * pt_v3[:, None, :]) * eta_def[:, :, None]
+            base_rate_600 = ref_war[v3_idx] / np.maximum(pt_v3, 0.10)          # (n_v3, T)
+            shock_rate_600 = np.clip(
+                (delta_wrc_eff[:, :, None] / 100.0) * 0.117 * 600.0 / rpw + 0.35 * eta_def[:, :, None],
+                -3.0,
+                2.8,
+            )
+            rate_600 = base_rate_600[:, None, :] + shock_rate_600              # (n_v3, M, T)
+            low_pa_mask = low_pa_player[:, None] & (pt_v3 < 0.50)              # (n_v3, T)
+            pt_eff = np.where(
+                low_pa_mask[:, None, :],
+                np.minimum(0.78, pt_v3[:, None, :] + 0.16 * np.maximum(0.0, rate_600 - 1.75)),
+                pt_v3[:, None, :],
+            )
+            pa_breakout_gain = (pt_eff - pt_v3[:, None, :]) * np.maximum(rate_600, 0.0)
+            z_raw_v3 = (delta_bat_war + z_def_perm) * v3_viab[:, None, :] + pa_breakout_gain
+            z_perm[v3_idx] = np.where(
+                low_pa_player[:, None, None],
+                z_raw_v3 - z_raw_v3.mean(axis=1, keepdims=True),
+                z_raw_v3,
+            )
             mix_prob[v3_idx] = 0.0
 
         # Exact variance of split-normal permanent draw + transient AR(1) component
