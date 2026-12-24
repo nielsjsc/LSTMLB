@@ -385,12 +385,14 @@ def run_valuation_pipeline(
     pos_counts = Counter(get_display_position(position_profiles.get(pid)) for pid in batter_ids)
     logger.info("Position distribution: %s", dict(pos_counts.most_common()))
 
-    # Estimate individualized batter PA & G (skill- & usage-earned on park-neutral wOBA)
+    # Estimate individualized batter PA & G (skill- & usage-earned on park-neutral wOBA + glove/speed)
     batter_data = estimate_batter_playing_time(
         batter_data,
         anchor_year=CURRENT_YEAR,
         position_profiles=position_profiles,
         include_anchor_season=include_anchor_for_pt,
+        fielding_df=fielding_data,
+        baserunning_df=baserunning_data,
     )
 
     # Re-park displayed slash/counting/wOBA stats AFTER playing time so true-talent

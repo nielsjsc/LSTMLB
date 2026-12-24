@@ -1237,15 +1237,18 @@ def calculate_trade_values(
             )                                                                  # (n_v3, T)
 
             # Modest martingale-safe endogenous upside PA gain strictly below 300 PA
-            # (Year-1 pt_full < 0.50): apply empirical unproven low-FV right-tail taper on
-            # positive wRC+ draws, expand effective PA modestly on >1.75 WAR/600 breakouts
-            # (cap 0.78), and zero-center before empirical Martingale location shift.
-            # Leaves >=300 PA bats (Brannigan, Suwinski, Lukes, all regulars/stars) untouched.
-            low_pa_player = (pt_v3[:, 0] < 0.50)                               # (n_v3,)
+            # (smooth ramp: 1.0 at <=276 PA tapering linearly to 0.0 at >=300 PA, eliminating
+            # any binary discontinuity at 300 PA): apply empirical unproven low-FV right-tail
+            # taper on positive wRC+ draws, expand effective PA modestly on >1.75 WAR/600
+            # breakouts (cap 0.78), and zero-center before empirical Martingale location shift.
+            # Leaves >=300 PA bats (Suwinski, Lukes, all regulars/stars) bit-for-bit untouched.
+            low_pa_w = np.clip((0.50 - pt_v3[:, 0]) / 0.04, 0.0, 1.0)          # (n_v3,)
+            low_pa_player = low_pa_w > 0.0                                     # (n_v3,)
             fv_up_v3 = ((1.0 - unproven_w[v3_idx]) + unproven_w[v3_idx] * fv_up_mult[v3_idx])[:, None]
+            fv_up_blend = (1.0 - low_pa_w[:, None]) + low_pa_w[:, None] * fv_up_v3
             delta_wrc_eff = np.where(
                 low_pa_player[:, None] & (delta_wrc > 0.0),
-                delta_wrc * fv_up_v3,
+                delta_wrc * fv_up_blend,
                 delta_wrc,
             )
             delta_bat_war = (delta_wrc_eff[:, :, None] / 100.0) * 0.117 * pa_v3[:, None, :] / rpw
@@ -1257,13 +1260,17 @@ def calculate_trade_values(
                 2.8,
             )
             rate_600 = base_rate_600[:, None, :] + shock_rate_600              # (n_v3, M, T)
-            low_pa_mask = low_pa_player[:, None] & (pt_v3 < 0.50)              # (n_v3, T)
+            low_pa_w_t = np.where(
+                low_pa_player[:, None],
+                np.clip((0.50 - pt_v3) / 0.04, 0.0, 1.0),
+                0.0,
+            )                                                                  # (n_v3, T)
             pt_eff = np.where(
-                low_pa_mask[:, None, :],
+                low_pa_w_t[:, None, :] > 0.0,
                 np.minimum(0.78, pt_v3[:, None, :] + 0.16 * np.maximum(0.0, rate_600 - 1.75)),
                 pt_v3[:, None, :],
             )
-            pa_breakout_gain = (pt_eff - pt_v3[:, None, :]) * np.maximum(rate_600, 0.0)
+            pa_breakout_gain = low_pa_w_t[:, None, :] * (pt_eff - pt_v3[:, None, :]) * np.maximum(rate_600, 0.0)
             z_raw_v3 = (delta_bat_war + z_def_perm) * v3_viab[:, None, :] + pa_breakout_gain
             z_perm[v3_idx] = np.where(
                 low_pa_player[:, None, None],

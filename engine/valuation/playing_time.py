@@ -990,17 +990,23 @@ def _skill_earned_batter_pa(
     age: float,
     yr_offset: int,
     fv: Optional[float],
+    proj_fld_150: float = 0.0,
+    proj_bsr_150: float = 0.0,
 ) -> float:
     """
-    Map projected offensive skill (`proj_woba`), positional scarcity, and prospect
-    pedigree (`fv`) to earned healthy-season PA.
+    Map projected offensive skill (`proj_woba`), positional scarcity, individual
+    glove/speed run value (`0.50x` run-equivalent), and prospect pedigree (`fv`)
+    to earned healthy-season PA.
     """
     wrc_approx = 100.0 + ((proj_woba - 0.313) / 1.232) / 0.117 * 100.0
     pos_bonus = _POS_PT_BONUS.get(primary_pos, 0.0)
     # Taper negative DH/1B/corner-OF playing-time penalty to 0 for middle-of-order bats (wRC+ >= 120)
     if pos_bonus < 0.0 and wrc_approx > 100.0:
         pos_bonus *= float(np.clip((120.0 - wrc_approx) / 20.0, 0.0, 1.0))
-    eff_wrc = wrc_approx + pos_bonus
+    # Empirical symmetric 0.50x run-equivalent glove & baserunning adjustment (1 run/150G ≈ 1.38 wRC+ pts;
+    # 2019-2025 manager-weight OLS: beta_Fld/beta_Bat = 0.49-0.66, 2022-2026 walk-forward RMSE winner).
+    glove_speed_wrc = float(np.clip(0.50 * 1.38 * (proj_fld_150 + proj_bsr_150), -15.0, 15.0))
+    eff_wrc = wrc_approx + pos_bonus + glove_speed_wrc
 
     # Piecewise-linear skill curve (aligned with Steamer/FGDC healthy-regular PA):
     #   eff_wrc <= 76 -> 100 PA (up-and-down bench / waiver depth)
@@ -1037,16 +1043,24 @@ def _estimate_single_batter_pa(
     proj_woba: float = 0.313,
     fv: Optional[float] = None,
     include_anchor_season: bool = False,
+    proj_fld_150: float = 0.0,
+    proj_bsr_150: float = 0.0,
 ) -> float:
     """
     Estimate healthy-season PA for a batter by combining revealed-preference
-    trailing MLB usage with projected skill-earned playing time (`proj_woba` + `fv`).
+    trailing MLB usage with projected skill-earned playing time (`proj_woba`,
+    `proj_fld_150`, `proj_bsr_150`, and `fv`).
     """
     b_hist = _get_batter_hist(mlbam_id)
     yr_offset = max(0, int(projection_year) - int(anchor_year))
     max_hist_yr = int(anchor_year) if (include_anchor_season and int(projection_year) > int(anchor_year)) else int(anchor_year) - 1
 
-    skill_pa = _skill_earned_batter_pa(proj_woba, primary_pos, age, yr_offset, fv)
+    fld_clean = 0.0 if (proj_fld_150 is None or pd.isna(proj_fld_150)) else float(proj_fld_150)
+    bsr_clean = 0.0 if (proj_bsr_150 is None or pd.isna(proj_bsr_150)) else float(proj_bsr_150)
+    skill_pa = _skill_earned_batter_pa(
+        proj_woba, primary_pos, age, yr_offset, fv,
+        proj_fld_150=fld_clean, proj_bsr_150=bsr_clean,
+    )
     has_pedigree = fv is not None and float(fv) >= 45.0
 
     career_pa = 0.0
@@ -1229,7 +1243,12 @@ def _estimate_single_batter_pa(
 
     # Sub-regular non-prospects gradually lose MLB playing time to roster competition
     # Smooth linear ramp: 1.00 at eff_wrc >= 90.0 tapering down to 0.88 at eff_wrc <= 78.0.
-    wrc_approx = 100.0 + ((proj_woba - 0.313) / 1.232) / 0.117 * 100.0 + _POS_PT_BONUS.get(primary_pos, 0.0)
+    glove_speed_wrc = float(np.clip(0.50 * 1.38 * (fld_clean + bsr_clean), -15.0, 15.0))
+    wrc_approx = (
+        100.0 + ((proj_woba - 0.313) / 1.232) / 0.117 * 100.0
+        + _POS_PT_BONUS.get(primary_pos, 0.0)
+        + glove_speed_wrc
+    )
     if not has_pedigree and wrc_approx < 90.0 and yr_offset >= 1:
         sub_reg_mult = float(np.clip(0.88 + 0.12 * (wrc_approx - 78.0) / 12.0, 0.88, 1.00))
         base_pa *= (sub_reg_mult ** yr_offset)
@@ -1268,6 +1287,8 @@ def estimate_batter_playing_time(
     anchor_year: Optional[int] = None,
     position_profiles: Optional[dict] = None,
     include_anchor_season: bool = False,
+    fielding_df: Optional[pd.DataFrame] = None,
+    baserunning_df: Optional[pd.DataFrame] = None,
 ) -> pd.DataFrame:
     """
     Estimate individualized PA and G for batter prediction rows, scaling
@@ -1287,6 +1308,45 @@ def estimate_batter_playing_time(
 
     prospect_lookup = _get_prospect_lookup_for_pt(int(anchor_year))
 
+    # Build (mlbam_id, year) -> projected Fld/150 & BsR/150 lookups for glove/speed-aware skill_pa.
+    # Falls back cleanly to pipeline CSVs when anchor_year == CURRENT_YEAR, or 0.0 if unavailable.
+    if fielding_df is None and int(anchor_year) == CURRENT_YEAR:
+        _fld_path = DATA_DIR / "generated" / "pipeline" / "fielding_predictions.csv"
+        if _fld_path.exists():
+            fielding_df = pd.read_csv(_fld_path, low_memory=False)
+    if baserunning_df is None and int(anchor_year) == CURRENT_YEAR:
+        _bsr_path = DATA_DIR / "generated" / "pipeline" / "baserunning_predictions.csv"
+        if _bsr_path.exists():
+            baserunning_df = pd.read_csv(_bsr_path, low_memory=False)
+
+    frv_lookup: Dict[tuple, float] = {}
+    if fielding_df is not None and not fielding_df.empty and "sc_total_runs/150" in fielding_df.columns:
+        _f_id = "mlbam_id" if "mlbam_id" in fielding_df.columns else None
+        _f_yr = "Year" if "Year" in fielding_df.columns else ("year" if "year" in fielding_df.columns else None)
+        _f_pos = "Pos" if "Pos" in fielding_df.columns else ("pos" if "pos" in fielding_df.columns else None)
+        if _f_id and _f_yr and _f_pos:
+            for _pid, _yr, _pos, _val in zip(
+                pd.to_numeric(fielding_df[_f_id], errors="coerce"),
+                pd.to_numeric(fielding_df[_f_yr], errors="coerce"),
+                fielding_df[_f_pos].astype(str),
+                pd.to_numeric(fielding_df["sc_total_runs/150"], errors="coerce"),
+            ):
+                if pd.notna(_pid) and pd.notna(_yr) and pd.notna(_val):
+                    frv_lookup[(int(_pid), int(_yr), _pos)] = float(_val)
+
+    bsr_lookup: Dict[tuple, float] = {}
+    if baserunning_df is not None and not baserunning_df.empty and "sc_baserunning_runner_runs_tot_rate" in baserunning_df.columns:
+        _b_id = "mlbam_id" if "mlbam_id" in baserunning_df.columns else None
+        _b_yr = "Year" if "Year" in baserunning_df.columns else ("year" if "year" in baserunning_df.columns else None)
+        if _b_id and _b_yr:
+            for _pid, _yr, _val in zip(
+                pd.to_numeric(baserunning_df[_b_id], errors="coerce"),
+                pd.to_numeric(baserunning_df[_b_yr], errors="coerce"),
+                pd.to_numeric(baserunning_df["sc_baserunning_runner_runs_tot_rate"], errors="coerce"),
+            ):
+                if pd.notna(_pid) and pd.notna(_yr) and pd.notna(_val):
+                    bsr_lookup[(int(_pid), int(_yr))] = float(_val)
+
     id_col = "mlbam_id" if "mlbam_id" in batter_df.columns else "mlbam_id"
     age_col = "age" if "age" in batter_df.columns else "Age"
     yr_col = "year" if "year" in batter_df.columns else "Year"
@@ -1304,11 +1364,25 @@ def estimate_batter_playing_time(
         p_year = int(projection_year if projection_year is not None else row[yr_col])
         p_years[i] = p_year
 
+        prof = position_profiles.get(mlbam_id) if position_profiles else None
         primary_pos = str(row.get("Position", "") or "")
-        if not primary_pos and position_profiles and mlbam_id in position_profiles:
-            prof = position_profiles[mlbam_id]
+        if not primary_pos and prof:
+            primary_pos = max(prof, key=prof.get)
+
+        # Weighted projected Fld/150 across multi-year position profile (0.0 for DH/missing)
+        proj_fld_150 = 0.0
+        if frv_lookup:
             if prof:
-                primary_pos = max(prof, key=prof.get)
+                _tot_sh = sum(float(sh) for pos_k, sh in prof.items() if pos_k != "DH" and float(sh) > 0)
+                if _tot_sh > 0:
+                    proj_fld_150 = sum(
+                        (float(sh) / _tot_sh) * frv_lookup.get((mlbam_id, p_year, str(pos_k)), 0.0)
+                        for pos_k, sh in prof.items()
+                        if pos_k != "DH" and float(sh) > 0
+                    )
+            elif primary_pos and primary_pos != "DH":
+                proj_fld_150 = frv_lookup.get((mlbam_id, p_year, primary_pos), 0.0)
+        proj_bsr_150 = bsr_lookup.get((mlbam_id, p_year), 0.0)
 
         proj_woba = float(row["wOBA"]) if ("wOBA" in row and pd.notna(row["wOBA"])) else 0.313
         p_info = prospect_lookup.get(mlbam_id)
@@ -1323,6 +1397,8 @@ def estimate_batter_playing_time(
             proj_woba=proj_woba,
             fv=fv_val,
             include_anchor_season=include_anchor_season,
+            proj_fld_150=proj_fld_150,
+            proj_bsr_150=proj_bsr_150,
         )
 
         # Check current-IL limitation if batter is out for part/all of p_year

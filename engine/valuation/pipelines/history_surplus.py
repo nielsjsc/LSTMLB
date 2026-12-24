@@ -577,7 +577,11 @@ def compute_surplus_for_snapshot(
 
     if not batter_df.empty:
         batter_df = estimate_batter_playing_time(
-            batter_df, anchor_year=snapshot_year, position_profiles=position_profiles
+            batter_df,
+            anchor_year=snapshot_year,
+            position_profiles=position_profiles,
+            fielding_df=fielding_df,
+            baserunning_df=baserunning_df,
         )
         batter_df = calculate_batter_war_dataframe(
             batter_df, fielding_df, baserunning_df, position_profiles=position_profiles, include_components=True
