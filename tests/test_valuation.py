@@ -450,6 +450,37 @@ def test_low_end_calibration_invariants():
         assert med_p90 > 0, f"[0.15, 0.25) pre-arb RP median P90 still $0: ${med_p90:,.0f}"
 
 
+def test_aaa_demotion_and_stalled_graduate_invariants():
+    """Post-debut AAA-demoted players must not receive full-time starter PA/IP or inflated stale FV grades."""
+    pv_path = Path(__file__).resolve().parents[1] / "data" / "generated" / "value_by_year" / "player_values_complete.csv"
+    if not pv_path.exists():
+        return
+    pv = pd.read_csv(pv_path, low_memory=False)
+    cur = pv[pv["year"] == 2026].drop_duplicates("mlbam_id").set_index("mlbam_id")
+    yr1 = pv[pv["year"] == 2027].drop_duplicates("mlbam_id").set_index("mlbam_id")
+
+    # 1. Healthy AAA-demoted batters must not project for full-time starter PA (>= 380 PA) in Year 1
+    for mid, name in [(690291, "Jace Jung"), (682617, "Marco Luciano"), (669261, "Jack Suwinski")]:
+        if mid in yr1.index:
+            pa27 = float(yr1.loc[mid, "pa"])
+            assert pa27 < 380.0, f"{name} ({mid}) AAA-demoted batter still projected for {pa27:.0f} PA"
+
+    # 2. Healthy AAA-demoted SP (Joe Boyle, 671212) must sit in realistic depth-SP/swingman range (65-115 IP)
+    if 671212 in yr1.index:
+        ip27 = float(yr1.loc[671212, "ip"])
+        assert 60.0 <= ip27 <= 120.0, f"Joe Boyle (671212) 2027 IP out of depth-SP range: {ip27:.1f} IP"
+
+    # 3. Stalled graduate (Carson Williams, 700246: 146 MLB + 476 AAA in 2026) must decay out of stale 2025 FV 55 (#9)
+    if 700246 in cur.index:
+        cw_tv = float(cur.loc[700246, "trade_value"])
+        assert cw_tv < 5_000_000, f"Carson Williams still inflated by stale 2025 FV blend: ${cw_tv/1e6:.2f}M"
+
+    # 4. Genuine 2026 debuts (Héctor Rodríguez 699302, Tommy Troy 694371) keep positive prospect blend intact
+    if 699302 in cur.index:
+        hr_tv = float(cur.loc[699302, "trade_value"])
+        assert hr_tv >= 4_000_000, f"2026 debut Héctor Rodríguez unfairly penalized: ${hr_tv/1e6:.2f}M"
+
+
 class TestV2ValuationSuite(unittest.TestCase):
     def test_01_player_option_never_increases_club_value(self):
         test_player_option_never_increases_club_value()
@@ -486,6 +517,9 @@ class TestV2ValuationSuite(unittest.TestCase):
 
     def test_12_low_end_calibration_invariants(self):
         test_low_end_calibration_invariants()
+
+    def test_13_aaa_demotion_and_stalled_graduate_invariants(self):
+        test_aaa_demotion_and_stalled_graduate_invariants()
 
 
 if __name__ == "__main__":

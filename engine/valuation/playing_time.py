@@ -389,28 +389,34 @@ def _estimate_ip_ceiling(
     pitcher_all = p_hist[p_hist["season"] <= max_hist_yr]
     career_max_gs = 0
     career_ip = 0.0
+    pit_debut_yr = int(max_hist_yr)
     if not pitcher_all.empty:
         prorated = pitcher_all.copy()
         pace_s = prorated["season"].map(_get_season_pace_mult)
         prorated["GS"] = (prorated["GS"] * pace_s).round()
         career_max_gs = int(min(34, prorated["GS"].max() or 0))
         career_ip = float(pitcher_all["IP"].sum())
+        pos_ip_rows = pitcher_all[pitcher_all["IP"] > 0]
+        if not pos_ip_rows.empty:
+            pit_debut_yr = int(pos_ip_rows["season"].min())
 
     pitcher = pitcher_all[pitcher_all["IP"] >= MIN_IP_THRESHOLD]
 
     if role == "SP":
-        # Credit trailing-season upper-minors (AAA/AA/A+) workload for low-sample MLB
-        # starters (e.g., 93 AA IP + 35 MLB IP = 128 total IP -> ~25 starts) so debuting
-        # arms aren't artificially capped as if they only threw 35 IP all year.
-        if career_ip < 150.0:
-            try:
-                from engine.projections.milb_translations import get_milb_upper_ip
-                milb_ip = get_milb_upper_ip(int(mlbam_id), max_hist_yr)
-                if milb_ip >= 20.0:
-                    est_milb_gs = int(round(milb_ip / 5.0))
-                    career_max_gs = min(28, career_max_gs + est_milb_gs)
-            except Exception:
-                pass
+        # Credit trailing-season upper-minors (AAA/AA/A+) workload ONLY for debut-season
+        # low-sample MLB starters (pit_debut_yr >= max_hist_yr), never for post-debut
+        # AAA-demoted starters (e.g. Joe Boyle, Colton Gordon, Jordan Wicks).
+        max_yr_milb_ip = 0.0
+        try:
+            from engine.projections.milb_translations import get_milb_upper_ip
+            max_yr_milb_ip = float(get_milb_upper_ip(int(mlbam_id), max_hist_yr) or 0.0)
+        except Exception:
+            max_yr_milb_ip = 0.0
+
+        if career_ip < 150.0 and (pitcher_all.empty or pit_debut_yr >= max_hist_yr):
+            if max_yr_milb_ip >= 20.0:
+                est_milb_gs = int(round(max_yr_milb_ip / 5.0))
+                career_max_gs = min(28, career_max_gs + est_milb_gs)
 
         # Unpedigreed fringe starters (FIP > 4.40, < 18 career max GS) don't automatically ramp to 32 GS
         if not has_pedigree and career_max_gs < 18 and proj_fip > 4.40:
@@ -462,6 +468,15 @@ def _estimate_ip_ceiling(
             if not rec_bat.empty and float(rec_bat["PA"].sum()) >= 200.0:
                 tw_cap = 0.65 if yrs_ahead <= 1 else 0.72
                 ceiling *= tw_cap
+
+        # Healthy post-debut AAA-demoted SPs (< 25 MLB IP AND >= 50 MiLB IP in max_hist_yr):
+        # apply a gentle depth-SP/swingman haircut (floored at 65 IP so we don't double-crush
+        # low-GS arms after removing est_milb_gs), recovering smoothly in outer years.
+        if not pitcher_all.empty and pit_debut_yr < max_hist_yr:
+            max_yr_mlb_ip = float(pitcher_all.loc[pitcher_all["season"] == max_hist_yr, "IP"].sum())
+            if max_yr_mlb_ip < 25.0 and max_yr_milb_ip >= 50.0:
+                dem_mult = min(0.95, 0.78 + 0.08 * max(0, yr_offset - 1))
+                ceiling = max(65.0, ceiling * dem_mult)
 
         return float(np.clip(ceiling, MIN_SP_CEILING, MAX_SP_CEILING))
 
@@ -1048,33 +1063,61 @@ def _estimate_single_batter_pa(
         if player.empty:
             base_pa = skill_pa
         else:
+            debut_yr = int(player["season"].min())
+            max_yr_mlb_pa = float(player.loc[player["season"] == max_hist_yr, "PA"].sum())
+            max_yr_milb_pa = 0.0
+            try:
+                from engine.projections.milb_translations import get_milb_upper_pa
+                max_yr_milb_pa = float(get_milb_upper_pa(int(mlbam_id), max_hist_yr) or 0.0)
+            except Exception:
+                max_yr_milb_pa = 0.0
+            is_healthy_aaa_demoted = (
+                (debut_yr < max_hist_yr)
+                and (max_yr_mlb_pa < 100.0)
+                and (max_yr_milb_pa >= 200.0)
+            )
+
             recent = player.head(TRAILING_YEARS)
-            # Credit upper-minors (AAA/AA/A+) PA across each season in the 3-yr window
-            # for early-career MLB batters (< 800 MLB PA) so mid-season debuts (e.g.
-            # 303 MLB PA + 265 AAA PA = 568 PA) aren't treated as part-timers.
+            # Credit upper-minors (AAA/AA/A+) PA 1-for-1 ONLY on debut seasons
+            # (szn_yr <= debut_yr) OR post-debut seasons where the batter stuck in MLB
+            # (raw_mlb_pa >= 150, protecting Sept cup-of-coffee -> mid-season breakouts).
+            # Never credit 1-for-1 AAA PA on failed post-debut demotions (e.g. Jace Jung).
             recent_milb_pa = 0.0
             pas, weights = [], []
             bat_weights = [0.55, 0.30, 0.15]
-            for idx_w, (_, r) in enumerate(recent.iterrows()):
+            if is_healthy_aaa_demoted and not (recent["season"] == max_hist_yr).any():
+                # Record healthy 0-MLB-PA AAA-demotion season explicitly instead of skipping
+                pas.append(max_yr_mlb_pa)
+            for _, r in recent.iterrows():
+                if len(pas) >= TRAILING_YEARS:
+                    break
                 szn_yr = int(r["season"])
-                pa_val = float(r["PA"]) * _get_season_pace_mult(szn_yr)
+                raw_mlb_pa = float(r["PA"])
+                pa_val = raw_mlb_pa * _get_season_pace_mult(szn_yr)
                 if career_pa < 800.0:
                     try:
                         from engine.projections.milb_translations import get_milb_upper_pa
                         szn_milb_pa = get_milb_upper_pa(int(mlbam_id), szn_yr)
                         if szn_yr == max_hist_yr:
                             recent_milb_pa = szn_milb_pa
-                        if szn_milb_pa >= 40.0:
+                        if szn_milb_pa >= 40.0 and (szn_yr <= debut_yr or raw_mlb_pa >= 150.0):
                             pa_val += szn_milb_pa
                     except Exception:
                         pass
                 pa_val = min(FULL_SEASON_PA, pa_val)
                 pas.append(pa_val)
-                weights.append(bat_weights[idx_w] if idx_w < len(bat_weights) else 0.10)
+            weights = [bat_weights[idx_w] if idx_w < len(bat_weights) else 0.10 for idx_w in range(len(pas))]
 
             # Downweight a single isolated IL-shortened year (<490 PA) when the batter
             # has healthy >=540 PA seasons in the window and everyday-bat skill
-            if len(pas) >= 2 and skill_pa >= 500.0 and sum(1 for p in pas if p < 490.0) == 1 and max(pas) >= 540.0:
+            # (never downweight a healthy AAA-demotion season as if it were an injury).
+            if (
+                not is_healthy_aaa_demoted
+                and len(pas) >= 2
+                and skill_pa >= 500.0
+                and sum(1 for p in pas if p < 490.0) == 1
+                and max(pas) >= 540.0
+            ):
                 weights = [
                     w * float(np.clip(p / 520.0, 0.25, 1.0)) if p < 490.0 else w
                     for p, w in zip(pas, weights)
@@ -1083,8 +1126,12 @@ def _estimate_single_batter_pa(
             total_w = sum(weights)
             trailing_pa_raw = sum(p * (w / total_w) for p, w in zip(pas, weights))
             max_3yr_pa = max(pas)
-            # Blend recent trajectory with 3-yr demonstrated durability (prevents single-yr IL cliff)
-            trailing_pa = 0.65 * trailing_pa_raw + 0.35 * max_3yr_pa
+            # Blend recent trajectory with 3-yr demonstrated durability (prevents single-yr IL cliff);
+            # for healthy AAA-demoted bats, rely on actual trailing MLB usage without max_3yr_pa rescue.
+            if is_healthy_aaa_demoted:
+                trailing_pa = trailing_pa_raw
+            else:
+                trailing_pa = 0.65 * trailing_pa_raw + 0.35 * max_3yr_pa
             # For prime elite-skill hitters (skill_pa >= 630, age <= 30) whose 3-yr window was
             # clipped by an acute 2-year-old injury (e.g. 2024 ACL tear -> 2025 mid-season return),
             # credit demonstrated 4-yr peak durability (>= 600 PA) when they've returned to >= 400 PA.
@@ -1137,9 +1184,18 @@ def _estimate_single_batter_pa(
 
             # Future-year durability recovery for young/prime regulars (< age 30) coming
             # off injury-shortened seasons so they aren't permanently frozen at 120 G.
-            if yr_offset >= 1 and base_pa < skill_pa and age <= 30.0 and skill_pa >= 480.0:
+            if not is_healthy_aaa_demoted and yr_offset >= 1 and base_pa < skill_pa and age <= 30.0 and skill_pa >= 480.0:
                 rec_w = min(0.65, 0.18 * float(yr_offset))
                 base_pa = (1.0 - rec_w) * base_pa + rec_w * skill_pa
+
+            # Smooth call-up/depth PA cap for healthy post-debut AAA-demoted hitters
+            # (< 100 MLB PA AND >= 200 MiLB PA in max_hist_yr), ramping cleanly in outer years.
+            if is_healthy_aaa_demoted:
+                dem_cap = (
+                    float(np.interp(skill_pa, [200.0, 500.0, 620.0], [180.0, 265.0, 340.0]))
+                    + 55.0 * max(0, yr_offset - 1)
+                )
+                base_pa = min(base_pa, dem_cap)
 
             # 1-season rookie PA caps (applied after durability recovery):
             # - FV <= 45 / unranked 1-season batters cap at 515 PA until proving Year-2 durability.

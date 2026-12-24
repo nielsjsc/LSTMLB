@@ -1644,12 +1644,63 @@ def calculate_trade_values(
         # Symmetric impact threshold for unranked rookies (prevents AAAA batter-only FV 42.5 floor)
         unranked_2yr_thresh = 1.5 if role == "RP" else 2.5
         if c_vol < cup_thresh and (not has_signed_extension[i]) and base_age_arr[i] <= 25.5 and proj_2yr_war >= 0.60:
-            w_mlb = float(np.clip(c_vol / max(cup_thresh, 1.0), 0.0, 1.0))
-            if has_ranked_pros:
+            eff_blend_vol = c_vol
+            eff_fv = pinfo.get("fv") if pinfo is not None else None
+            eff_top100 = pinfo.get("top_100") if pinfo is not None else None
+
+            # Stalled-graduate decay: for post-debut sophomores/veterans (debut_yr < current_year)
+            # who fell off the current_year Top-30 list (pinfo_yr < current_year), count post-debut
+            # MiLB volume into the blend denominator and step down stale FV by 5 points if they
+            # spent current_year demoted in the minors. Genuine current_year debuts (e.g. Héctor
+            # Rodríguez, Tommy Troy, Tommy White) and injured sophomores (0 MiLB) are untouched.
+            if has_ranked_pros and pinfo_yr < current_year:
+                try:
+                    from engine.valuation.playing_time import _get_batter_hist, _get_pitcher_hist
+                    from engine.projections.milb_translations import get_milb_upper_pa, get_milb_upper_ip
+
+                    if role == "Batter":
+                        h_df = _get_batter_hist(int(pid))
+                        pos_h = h_df[(h_df["season"] <= current_year) & (h_df["PA"] > 0)] if (h_df is not None and not h_df.empty) else None
+                        deb_yr = int(pos_h["season"].min()) if (pos_h is not None and not pos_h.empty) else current_year
+                        if deb_yr < current_year:
+                            cur_mlb = float(pos_h.loc[pos_h["season"] == current_year, "PA"].sum())
+                            cur_milb = float(get_milb_upper_pa(int(pid), current_year) or 0.0)
+                            post_deb_milb = sum(
+                                float(get_milb_upper_pa(int(pid), yr) or 0.0)
+                                for yr in range(deb_yr + 1, current_year + 1)
+                            )
+                            eff_blend_vol = c_vol + post_deb_milb
+                            if cur_mlb < 100.0 and cur_milb >= 150.0:
+                                eff_fv = (float(eff_fv) - 5.0) if eff_fv is not None else None
+                                eff_top100 = None
+                                if eff_fv is None or eff_fv < 40.0:
+                                    has_ranked_pros = False
+                    else:
+                        h_df = _get_pitcher_hist(int(pid))
+                        pos_h = h_df[(h_df["season"] <= current_year) & (h_df["IP"] > 0)] if (h_df is not None and not h_df.empty) else None
+                        deb_yr = int(pos_h["season"].min()) if (pos_h is not None and not pos_h.empty) else current_year
+                        if deb_yr < current_year:
+                            cur_mlb = float(pos_h.loc[pos_h["season"] == current_year, "IP"].sum())
+                            cur_milb = float(get_milb_upper_ip(int(pid), current_year) or 0.0)
+                            post_deb_milb = sum(
+                                float(get_milb_upper_ip(int(pid), yr) or 0.0)
+                                for yr in range(deb_yr + 1, current_year + 1)
+                            )
+                            eff_blend_vol = c_vol + post_deb_milb
+                            if cur_mlb < 25.0 and cur_milb >= 45.0:
+                                eff_fv = (float(eff_fv) - 5.0) if eff_fv is not None else None
+                                eff_top100 = None
+                                if eff_fv is None or eff_fv < 40.0:
+                                    has_ranked_pros = False
+                except Exception:
+                    pass
+
+            w_mlb = float(np.clip(eff_blend_vol / max(cup_thresh, 1.0), 0.0, 1.0))
+            if has_ranked_pros and w_mlb < 1.0:
                 pval = compute_single_prospect_valuation(
-                    fv=pinfo.get("fv"),
-                    top_100=pinfo.get("top_100"),
-                    org_rank=pinfo.get("org_rank"),
+                    fv=eff_fv,
+                    top_100=eff_top100,
+                    org_rank=pinfo.get("org_rank") if eff_top100 is not None else None,
                     position=str(pinfo.get("position") or role),
                     delta_eta_years=0.0,  # Already reached MLB
                     valuation_year=current_year,
