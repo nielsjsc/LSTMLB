@@ -96,3 +96,4 @@ scratch/
 data/archive/
 .chrome_temp/
 .kiloignore
+BACKEND_HOST_INSTRUCTIONS.txt
