@@ -815,7 +815,7 @@ class MonteCarloConfig:
     # Career volume below which recent ranked prospects blend smoothly with
     # their pre-debut scouting distribution (w_MLB = clip(c_vol / thresh, 0.0, 1.0))
     ROOKIE_PROSPECT_BLEND_VOLUME = {
-        "Batter": 850.0,   # Career MLB PA (includes signed rookies via production-only anchor)
+        "Batter": 600.0,   # Career MLB PA (includes signed rookies via gross-PV production anchor)
         "SP": 90.0,        # Career MLB IP (untouched)
         "RP": 40.0,        # Career MLB IP (untouched)
     }

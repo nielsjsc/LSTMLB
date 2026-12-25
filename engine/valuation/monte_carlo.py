@@ -1785,10 +1785,11 @@ def calculate_trade_values(
                     valuation_year=current_year,
                 )
                 if has_signed_extension[i]:
-                    # Production-only prospect anchor for signed rookies: preserve 100% of their
-                    # actual discounted guaranteed salary schedule while scaling the 6-year prospect
-                    # production prior by the exact discounted horizon ratio (capped at 1.30) so
-                    # Years 7-8+ of long rookie extensions aren't zeroed out on the prior share.
+                    # Production-only prospect anchor for signed rookies: convert net 6-yr
+                    # Pre-Arb/Arb prospect surplus into gross 6-yr production PV (Pre-Arb/Arb
+                    # salaries consume ~22% of 6-yr gross PV -> gross = net / 0.78) BEFORE
+                    # applying the discounted horizon ratio (cap 1.30), then deduct the player's
+                    # actual discounted guaranteed salary schedule once (eliminates double deduction).
                     pv_sal_signed = float(eff_sal[i].sum())
                     active_mask = (st_codes[i] != _ST_FA) & (
                         (years_grid > current_year) | (rem_frac_arr[i] > 1e-6)
@@ -1798,11 +1799,10 @@ def calculate_trade_values(
                     disc_6 = float(sum(disc_net ** k for k in range(6)))
                     disc_n = float(sum(disc_net ** k for k in range(max(n_active, 1))))
                     yr_scale = float(np.clip(disc_n / max(disc_6, 1e-6), 0.75, 1.30))
-                    arb_sal_proxy = min(22_000_000.0, 5_000_000.0 + 0.30 * float(pval["trade_value"]))
-                    pros_tv_eff = yr_scale * (float(pval["trade_value"]) + arb_sal_proxy) - pv_sal_signed
-                    pros_p10_eff = yr_scale * (float(pval["trade_value_p10"]) + 0.5 * arb_sal_proxy) - pv_sal_signed
-                    pros_p50_eff = yr_scale * (float(pval["trade_value_p50"]) + arb_sal_proxy) - pv_sal_signed
-                    pros_p90_eff = yr_scale * (float(pval["trade_value_p90"]) + arb_sal_proxy) - pv_sal_signed
+                    pros_tv_eff = yr_scale * (float(pval["trade_value"]) / 0.78) - pv_sal_signed
+                    pros_p10_eff = yr_scale * (float(pval["trade_value_p10"]) / 0.78) - pv_sal_signed
+                    pros_p50_eff = yr_scale * (float(pval["trade_value_p50"]) / 0.78) - pv_sal_signed
+                    pros_p90_eff = yr_scale * (float(pval["trade_value_p90"]) / 0.78) - pv_sal_signed
                 else:
                     pros_tv_eff = float(pval["trade_value"])
                     pros_p10_eff = float(pval["trade_value_p10"])
