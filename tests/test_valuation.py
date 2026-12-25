@@ -249,8 +249,8 @@ def test_v3_low_end_two_way_and_mariners_invariants():
     munoz_tv = float(sea.loc[sea.index.str.contains("Muñoz|Munoz", case=False), "trade_value"].iloc[0])
     wilcox_rows = sea.loc[sea.index.str.contains("Cole Wilcox", case=False), "trade_value"]
     wilcox_tv = float(wilcox_rows.iloc[0]) if not wilcox_rows.empty else 0.0
-    # Muñoz ($5.3M under recalibrated SCURVE_RP) must still clearly outvalue depth RP Wilcox ($0.2M)
-    assert munoz_tv > wilcox_tv + 4_000_000, f"Expected Muñoz (${munoz_tv/1e6:.1f}M) >> Wilcox (${wilcox_tv/1e6:.1f}M)"
+    # Muñoz (high-leverage closer under rate-weighted SCURVE_RP) must clearly outvalue depth RP Wilcox
+    assert munoz_tv > wilcox_tv + 10_000_000, f"Expected Muñoz (${munoz_tv/1e6:.1f}M) >> Wilcox (${wilcox_tv/1e6:.1f}M)"
 
     bliss_rows = sea.loc[sea.index.str.contains("Ryan Bliss", case=False), "trade_value"]
     bliss_tv = float(bliss_rows.iloc[0]) if not bliss_rows.empty else 0.0

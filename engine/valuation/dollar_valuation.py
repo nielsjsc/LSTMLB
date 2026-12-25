@@ -246,6 +246,7 @@ def join_predictions_with_timeline(
             pos=None if pd.isna(po_v) else float(po_v),
             def_val=None if pd.isna(df_v) else float(df_v),
             fip=None if pd.isna(fi_v) else float(fi_v),
+            ip=None if pd.isna(ip_v) else float(ip_v),
             position=str(pos_str),
         ))
     timeline_with_war["production_value"] = prod_vals

@@ -143,6 +143,7 @@ def _hedonic_prod_val(
     def_war: np.ndarray | float = 0.0,
     is_catcher: np.ndarray | bool = False,
     rp_sp_w: np.ndarray | float = 0.0,
+    rp_ip: np.ndarray | float = 60.0,
 ) -> np.ndarray:
     """
     Vectorized production value matching `Config.Market.calculate_production_value`:
@@ -200,20 +201,21 @@ def _hedonic_prod_val(
     val_sp_ann = val_sp_base + sp_p["fip_slope"] * sp_fip_gap * (fip_ex * fip_ex_scale)
     sp_total_val = sf_safe * val_sp_ann * inflation
 
-    # 3. RP Leverage-Adjusted softplus S-Curve + gated FIP dominance kicker
+    # 3. RP Rate-Weighted Leverage-Adjusted softplus S-Curve + gated FIP dominance kicker
     rp_p = mkt_cfg.SCURVE_RP
     w_rp_ann = np.maximum(eff_war, 0.0) / sf_safe
+    rp_ip_arr = np.clip(np.asarray(rp_ip, dtype=float), 30.0, 95.0)
+    w_rp_eff = w_rp_ann * ((60.0 / rp_ip_arr) ** 0.55)
     val_rp_base = mkt_cfg.scurve_value(
-        w_rp_ann, rp_p["m0"], rp_p["m_peak"], rp_p["m_cap"],
+        w_rp_eff, rp_p["m0"], rp_p["m_peak"], rp_p["m_cap"],
         rp_p["c1"], rp_p["k1"], rp_p["c2"], rp_p["k2"],
     )
-    rp_fip_shift = float(rp_p["fip_ref"] - mkt_cfg.RP_FIP_PIVOT)
     rp_fip_gap = np.where(
         fip_gap_0 > 0.0,
-        np.clip(fip_gap_0 + rp_fip_shift + 0.15 * dz, 0.0, 1.50),
-        np.clip(0.15 * dz, 0.0, 1.50),
+        np.clip(fip_gap_0 + 0.15 * dz, 0.0, 1.60),
+        np.clip(0.15 * dz, 0.0, 1.60),
     )
-    rp_lev_gate = np.clip((w_rp_ann - rp_p["lev_gate_lo"]) / rp_p["lev_gate_span"], 0.0, 1.0)
+    rp_lev_gate = np.clip((w_rp_eff - rp_p["lev_gate_lo"]) / rp_p["lev_gate_span"], 0.0, 1.0)
     val_rp_ann = val_rp_base + rp_p["fip_slope"] * rp_fip_gap * rp_lev_gate
     rp_total_val = sf_safe * val_rp_ann * inflation
     # Multi-inning swingman blend (4 <= GS < 10): blend SP and RP S-curves by starter share
@@ -653,6 +655,7 @@ def calculate_trade_values(
     pit_share_list = []
     tw_disc_list = []
     rp_sp_w_list = []
+    rp_ip_list = []
     prod_col = "production_value" if "production_value" in result.columns else "Base_Value"
     # Track recent 3-yr peak WAR for empirical heteroscedastic dispersion
     peak3_wars: list[float] = []
@@ -708,6 +711,7 @@ def calculate_trade_values(
         raw_p = np.zeros(T, dtype=float)
         pt_sh = np.ones(T, dtype=float)
         rp_sp_w_p = np.zeros(T, dtype=float)
+        rp_ip_p = np.full(T, 60.0, dtype=float)
         pa_arr = np.full(T, 600.0, dtype=float)
         econ_d = np.zeros(T, dtype=float)
         def_w_arr = np.zeros(T, dtype=float)
@@ -856,15 +860,18 @@ def calculate_trade_values(
                 if pd.notna(fip_v):
                     fip_g[t_idx] = float(np.clip(mkt_cfg.SP_FIP_PIVOT - float(fip_v), 0.0, 1.85))
             else:
-                ip_v = r.get("IP", r.get("ip", 65.0))
+                ip_v = r.get("IP", r.get("ip", np.nan))
                 denom = 65.0 * (r_frac if t_idx == 0 else 1.0)
                 pt_sh[t_idx] = float(np.clip((65.0 if pd.isna(ip_v) else float(ip_v)) / max(denom, 10.0), 0.25, 1.0))
+                if pd.notna(ip_v) and float(ip_v) > 0.0:
+                    ip_ann_v = float(ip_v) / r_frac if (t_idx == 0 and r_frac > 0.05) else float(ip_v)
+                    rp_ip_p[t_idx] = float(np.clip(ip_ann_v, 30.0, 95.0))
                 gs_v = r.get("GS", r.get("gs", 0.0))
                 if pd.notna(gs_v) and float(gs_v) >= 4.0:
                     rp_sp_w_p[t_idx] = float(np.clip(float(gs_v) / 15.0, 0.0, 1.0))
                 fip_v = r.get("FIP", r.get("fip", np.nan))
                 if pd.notna(fip_v):
-                    fip_g[t_idx] = float(np.clip(mkt_cfg.RP_FIP_PIVOT - float(fip_v), 0.0, 1.50))
+                    fip_g[t_idx] = float(np.clip(mkt_cfg.SCURVE_RP["fip_ref"] - float(fip_v), 0.0, 1.60))
 
         if (st_codes == _ST_FA).all():
             continue
@@ -929,6 +936,7 @@ def calculate_trade_values(
         pit_share_list.append(pit_sh)
         tw_disc_list.append(tw_disc)
         rp_sp_w_list.append(rp_sp_w_p)
+        rp_ip_list.append(rp_ip_p)
         peak3_wars.append(c_peak3)
         sigma_boost_list.append(elite_sigma_boost)
         epistemic_credit_list.append(elite_epistemic_credit)
@@ -956,6 +964,7 @@ def calculate_trade_values(
     pit_war_share = np.vstack(pit_share_list)  # (N, T)
     tw_slot_disc = np.vstack(tw_disc_list)     # (N, T)
     rp_sp_w_mat = np.vstack(rp_sp_w_list)      # (N, T)
+    rp_ip_mat = np.vstack(rp_ip_list)          # (N, T)
     rem_frac_arr = np.array(rem_fracs)       # (N,)
 
     # Vectorized role parameters (N,)
@@ -1414,6 +1423,7 @@ def calculate_trade_values(
         def_war=def_war_mat[:, None, :],
         is_catcher=is_catcher_arr[:, None, None],
         rp_sp_w=rp_sp_w_mat[:, None, :],
+        rp_ip=rp_ip_mat[:, None, :],
     )  # (N, M, T)
     prod_val = _hedonic_prod_val(
         eff_war=eff_war,
@@ -1430,6 +1440,7 @@ def calculate_trade_values(
         def_war=def_war_mat[:, None, :],
         is_catcher=is_catcher_arr[:, None, None],
         rp_sp_w=rp_sp_w_mat[:, None, :],
+        rp_ip=rp_ip_mat[:, None, :],
     )  # (N, M, T)
     full_prod_0 = _hedonic_prod_val(
         eff_war=np.maximum(0.0, m_loc[:, 0][:, None] + z[:, :, 0]),
@@ -1446,6 +1457,7 @@ def calculate_trade_values(
         def_war=def_war_mat[:, 0:1],
         is_catcher=is_catcher_arr[:, None],
         rp_sp_w=rp_sp_w_mat[:, 0:1],
+        rp_ip=rp_ip_mat[:, 0:1],
     )  # (N, M)
 
     # ── 2. Non-anticipative pathwise contract & option valuation ─────────────

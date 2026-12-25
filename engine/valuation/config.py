@@ -379,16 +379,16 @@ class MarketValuation:
     }
     SCURVE_RP = {
         "m0": 1_400_000.0,
-        "m_peak": 16_500_000.0,
-        "m_cap": 12_000_000.0,
-        "c1": 0.88,
-        "k1": 4.30,
-        "c2": 1.75,
-        "k2": 3.00,
-        "fip_ref": 3.45,
-        "fip_slope": 2_400_000.0,
-        "lev_gate_lo": 0.65,
-        "lev_gate_span": 0.55,
+        "m_peak": 20_500_000.0,
+        "m_cap": 11_500_000.0,
+        "c1": 0.68,
+        "k1": 6.00,
+        "c2": 1.50,
+        "k2": 3.20,
+        "fip_ref": 3.70,
+        "fip_slope": 5_500_000.0,
+        "lev_gate_lo": 0.55,
+        "lev_gate_span": 0.25,
     }
     SCURVE_CATCHER_C1_SHIFT = 0.35  # Primary Catcher workload-adjusted midpoint shift (~120 G / 500 PA)
 
@@ -428,7 +428,7 @@ class MarketValuation:
     SP_ACE_BETA = 1.30
 
     # Empirical RP Setup/Closer Run-Prevention Quality & Closer Convexity (calibrated to ~$16M All-Star / ~$24M elite closer)
-    RP_FIP_PIVOT = 3.68
+    RP_FIP_PIVOT = 3.70
     RP_FIP_BONUS = 7_500_000.0
     RP_CLOSER_PIVOT = 0.85     # Excess WAR above ~1.45 WAR elite closer tier
     RP_CLOSER_RATE = 1_500_000.0
@@ -696,16 +696,25 @@ class MarketValuation:
             val_ann = val_base + sp_p["fip_slope"] * fip_gap * fip_ex * fip_scale
             return float(sf * val_ann * inflation)
 
-        # RP: Leverage-Adjusted C-infinity softplus S-Curve + gated FIP dominance kicker
-        # For multi-inning swingmen (4 <= GS < 10), blend SP and RP curves by starter share sp_w = clip(GS / 15, 0, 1).
+        # RP: Rate-Weighted Leverage-Adjusted C-infinity softplus S-Curve + gated FIP dominance kicker.
+        # MLB pays for per-inning leverage scarcity (WAR/60 & FIP), not bulk mop-up innings:
+        #   w_eff = max(w_ann, 0) * (60 / clip(ip_ann, 30, 95)) ** 0.55
+        # For multi-inning swingmen (4 <= GS < 10), blend SP (unscaled w_ann) and RP curves by sp_w = clip(GS / 15, 0, 1).
         w_ann = w / sf
+        ip_val = kwargs.get("ip", None)
+        if ip_val is not None and not (isinstance(ip_val, float) and math.isnan(ip_val)) and float(ip_val) > 0.0:
+            ip_ann = float(ip_val) / sf
+            ip_clamped = max(30.0, min(95.0, ip_ann))
+            w_eff = max(w_ann, 0.0) * ((60.0 / ip_clamped) ** 0.55)
+        else:
+            w_eff = max(w_ann, 0.0)
         rp_p = cls.SCURVE_RP
         val_rp_base = float(cls.scurve_value(
-            w_ann, rp_p["m0"], rp_p["m_peak"], rp_p["m_cap"],
+            w_eff, rp_p["m0"], rp_p["m_peak"], rp_p["m_cap"],
             rp_p["c1"], rp_p["k1"], rp_p["c2"], rp_p["k2"],
         ))
-        fip_gap = max(0.0, min(1.50, rp_p["fip_ref"] - float(fip))) if has_fip else 0.0
-        lev_gate = max(0.0, min(1.0, (w_ann - rp_p["lev_gate_lo"]) / rp_p["lev_gate_span"]))
+        fip_gap = max(0.0, min(1.60, rp_p["fip_ref"] - float(fip))) if has_fip else 0.0
+        lev_gate = max(0.0, min(1.0, (w_eff - rp_p["lev_gate_lo"]) / rp_p["lev_gate_span"]))
         val_rp_ann = val_rp_base + rp_p["fip_slope"] * fip_gap * lev_gate
         gs_val = kwargs.get("gs", None)
         if gs_val is not None and not (isinstance(gs_val, float) and math.isnan(gs_val)) and float(gs_val) >= 4.0:
