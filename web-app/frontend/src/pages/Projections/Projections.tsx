@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useProjections } from '../../hooks/useApi';
+import { trackEvent } from '../../utils/analytics';
 import ProjectionsTable from '../../components/Tables/Projections/ProjectionsTable';
 import TableSkeleton from '../../components/TableSkeleton';
 import { CURRENT_YEAR } from '../../config';
@@ -66,6 +67,11 @@ const ProjectionsPage = () => {
 
   const handleTypeSwitch = (nextType: 'hitter' | 'pitcher') => {
     if (nextType === playerType) return;
+    trackEvent('table_filter', {
+      page: 'projections',
+      filter_type: 'player_type',
+      value: nextType,
+    });
     updateParams({
       type: nextType === 'hitter' ? undefined : 'pitcher',
       pos: undefined,
@@ -82,6 +88,11 @@ const ProjectionsPage = () => {
       key === 'name' || key === 'team' || key === 'position' || key === 'era' || key === 'fip';
     const nextDir: 'asc' | 'desc' =
       sortBy === key ? (sortDirection === 'desc' ? 'asc' : 'desc') : ascByDefault ? 'asc' : 'desc';
+    trackEvent('table_filter', {
+      page: 'projections',
+      filter_type: 'sort',
+      value: `${key}:${nextDir}`,
+    });
     updateParams({
       sort: key === defaultSort ? undefined : key,
       dir: nextDir === 'desc' && key === defaultSort ? undefined : nextDir,
@@ -169,6 +180,11 @@ const ProjectionsPage = () => {
               value={year}
               onChange={(e) => {
                 const nextYr = Number(e.target.value);
+                trackEvent('table_filter', {
+                  page: 'projections',
+                  filter_type: 'year',
+                  value: nextYr,
+                });
                 updateParams({
                   year: nextYr === FIRST_PROJECTION_YEAR ? undefined : String(nextYr),
                   page: undefined,
@@ -204,7 +220,14 @@ const ProjectionsPage = () => {
 
             <select
               value={team || ''}
-              onChange={(e) => updateParams({ team: e.target.value || undefined, page: undefined })}
+              onChange={(e) => {
+                trackEvent('table_filter', {
+                  page: 'projections',
+                  filter_type: 'team',
+                  value: e.target.value || 'all',
+                });
+                updateParams({ team: e.target.value || undefined, page: undefined });
+              }}
               className="bg-white border border-slate-300 rounded-sm px-2.5 py-1.5 text-xs text-slate-700 focus:outline-none focus:border-navy-600"
             >
               <option value="">All Teams</option>
@@ -271,9 +294,15 @@ const ProjectionsPage = () => {
             {positions.map((pos) => (
               <button
                 key={pos}
-                onClick={() =>
-                  updateParams({ pos: position === pos ? undefined : pos, page: undefined })
-                }
+                onClick={() => {
+                  const nextPos = position === pos ? undefined : pos;
+                  trackEvent('table_filter', {
+                    page: 'projections',
+                    filter_type: 'position',
+                    value: nextPos || 'all',
+                  });
+                  updateParams({ pos: nextPos, page: undefined });
+                }}
                 className={`px-2 py-0.5 rounded-sm text-xs font-semibold transition-colors ${
                   position === pos
                     ? 'bg-slate-900 text-white'

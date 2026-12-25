@@ -12,6 +12,7 @@ import { useTradeAssets } from '../../hooks/useApi';
 import { teamDivisions } from '../../config/teams';
 import { formatCurrency } from '../../utils/tradeValue';
 import { foldText } from '../../utils/text';
+import { trackEvent } from '../../utils/analytics';
 import TeamPlayerList from './components/PlayerSelector/TeamPlayerList';
 import ValueDisplay from './components/TradeBreakdown/ValueDisplay';
 import MultiTeamValueDisplay from './components/TradeBreakdown/MultiTeamValueDisplay';
@@ -496,6 +497,11 @@ const TradeAnalyzer = () => {
     ownerTeam: string
   ) => {
     setQuickPlayerQuery('');
+    trackEvent('trade_sim_add_player', {
+      team: ownerTeam.toUpperCase(),
+      player_name: asset.name,
+      position: asset.position || (isProspect ? 'Prospect' : 'MLB'),
+    });
     const tok = encodeAssetToken(asset, isProspect);
     if (!teamA) {
       writeTradeToUrl({
@@ -532,6 +538,12 @@ const TradeAnalyzer = () => {
   };
 
   const handleAssetAdd = (receivingSide: SideKey, asset: Player | Prospect, isProspect: boolean) => {
+    const ownerTeam = getAssetOwnerTeam(asset, isProspect);
+    trackEvent('trade_sim_add_player', {
+      team: (ownerTeam || '').toUpperCase(),
+      player_name: asset.name,
+      position: asset.position || (isProspect ? 'Prospect' : 'MLB'),
+    });
     const tok = encodeAssetToken(asset, isProspect);
     // Ensure asset isn't duplicated in any receiving list
     const nextA = teamAReceiving.filter((x) => encodeAssetToken(x.asset, x.isProspect) !== tok);
@@ -560,6 +572,7 @@ const TradeAnalyzer = () => {
   };
 
   const handleResetTrade = () => {
+    trackEvent('trade_sim_reset', { mode: isThreeTeam ? '3-team' : '2-team' });
     const next = new URLSearchParams();
     if (isThreeTeam) next.set('mode', '3');
     setSearchParams(next, { replace: true });
@@ -571,6 +584,8 @@ const TradeAnalyzer = () => {
   const handleCopyLink = async () => {
     try {
       await navigator.clipboard.writeText(window.location.href);
+      trackEvent('trade_sim_share', { mode: isThreeTeam ? '3-team' : '2-team' });
+      trackEvent('share_or_export', { feature: 'copy_trade_link', page: 'trade_simulator' });
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     } catch {

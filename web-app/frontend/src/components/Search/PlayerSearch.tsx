@@ -2,6 +2,7 @@ import React, { useState, useRef, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { filterPlayers } from '../../services/api';
 import { CURRENT_YEAR } from '../../config';
+import { trackEvent } from '../../utils/analytics';
 
 interface PlayerResult {
   id: number;
@@ -32,6 +33,7 @@ const PlayerSearch: React.FC<{ enableShortcut?: boolean }> = ({ enableShortcut =
   const containerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const emptyTrackRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     return () => {
@@ -77,6 +79,7 @@ const PlayerSearch: React.FC<{ enableShortcut?: boolean }> = ({ enableShortcut =
     setFocusedIdx(-1);
 
     if (debounceRef.current) clearTimeout(debounceRef.current);
+    if (emptyTrackRef.current) clearTimeout(emptyTrackRef.current);
 
     if (value.trim().length < 2) {
       setResults([]);
@@ -89,30 +92,35 @@ const PlayerSearch: React.FC<{ enableShortcut?: boolean }> = ({ enableShortcut =
     debounceRef.current = setTimeout(async () => {
       try {
         const response = await filterPlayers({ year: CURRENT_YEAR, search: value.trim() });
-        if (!response || !response.players) {
-          setResults([]);
-        } else {
-          setResults(
-            response.players.map((p: any) => ({
-              id: p.fg_id ?? p.id,
-              prospect_id: p.prospect_id,
-              mlbam_id: p.mlbam_id,
-              name: p.name,
-              team: p.team,
-              position: p.position,
-              war_bat: p.war_bat,
-              war_pit: p.war_pit,
-              fv: p.fv,
-              level: p.level,
-              is_prospect: p.is_prospect ?? false,
-              is_historical: p.is_historical ?? false,
-              career_war: p.career_war,
-              first_year: p.first_year,
-              last_year: p.last_year,
-            }))
-          );
-        }
+        const mappedResults: PlayerResult[] =
+          !response || !response.players
+            ? []
+            : response.players.map((p: any) => ({
+                id: p.fg_id ?? p.id,
+                prospect_id: p.prospect_id,
+                mlbam_id: p.mlbam_id,
+                name: p.name,
+                team: p.team,
+                position: p.position,
+                war_bat: p.war_bat,
+                war_pit: p.war_pit,
+                fv: p.fv,
+                level: p.level,
+                is_prospect: p.is_prospect ?? false,
+                is_historical: p.is_historical ?? false,
+                career_war: p.career_war,
+                first_year: p.first_year,
+                last_year: p.last_year,
+              }));
+        setResults(mappedResults);
         setHasSearched(true);
+        const trimmed = value.trim();
+        if (mappedResults.length === 0 && trimmed.length >= 3) {
+          if (emptyTrackRef.current) clearTimeout(emptyTrackRef.current);
+          emptyTrackRef.current = setTimeout(() => {
+            trackEvent('player_search_empty', { query: trimmed });
+          }, 800);
+        }
       } catch {
         // Ignore aborted / transient search errors
       } finally {
@@ -122,6 +130,11 @@ const PlayerSearch: React.FC<{ enableShortcut?: boolean }> = ({ enableShortcut =
   };
 
   const handleSelect = (player: PlayerResult) => {
+    if (emptyTrackRef.current) clearTimeout(emptyTrackRef.current);
+    trackEvent('player_search_select', {
+      player_name: player.name,
+      source: player.is_prospect ? 'prospect' : player.is_historical ? 'historical' : 'mlb',
+    });
     setQuery('');
     setResults([]);
     setHasSearched(false);

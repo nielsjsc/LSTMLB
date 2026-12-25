@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useTradeValues } from '../../hooks/useApi';
+import { trackEvent } from '../../utils/analytics';
 import TradeValuesTable from '../../components/Tables/TradeValues/TradeValuesTable';
 import TableSkeleton from '../../components/TableSkeleton';
 
@@ -63,6 +64,11 @@ const TradeValues = () => {
   };
 
   const handleTypeSwitch = (nextType: 'hitter' | 'pitcher' | undefined) => {
+    trackEvent('table_filter', {
+      page: 'trade_values',
+      filter_type: 'player_type',
+      value: nextType || 'all',
+    });
     updateParams({
       type: nextType,
       pos: undefined,
@@ -74,6 +80,11 @@ const TradeValues = () => {
     const defaultAsc = key === 'name' || key === 'team' || key === 'position';
     const nextDir: 'asc' | 'desc' =
       sortBy === key ? (sortDirection === 'desc' ? 'asc' : 'desc') : defaultAsc ? 'asc' : 'desc';
+    trackEvent('table_filter', {
+      page: 'trade_values',
+      filter_type: 'sort',
+      value: `${key}:${nextDir}`,
+    });
     updateParams({
       sort: key === 'trade_value' ? undefined : key,
       dir: nextDir === 'desc' && key === 'trade_value' ? undefined : nextDir,
@@ -153,13 +164,18 @@ const TradeValues = () => {
               ).map((opt) => (
                 <button
                   key={opt.id}
-                  onClick={() =>
+                  onClick={() => {
+                    trackEvent('table_filter', {
+                      page: 'trade_values',
+                      filter_type: 'level',
+                      value: opt.id,
+                    });
                     updateParams({
                       level: opt.id === 'all' ? undefined : opt.id,
                       ctrl: opt.id === 'prospects' ? undefined : control,
                       page: undefined,
-                    })
-                  }
+                    });
+                  }}
                   className={`px-2.5 py-1 rounded-sm text-xs font-semibold transition-colors ${
                     level === opt.id
                       ? 'bg-navy-700 text-white'
@@ -214,7 +230,14 @@ const TradeValues = () => {
 
             <select
               value={team || ''}
-              onChange={(e) => updateParams({ team: e.target.value || undefined, page: undefined })}
+              onChange={(e) => {
+                trackEvent('table_filter', {
+                  page: 'trade_values',
+                  filter_type: 'team',
+                  value: e.target.value || 'all',
+                });
+                updateParams({ team: e.target.value || undefined, page: undefined });
+              }}
               className="bg-white border border-slate-300 rounded-sm px-2.5 py-1.5 text-xs text-slate-700 focus:outline-none focus:border-navy-600"
             >
               <option value="">All Teams</option>
@@ -227,7 +250,14 @@ const TradeValues = () => {
 
             <select
               value={control || ''}
-              onChange={(e) => updateParams({ ctrl: e.target.value || undefined, page: undefined })}
+              onChange={(e) => {
+                trackEvent('table_filter', {
+                  page: 'trade_values',
+                  filter_type: 'control',
+                  value: e.target.value || 'any',
+                });
+                updateParams({ ctrl: e.target.value || undefined, page: undefined });
+              }}
               className="bg-white border border-slate-300 rounded-sm px-2.5 py-1.5 text-xs text-slate-700 focus:outline-none focus:border-navy-600"
             >
               <option value="">Any Control</option>
@@ -239,7 +269,14 @@ const TradeValues = () => {
 
             <select
               value={surplus || ''}
-              onChange={(e) => updateParams({ surplus: e.target.value || undefined, page: undefined })}
+              onChange={(e) => {
+                trackEvent('table_filter', {
+                  page: 'trade_values',
+                  filter_type: 'surplus',
+                  value: e.target.value || 'all',
+                });
+                updateParams({ surplus: e.target.value || undefined, page: undefined });
+              }}
               className="bg-white border border-slate-300 rounded-sm px-2.5 py-1.5 text-xs text-slate-700 focus:outline-none focus:border-navy-600"
             >
               <option value="">All Surplus</option>
@@ -275,9 +312,15 @@ const TradeValues = () => {
             {visiblePositions.map((pos) => (
               <button
                 key={pos}
-                onClick={() =>
-                  updateParams({ pos: position === pos ? undefined : pos, page: undefined })
-                }
+                onClick={() => {
+                  const nextPos = position === pos ? undefined : pos;
+                  trackEvent('table_filter', {
+                    page: 'trade_values',
+                    filter_type: 'position',
+                    value: nextPos || 'all',
+                  });
+                  updateParams({ pos: nextPos, page: undefined });
+                }}
                 className={`px-2 py-0.5 rounded-sm text-xs font-semibold transition-colors ${
                   position === pos
                     ? 'bg-slate-900 text-white'

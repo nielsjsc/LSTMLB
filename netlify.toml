@@ -4,6 +4,18 @@
   publish = "dist"
 
 [[redirects]]
+  from = "/bv-stats/s.js"
+  to = "https://cloud.umami.is/script.js"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/bv-stats/api/send"
+  to = "https://gateway.umami.is/api/send"
+  status = 200
+  force = true
+
+[[redirects]]
   from = "/*"
   to = "/index.html"
   status = 200

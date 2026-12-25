@@ -38,6 +38,7 @@ import InfoTooltip from '../../components/InfoTooltip';
 import TeamLogo from '../../components/TeamLogo';
 import MiLBStatsTable from '../../components/MiLBStatsTable';
 import TableSkeleton from '../../components/TableSkeleton';
+import { trackEvent } from '../../utils/analytics';
 
 // ─── Formatters ──────────────────────────────────────────────
 const fmt = {
@@ -362,7 +363,11 @@ const ContractValuationSection: React.FC<{
 
           {primaryRows.length > 0 && (
             <button
-              onClick={() => setTableOpen(!tableOpen)}
+              onClick={() => {
+              const next = !tableOpen;
+              if (next) trackEvent('player_tab_switch', { tab: 'contract_table' });
+              setTableOpen(next);
+            }}
               className="mt-2 inline-flex items-center gap-1 text-[11px] font-semibold text-accent-blue hover:text-navy-700 transition-colors"
             >
               <span>
@@ -663,7 +668,11 @@ const CollapsibleSection: React.FC<{
   return (
     <section>
       <button
-        onClick={() => setOpen(!open)}
+        onClick={() => {
+          const next = !open;
+          if (next) trackEvent('player_tab_switch', { tab: title });
+          setOpen(next);
+        }}
         className="w-full py-1.5 flex items-center justify-between border-t-2 border-navy-700 hover:bg-slate-50/70 transition-colors text-left"
       >
         <div className="flex items-baseline gap-2.5">
@@ -1532,7 +1541,10 @@ const PlayerDetails: React.FC = () => {
                   <div className="flex items-center gap-2 pt-0.5">
                     {!player.isProspectOnly && (
                       <button
-                        onClick={() => setCompareOpen(true)}
+                        onClick={() => {
+                trackEvent('player_tab_switch', { tab: 'compare' });
+                setCompareOpen(true);
+              }}
                         data-umami-event="player-compare"
                         className="px-3 py-1.5 rounded-sm border border-slate-300 bg-white hover:bg-slate-100 text-xs font-semibold text-slate-700 transition-colors"
                       >
