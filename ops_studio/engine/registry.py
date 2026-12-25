@@ -114,14 +114,25 @@ TASKS: List[TaskSpec] = [
     ),
     TaskSpec(
         id="scrape_spotrac_full",
-        label="Spotrac Full 30-Team",
+        label="Spotrac Full 30-Team Salaries",
         stage="ingest",
         stage_order=1,
-        description="Full 30-team Spotrac salary + transaction scrape (slow; use periodically).",
-        est_seconds=1200,
+        description="Fast 30-team Spotrac /yearly salary matrix refresh (~75s, 30 requests; safely merges into mlb_salary_data.csv).",
+        est_seconds=75,
         parallel_safe=False,
         category="full",
-        outputs=["data/salary/mlb_salary_data.csv", "data/salary/spotrac_transactions.csv"],
+        outputs=["data/salary/mlb_salary_data.csv"],
+    ),
+    TaskSpec(
+        id="scrape_spotrac_transactions",
+        label="Spotrac Full Transactions",
+        stage="ingest",
+        stage_order=1,
+        description="Full 1,194-player Spotrac transaction history scrape (~65 min; run rarely).",
+        est_seconds=3600,
+        parallel_safe=False,
+        category="full",
+        outputs=["data/salary/spotrac_transactions.csv"],
     ),
     TaskSpec(
         id="scrape_trades",
@@ -499,8 +510,17 @@ def build_task_command(task_id: str, params: Dict[str, Any]) -> tuple[List[str],
             "import logging, sys; sys.path.insert(0, 'scrapers'); "
             "logging.basicConfig(level=logging.INFO, format='%(asctime)s [%(levelname)s] %(message)s'); "
             "import daily_pipeline as dp; lg = logging.getLogger('spotrac'); "
-            "ok1 = dp._run_salary_scrape(lg); ok2 = dp._run_transaction_scrape(lg); "
-            "sys.exit(0 if (ok1 and ok2) else 1)"
+            "ok = dp._run_salary_scrape(lg); "
+            "sys.exit(0 if ok else 1)"
+        )
+
+    if task_id == "scrape_spotrac_transactions":
+        return _py_inline(
+            "import logging, sys; sys.path.insert(0, 'scrapers'); "
+            "logging.basicConfig(level=logging.INFO, format='%(asctime)s [%(levelname)s] %(message)s'); "
+            "import daily_pipeline as dp; lg = logging.getLogger('spotrac'); "
+            "ok = dp._run_transaction_scrape(lg); "
+            "sys.exit(0 if ok else 1)"
         )
 
     if task_id == "scrape_trades":

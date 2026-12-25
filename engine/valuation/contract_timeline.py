@@ -162,6 +162,9 @@ def normalize_contract_status(df: pd.DataFrame) -> pd.DataFrame:
 
         if status == "ESTIMATE":
             next_status = str(row["Next_Status"]).upper().strip() if pd.notna(row["Next_Status"]) else ""
+            pay_v = pd.to_numeric(row.get("Payroll", row.get("Spotrac_Salary")), errors="coerce")
+            if pd.notna(pay_v) and float(pay_v) >= 3_000_000.0 and not any(x in next_status for x in ("ARB", "UFA", "FA")):
+                return "Signed"
             if any(x in next_status for x in ("UFA", "FA")):
                 return "Arb-3"
             if "ARB 1" in next_status:

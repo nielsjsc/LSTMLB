@@ -89,3 +89,23 @@ players:
       2028: 21562500
     statuses:
       2028: "Player Option"
+
+  # 6-year, $83M SD extension ($45M guaranteed over 2027-2030 + two $19M Player Options in 2031-2032);
+  # prevents Spotrac Estimate placeholders ($13.83M CBT x 4 + $19M x 2 = $93.33M) from overcharging $10.33M.
+  - name: "Mason Miller"
+    team: "SD"
+    fa_year: 2033
+    salaries:
+      2027: 11250000
+      2028: 11250000
+      2029: 11250000
+      2030: 11250000
+      2031: 19000000
+      2032: 19000000
+    statuses:
+      2027: "Active"
+      2028: "Active"
+      2029: "Active"
+      2030: "Active"
+      2031: "Player Option"
+      2032: "Player Option"

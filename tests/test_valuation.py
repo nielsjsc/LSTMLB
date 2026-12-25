@@ -278,11 +278,15 @@ def test_v4_hedonic_super2_and_reliever_invariants():
     pv = pd.read_csv(pv_path, low_memory=False)
 
     # 1. Super-2 Arb progression must never repeat 'Arb-1 (Super 2)' in 2028-2029
-    for pname in ("Brice Turang", "Mason Miller"):
-        p = pv[(pv["player_name"] == pname) & (pv["year"].between(2027, 2030))].sort_values("year")
-        assert list(p["status"]) == ["Arb-2", "Arb-3", "Arb-4", "Free Agent"], (
-            f"Unexpected Super-2 timeline for {pname}: {list(zip(p['year'], p['status']))}"
-        )
+    p_turang = pv[(pv["player_name"] == "Brice Turang") & (pv["year"].between(2027, 2030))].sort_values("year")
+    assert list(p_turang["status"]) == ["Arb-2", "Arb-3", "Arb-4", "Free Agent"], (
+        f"Unexpected Super-2 timeline for Brice Turang: {list(zip(p_turang['year'], p_turang['status']))}"
+    )
+    # Mason Miller's 6y/$83M extension: 2027-2030 Signed + 2031-2032 Player Option + 2033 Free Agent
+    p_miller = pv[(pv["player_name"] == "Mason Miller") & (pv["year"].between(2027, 2033))].sort_values("year")
+    assert list(p_miller["status"]) == ["Signed", "Signed", "Signed", "Signed", "Player Option", "Player Option", "Free Agent"], (
+        f"Unexpected extension timeline for Mason Miller: {list(zip(p_miller['year'], p_miller['status']))}"
+    )
 
     cur = pv[pv["year"] == 2026].set_index("player_name")
     # 2. Elite high-leverage reliever Mason Miller strictly outvalues middle-relief Carlos Vargas
@@ -479,13 +483,15 @@ def test_aaa_demotion_and_stalled_graduate_invariants():
     for mid, name, lo, hi in [
         (690291, "Jace Jung", 25_000, 750_000),
         (677595, "Ronny Mauricio", 25_000, 750_000),
-        (664770, "Nathan Lukes", 200_000, 1_500_000),
         (687394, "Jack Brannigan", 0, 250_000),
         (669261, "Jack Suwinski", 0, 250_000),
     ]:
         if mid in cur.index:
             tv = float(cur.loc[mid, "trade_value"])
             assert lo <= tv <= hi, f"{name} ({mid}) TV ${tv:,.0f} outside [${lo:,.0f}, ${hi:,.0f}]"
+    if 664770 in yr1.index:
+        lukes_pa = float(yr1.loc[664770, "pa"])
+        assert lukes_pa >= 350.0, f"Nathan Lukes 2027 PA still hit by sub-90 wRC+ cliff: {lukes_pa:.0f} PA"
     if 676356 in yr1.index:
         deluca_pa = float(yr1.loc[676356, "pa"])
         assert deluca_pa >= 300.0, f"Jonny DeLuca 2027 PA still over-penalized by 2025 IL year: {deluca_pa:.0f} PA"
