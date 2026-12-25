@@ -205,7 +205,7 @@ def _hedonic_prod_val(
     rp_p = mkt_cfg.SCURVE_RP
     w_rp_ann = np.maximum(eff_war, 0.0) / sf_safe
     rp_ip_arr = np.clip(np.asarray(rp_ip, dtype=float), 30.0, 95.0)
-    w_rp_eff = w_rp_ann * ((60.0 / rp_ip_arr) ** 0.55)
+    w_rp_eff = w_rp_ann * ((60.0 / rp_ip_arr) ** 0.70)
     val_rp_base = mkt_cfg.scurve_value(
         w_rp_eff, rp_p["m0"], rp_p["m_peak"], rp_p["m_cap"],
         rp_p["c1"], rp_p["k1"], rp_p["c2"], rp_p["k2"],

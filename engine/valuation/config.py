@@ -379,15 +379,15 @@ class MarketValuation:
     }
     SCURVE_RP = {
         "m0": 1_400_000.0,
-        "m_peak": 20_500_000.0,
+        "m_peak": 20_000_000.0,
         "m_cap": 11_500_000.0,
-        "c1": 0.68,
-        "k1": 6.00,
-        "c2": 1.50,
+        "c1": 0.58,
+        "k1": 6.50,
+        "c2": 1.45,
         "k2": 3.20,
-        "fip_ref": 3.70,
+        "fip_ref": 3.82,
         "fip_slope": 5_500_000.0,
-        "lev_gate_lo": 0.55,
+        "lev_gate_lo": 0.48,
         "lev_gate_span": 0.25,
     }
     SCURVE_CATCHER_C1_SHIFT = 0.35  # Primary Catcher workload-adjusted midpoint shift (~120 G / 500 PA)
@@ -428,7 +428,7 @@ class MarketValuation:
     SP_ACE_BETA = 1.30
 
     # Empirical RP Setup/Closer Run-Prevention Quality & Closer Convexity (calibrated to ~$16M All-Star / ~$24M elite closer)
-    RP_FIP_PIVOT = 3.70
+    RP_FIP_PIVOT = 3.82
     RP_FIP_BONUS = 7_500_000.0
     RP_CLOSER_PIVOT = 0.85     # Excess WAR above ~1.45 WAR elite closer tier
     RP_CLOSER_RATE = 1_500_000.0
@@ -698,14 +698,14 @@ class MarketValuation:
 
         # RP: Rate-Weighted Leverage-Adjusted C-infinity softplus S-Curve + gated FIP dominance kicker.
         # MLB pays for per-inning leverage scarcity (WAR/60 & FIP), not bulk mop-up innings:
-        #   w_eff = max(w_ann, 0) * (60 / clip(ip_ann, 30, 95)) ** 0.55
+        #   w_eff = max(w_ann, 0) * (60 / clip(ip_ann, 30, 95)) ** 0.70
         # For multi-inning swingmen (4 <= GS < 10), blend SP (unscaled w_ann) and RP curves by sp_w = clip(GS / 15, 0, 1).
         w_ann = w / sf
         ip_val = kwargs.get("ip", None)
         if ip_val is not None and not (isinstance(ip_val, float) and math.isnan(ip_val)) and float(ip_val) > 0.0:
             ip_ann = float(ip_val) / sf
             ip_clamped = max(30.0, min(95.0, ip_ann))
-            w_eff = max(w_ann, 0.0) * ((60.0 / ip_clamped) ** 0.55)
+            w_eff = max(w_ann, 0.0) * ((60.0 / ip_clamped) ** 0.70)
         else:
             w_eff = max(w_ann, 0.0)
         rp_p = cls.SCURVE_RP
