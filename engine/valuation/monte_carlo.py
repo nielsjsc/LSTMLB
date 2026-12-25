@@ -142,6 +142,7 @@ def _hedonic_prod_val(
     pit_share: np.ndarray | float = 1.0,
     def_war: np.ndarray | float = 0.0,
     is_catcher: np.ndarray | bool = False,
+    rp_sp_w: np.ndarray | float = 0.0,
 ) -> np.ndarray:
     """
     Vectorized production value matching `Config.Market.calculate_production_value`:
@@ -215,8 +216,15 @@ def _hedonic_prod_val(
     rp_lev_gate = np.clip((w_rp_ann - rp_p["lev_gate_lo"]) / rp_p["lev_gate_span"], 0.0, 1.0)
     val_rp_ann = val_rp_base + rp_p["fip_slope"] * rp_fip_gap * rp_lev_gate
     rp_total_val = sf_safe * val_rp_ann * inflation
+    # Multi-inning swingman blend (4 <= GS < 10): blend SP and RP S-curves by starter share
+    rp_sp_w_arr = np.asarray(rp_sp_w, dtype=float)
+    rp_blended_val = np.where(
+        rp_sp_w_arr > 0.0,
+        rp_sp_w_arr * sp_total_val + (1.0 - rp_sp_w_arr) * rp_total_val,
+        rp_total_val,
+    )
 
-    std_val = np.where(is_sp, sp_total_val, np.where(is_rp, rp_total_val, bat_total_val))
+    std_val = np.where(is_sp, sp_total_val, np.where(is_rp, rp_blended_val, bat_total_val))
     tw_val = np.maximum(bat_total_val, sp_total_val)
     return np.where(
         sf_arr <= 1e-6,
@@ -644,6 +652,7 @@ def calculate_trade_values(
     fip_gap_list = []
     pit_share_list = []
     tw_disc_list = []
+    rp_sp_w_list = []
     prod_col = "production_value" if "production_value" in result.columns else "Base_Value"
     # Track recent 3-yr peak WAR for empirical heteroscedastic dispersion
     peak3_wars: list[float] = []
@@ -698,6 +707,7 @@ def calculate_trade_values(
         f_sal = np.zeros(T, dtype=float)
         raw_p = np.zeros(T, dtype=float)
         pt_sh = np.ones(T, dtype=float)
+        rp_sp_w_p = np.zeros(T, dtype=float)
         pa_arr = np.full(T, 600.0, dtype=float)
         econ_d = np.zeros(T, dtype=float)
         def_w_arr = np.zeros(T, dtype=float)
@@ -849,6 +859,9 @@ def calculate_trade_values(
                 ip_v = r.get("IP", r.get("ip", 65.0))
                 denom = 65.0 * (r_frac if t_idx == 0 else 1.0)
                 pt_sh[t_idx] = float(np.clip((65.0 if pd.isna(ip_v) else float(ip_v)) / max(denom, 10.0), 0.25, 1.0))
+                gs_v = r.get("GS", r.get("gs", 0.0))
+                if pd.notna(gs_v) and float(gs_v) >= 4.0:
+                    rp_sp_w_p[t_idx] = float(np.clip(float(gs_v) / 15.0, 0.0, 1.0))
                 fip_v = r.get("FIP", r.get("fip", np.nan))
                 if pd.notna(fip_v):
                     fip_g[t_idx] = float(np.clip(mkt_cfg.RP_FIP_PIVOT - float(fip_v), 0.0, 1.50))
@@ -915,6 +928,7 @@ def calculate_trade_values(
         fip_gap_list.append(fip_g)
         pit_share_list.append(pit_sh)
         tw_disc_list.append(tw_disc)
+        rp_sp_w_list.append(rp_sp_w_p)
         peak3_wars.append(c_peak3)
         sigma_boost_list.append(elite_sigma_boost)
         epistemic_credit_list.append(elite_epistemic_credit)
@@ -941,6 +955,7 @@ def calculate_trade_values(
     fip_gap_0 = np.vstack(fip_gap_list)      # (N, T)
     pit_war_share = np.vstack(pit_share_list)  # (N, T)
     tw_slot_disc = np.vstack(tw_disc_list)     # (N, T)
+    rp_sp_w_mat = np.vstack(rp_sp_w_list)      # (N, T)
     rem_frac_arr = np.array(rem_fracs)       # (N,)
 
     # Vectorized role parameters (N,)
@@ -1358,16 +1373,24 @@ def calculate_trade_values(
         consec_sub = np.where(non_guar_t & sub_reg, consec_sub + 1, np.where(sub_reg, consec_sub, 0))
         # Terminal DFA / demotion washout (0.0x) after 2 consecutive sub-threshold seasons
         dfa_washed = dfa_washed | (non_guar_t & is_prearb_or_unproven & (consec_sub >= 2))
+        # On guaranteed Signed contracts, salary stays 100% guaranteed, but allow natural
+        # bench/demotion PA decay (down to 0.35x, never terminal 0.0x) when simulated talent
+        # collapses (prev_w < 0.50 WAR) so long signed-rookie deals don't carry zero-washout asymmetry.
+        guar_collapse = (~non_guar_t) & (prev_w < 0.50)
         next_opp = np.where(
             non_guar_t & sub_reg,
             np.maximum(0.35, opp_mult[:, :, t - 1] * decay_step),
-            opp_mult[:, :, t - 1],
+            np.where(
+                guar_collapse,
+                np.maximum(0.35, opp_mult[:, :, t - 1] * decay_step),
+                opp_mult[:, :, t - 1],
+            ),
         )
         # Bounce-back evaluated on underlying pre-multiplier skill (only for non-washed paths)
         strong_yr = (~dfa_washed) & (prev_raw_w >= (1.60 * pt_war_thresh[:, None]))
         next_opp = np.where(strong_yr, np.minimum(1.0, next_opp / 0.85), next_opp)
         next_opp = np.where(dfa_washed, 0.0, next_opp)
-        opp_mult[:, :, t] = np.where(non_guar_t, next_opp, 1.0)
+        opp_mult[:, :, t] = next_opp
         eff_war[:, :, t] = eff_war[:, :, t] * opp_mult[:, :, t]
 
     # SP injury/attrition risk is already priced directly in the FA-calibrated SP market curve,
@@ -1390,6 +1413,7 @@ def calculate_trade_values(
         pit_share=pit_war_share[:, None, :],
         def_war=def_war_mat[:, None, :],
         is_catcher=is_catcher_arr[:, None, None],
+        rp_sp_w=rp_sp_w_mat[:, None, :],
     )  # (N, M, T)
     prod_val = _hedonic_prod_val(
         eff_war=eff_war,
@@ -1405,6 +1429,7 @@ def calculate_trade_values(
         pit_share=pit_war_share[:, None, :],
         def_war=def_war_mat[:, None, :],
         is_catcher=is_catcher_arr[:, None, None],
+        rp_sp_w=rp_sp_w_mat[:, None, :],
     )  # (N, M, T)
     full_prod_0 = _hedonic_prod_val(
         eff_war=np.maximum(0.0, m_loc[:, 0][:, None] + z[:, :, 0]),
@@ -1420,6 +1445,7 @@ def calculate_trade_values(
         pit_share=pit_war_share[:, 0:1],
         def_war=def_war_mat[:, 0:1],
         is_catcher=is_catcher_arr[:, None],
+        rp_sp_w=rp_sp_w_mat[:, 0:1],
     )  # (N, M)
 
     # ── 2. Non-anticipative pathwise contract & option valuation ─────────────
@@ -1693,7 +1719,7 @@ def calculate_trade_values(
         )
         # Symmetric impact threshold for unranked rookies (prevents AAAA batter-only FV 42.5 floor)
         unranked_2yr_thresh = 1.5 if role == "RP" else 2.5
-        if c_vol < cup_thresh and (not has_signed_extension[i]) and base_age_arr[i] <= 25.5 and proj_2yr_war >= 0.60:
+        if c_vol < cup_thresh and base_age_arr[i] <= 25.5 and proj_2yr_war >= 0.60:
             eff_blend_vol = c_vol
             eff_fv = pinfo.get("fv") if pinfo is not None else None
             eff_top100 = pinfo.get("top_100") if pinfo is not None else None
@@ -1721,6 +1747,9 @@ def calculate_trade_values(
                             )
                             eff_blend_vol = c_vol + post_deb_milb
                             if cur_mlb < 100.0 and cur_milb >= 150.0:
+                                # Demoted post-debut sophomore: do not resurrect stale prior-year
+                                # prospect blend when cup_thresh is widened to 850 PA.
+                                eff_blend_vol = max(eff_blend_vol, cup_thresh)
                                 eff_fv = (float(eff_fv) - 5.0) if eff_fv is not None else None
                                 eff_top100 = None
                                 if eff_fv is None or eff_fv < 40.0:
@@ -1755,11 +1784,35 @@ def calculate_trade_values(
                     delta_eta_years=0.0,  # Already reached MLB
                     valuation_year=current_year,
                 )
-                tv_mean[i] = w_mlb * tv_mean[i] + (1.0 - w_mlb) * pval["trade_value"]
-                tv_p10[i] = w_mlb * tv_p10[i] + (1.0 - w_mlb) * pval["trade_value_p10"]
-                tv_p50[i] = w_mlb * tv_p50[i] + (1.0 - w_mlb) * pval["trade_value_p50"]
-                tv_p90[i] = w_mlb * tv_p90[i] + (1.0 - w_mlb) * pval["trade_value_p90"]
-            elif (pinfo is None) and (proj_2yr_war >= unranked_2yr_thresh):
+                if has_signed_extension[i]:
+                    # Production-only prospect anchor for signed rookies: preserve 100% of their
+                    # actual discounted guaranteed salary schedule while scaling the 6-year prospect
+                    # production prior by the exact discounted horizon ratio (capped at 1.30) so
+                    # Years 7-8+ of long rookie extensions aren't zeroed out on the prior share.
+                    pv_sal_signed = float(eff_sal[i].sum())
+                    active_mask = (st_codes[i] != _ST_FA) & (
+                        (years_grid > current_year) | (rem_frac_arr[i] > 1e-6)
+                    )
+                    n_active = int(np.sum(active_mask))
+                    disc_net = (1.0 + float(mkt_cfg.INFLATION_RATE)) / (1.0 + float(mkt_cfg.DISCOUNT_RATE))
+                    disc_6 = float(sum(disc_net ** k for k in range(6)))
+                    disc_n = float(sum(disc_net ** k for k in range(max(n_active, 1))))
+                    yr_scale = float(np.clip(disc_n / max(disc_6, 1e-6), 0.75, 1.30))
+                    arb_sal_proxy = min(22_000_000.0, 5_000_000.0 + 0.30 * float(pval["trade_value"]))
+                    pros_tv_eff = yr_scale * (float(pval["trade_value"]) + arb_sal_proxy) - pv_sal_signed
+                    pros_p10_eff = yr_scale * (float(pval["trade_value_p10"]) + 0.5 * arb_sal_proxy) - pv_sal_signed
+                    pros_p50_eff = yr_scale * (float(pval["trade_value_p50"]) + arb_sal_proxy) - pv_sal_signed
+                    pros_p90_eff = yr_scale * (float(pval["trade_value_p90"]) + arb_sal_proxy) - pv_sal_signed
+                else:
+                    pros_tv_eff = float(pval["trade_value"])
+                    pros_p10_eff = float(pval["trade_value_p10"])
+                    pros_p50_eff = float(pval["trade_value_p50"])
+                    pros_p90_eff = float(pval["trade_value_p90"])
+                tv_mean[i] = w_mlb * tv_mean[i] + (1.0 - w_mlb) * pros_tv_eff
+                tv_p10[i] = w_mlb * tv_p10[i] + (1.0 - w_mlb) * pros_p10_eff
+                tv_p50[i] = w_mlb * tv_p50[i] + (1.0 - w_mlb) * pros_p50_eff
+                tv_p90[i] = w_mlb * tv_p90[i] + (1.0 - w_mlb) * pros_p90_eff
+            elif (pinfo is None) and (not has_signed_extension[i]) and (proj_2yr_war >= unranked_2yr_thresh):
                 # Symmetric unranked impact-rookie baseline (only for >= 2.5 2-yr WAR Bat/SP or >= 1.5 RP)
                 pval = compute_single_prospect_valuation(
                     fv=42.5,
@@ -2030,18 +2083,18 @@ def add_control_horizon_metrics(
             has_zero_playable = (len(control) == 0) or (len(control) == 1 and rem_frac_now <= 1e-6)
 
             if (
-                has_zero_playable
-                and pd.notna(max_fa)
+                pd.notna(max_fa)
                 and pd.notna(fa_year)
                 and float(max_fa) > float(fa_year)
-                and pd.notna(tv_val)
-                and float(tv_val) > 0.0
                 and status_col_name in p.columns
             ):
                 ext_fa = float(fa_year)
                 while ext_fa < float(max_fa):
                     yr_row = p[p["Year"] == ext_fa]
                     if yr_row.empty or str(yr_row[status_col_name].iloc[0]) != "Team Option":
+                        break
+                    # Only include Team Option years that were actually valued in Monte Carlo
+                    if "tv_discount_adj" in yr_row.columns and yr_row["tv_discount_adj"].isna().all():
                         break
                     ext_fa += 1.0
                 if ext_fa > float(fa_year):

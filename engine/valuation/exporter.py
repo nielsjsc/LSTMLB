@@ -173,11 +173,30 @@ def export_value_data(
             next_rows.loc[next_rows["status"].astype(str) != "Free Agent", "mlbam_id"]
         )
         all_fa_ids = fa_next_ids | fa_cur_ids
+        # Also include players already stamped team == 'FA' and years_control == 0 on CURRENT_YEAR
+        # (e.g., Restricted List players like Emmanuel Clase / Luis Ortiz) so orphaned future
+        # Team Option / Arb rows and annual_surplus values are cleanly zeroed/reset.
+        if "years_control" in export_df.columns:
+            zero_ctrl_fa = set(
+                cur_rows.loc[
+                    (cur_rows["team"].astype(str) == "FA")
+                    & (pd.to_numeric(cur_rows["years_control"], errors="coerce").fillna(0) <= 0),
+                    "mlbam_id",
+                ]
+            )
+            all_fa_ids |= zero_ctrl_fa
         if all_fa_ids:
             fa_mask = (export_df["mlbam_id"].isin(all_fa_ids)) & (export_df["year"] >= _CUR_YR)
+            fa_fut_mask = (export_df["mlbam_id"].isin(all_fa_ids)) & (export_df["year"] > _CUR_YR)
             export_df.loc[fa_mask, "team"] = "FA"
             if "years_control" in export_df.columns:
                 export_df.loc[fa_mask, "years_control"] = 0
+            if "control_through" in export_df.columns:
+                export_df.loc[fa_mask, "control_through"] = np.nan
+            export_df.loc[fa_fut_mask, "status"] = "Free Agent"
+            for _scol in ("annual_surplus", "salary_cost", "raw_salary_cost"):
+                if _scol in export_df.columns:
+                    export_df.loc[fa_fut_mask, _scol] = np.nan
             for _tvc in ("trade_value", "trade_value_p10", "trade_value_p50", "trade_value_p90"):
                 if _tvc in export_df.columns:
                     export_df.loc[fa_mask, _tvc] = np.nan

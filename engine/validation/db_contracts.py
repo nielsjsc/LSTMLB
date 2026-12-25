@@ -259,6 +259,28 @@ def validate_database(
                     )
                 )
 
+        # ── Contract 7: Historical Salary Ceiling (year <= 2025, <= $55M) ────
+        # Guards against Spotrac multi-team duplicate summing (e.g., 2x-3x AAV inflation).
+        bad_hist_sal = conn.execute(
+            """
+            SELECT name, year, team, salary_cost
+            FROM players
+            WHERE projection_type = 'ros'
+              AND year <= 2025
+              AND salary_cost > 55000000
+            ORDER BY salary_cost DESC
+            """
+        ).fetchall()
+        if bad_hist_sal:
+            violations.append(
+                ContractViolation(
+                    "historical_salary_ceiling",
+                    "Historical player-season (year <= 2025) has salary_cost > $55M (duplicate summing)",
+                    len(bad_hist_sal),
+                    [f"{r['name']} ({r['year']} {r['team']}: ${r['salary_cost']/1e6:.2f}M)" for r in bad_hist_sal[:5]],
+                )
+            )
+
     finally:
         conn.close()
 

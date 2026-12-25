@@ -239,12 +239,18 @@ def clean_salary_data(df: pd.DataFrame) -> pd.DataFrame:
     cleaned["Status"] = cleaned[status_col] if status_col in cleaned.columns else None
     cleaned.loc[is_fa_in_payroll, "Status"] = "UFA"
 
-    # Drop amateur draft / international 'Signing Bonus' rows — these are never MLB
-    # contract years and would otherwise start a 6-year MLB service clock for pre-debut prospects.
-    is_signing_bonus = cleaned["Status"].astype(str).str.strip().str.lower() == "signing bonus"
+    # Drop amateur draft / international 'Signing Bonus' rows and 'Voided' rows
+    # (e.g. Justin Martinez 2032 Voided row alongside UFA — never an active contract year).
+    _st_low = cleaned["Status"].astype(str).str.strip().str.lower()
+    is_signing_bonus = _st_low == "signing bonus"
     if is_signing_bonus.any():
         logger.info("Dropped %d amateur 'Signing Bonus' rows from Spotrac data", int(is_signing_bonus.sum()))
         cleaned = cleaned[~is_signing_bonus].copy()
+        _st_low = cleaned["Status"].astype(str).str.strip().str.lower()
+    is_voided = _st_low == "voided"
+    if is_voided.any():
+        logger.info("Dropped %d 'Voided' contract rows from Spotrac data", int(is_voided.sum()))
+        cleaned = cleaned[~is_voided].copy()
 
     yos_col = "years_of_service" if "years_of_service" in cleaned.columns else "Years of Service"
     if yos_col in cleaned.columns:

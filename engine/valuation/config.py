@@ -367,28 +367,28 @@ class MarketValuation:
         "k2": 1.90,
     }
     SCURVE_SP = {
-        "m0": 1_400_000.0,
-        "m_peak": 25_800_000.0,
-        "m_cap": 13_200_000.0,
-        "c1": 2.74,
-        "k1": 2.70,
-        "c2": 5.25,
+        "m0": 3_800_000.0,
+        "m_peak": 21_000_000.0,
+        "m_cap": 12_200_000.0,
+        "c1": 2.72,
+        "k1": 2.45,
+        "c2": 5.05,
         "k2": 1.95,
         "fip_hurdle": 2.00,
-        "fip_slope": 1_450_000.0,
+        "fip_slope": 1_200_000.0,
     }
     SCURVE_RP = {
-        "m0": 1_200_000.0,
-        "m_peak": 18_500_000.0,
-        "m_cap": 12_500_000.0,
-        "c1": 0.58,
-        "k1": 6.50,
-        "c2": 1.45,
-        "k2": 3.50,
-        "fip_ref": 3.75,
-        "fip_slope": 4_000_000.0,
-        "lev_gate_lo": 0.30,
-        "lev_gate_span": 0.45,
+        "m0": 1_400_000.0,
+        "m_peak": 16_500_000.0,
+        "m_cap": 12_000_000.0,
+        "c1": 0.88,
+        "k1": 4.30,
+        "c2": 1.75,
+        "k2": 3.00,
+        "fip_ref": 3.45,
+        "fip_slope": 2_400_000.0,
+        "lev_gate_lo": 0.65,
+        "lev_gate_span": 0.55,
     }
     SCURVE_CATCHER_C1_SHIFT = 0.35  # Primary Catcher workload-adjusted midpoint shift (~120 G / 500 PA)
 
@@ -437,7 +437,7 @@ class MarketValuation:
     # Full 26-man MLB roster-slot starter/waiver hurdle (WORP) on the FanGraphs fWAR scale:
     WORP_HURDLE_FULL = {
         "Batter": 1.35,
-        "SP": 1.15,
+        "SP": 0.95,
         "RP": 0.60,
     }
     WORP_HURDLE_CATCHER = 1.10  # Primary Catcher workload-adjusted roster hurdle (~120 G / 500 PA)
@@ -697,15 +697,30 @@ class MarketValuation:
             return float(sf * val_ann * inflation)
 
         # RP: Leverage-Adjusted C-infinity softplus S-Curve + gated FIP dominance kicker
+        # For multi-inning swingmen (4 <= GS < 10), blend SP and RP curves by starter share sp_w = clip(GS / 15, 0, 1).
         w_ann = w / sf
         rp_p = cls.SCURVE_RP
-        val_base = float(cls.scurve_value(
+        val_rp_base = float(cls.scurve_value(
             w_ann, rp_p["m0"], rp_p["m_peak"], rp_p["m_cap"],
             rp_p["c1"], rp_p["k1"], rp_p["c2"], rp_p["k2"],
         ))
         fip_gap = max(0.0, min(1.50, rp_p["fip_ref"] - float(fip))) if has_fip else 0.0
         lev_gate = max(0.0, min(1.0, (w_ann - rp_p["lev_gate_lo"]) / rp_p["lev_gate_span"]))
-        val_ann = val_base + rp_p["fip_slope"] * fip_gap * lev_gate
+        val_rp_ann = val_rp_base + rp_p["fip_slope"] * fip_gap * lev_gate
+        gs_val = kwargs.get("gs", None)
+        if gs_val is not None and not (isinstance(gs_val, float) and math.isnan(gs_val)) and float(gs_val) >= 4.0:
+            sp_w = min(1.0, max(0.0, float(gs_val) / 15.0))
+            sp_p = cls.SCURVE_SP
+            val_sp_base = float(cls.scurve_value(
+                w_ann, sp_p["m0"], sp_p["m_peak"], sp_p["m_cap"],
+                sp_p["c1"], sp_p["k1"], sp_p["c2"], sp_p["k2"],
+            ))
+            sp_fip_gap = max(0.0, min(1.85, cls.SP_FIP_PIVOT - float(fip))) if has_fip else 0.0
+            sp_fip_ex = max(0.0, w_ann - sp_p["fip_hurdle"])
+            val_sp_ann = val_sp_base + sp_p["fip_slope"] * sp_fip_gap * sp_fip_ex
+            val_ann = sp_w * val_sp_ann + (1.0 - sp_w) * val_rp_ann
+        else:
+            val_ann = val_rp_ann
         return float(sf * val_ann * inflation)
 
     # Alias for callers transitioning from MarketValuation.calculate_value
@@ -800,7 +815,7 @@ class MonteCarloConfig:
     # Career volume below which recent ranked prospects blend smoothly with
     # their pre-debut scouting distribution (w_MLB = clip(c_vol / thresh, 0.0, 1.0))
     ROOKIE_PROSPECT_BLEND_VOLUME = {
-        "Batter": 600.0,   # Career MLB PA (strictly un-extended < 600 PA rookies; >=600 PA & extensions exempt)
+        "Batter": 850.0,   # Career MLB PA (includes signed rookies via production-only anchor)
         "SP": 90.0,        # Career MLB IP (untouched)
         "RP": 40.0,        # Career MLB IP (untouched)
     }

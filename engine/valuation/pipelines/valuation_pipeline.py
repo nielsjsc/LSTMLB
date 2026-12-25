@@ -302,6 +302,27 @@ def run_valuation_pipeline(
         year_chunks.append(chunk)
     combined_pitcher = pd.concat(year_chunks, ignore_index=True)
 
+    # Reclassify RP-tagged starters/swingmen whose next full-season projected GS >= 10
+    # or GS/G >= 0.40 (e.g. Chase Dollander 17 GS, Ben Brown 15 GS) to SP so they are
+    # priced on the SP S-curve instead of the high-leverage closer curve.
+    next_yr_pit = combined_pitcher[combined_pitcher["Year"] == CURRENT_YEAR + 1]
+    if not next_yr_pit.empty and {"GS", "G", "Role"}.issubset(next_yr_pit.columns):
+        _rp_next = next_yr_pit[next_yr_pit["Role"] == "RP"]
+        _gs_v = pd.to_numeric(_rp_next["GS"], errors="coerce").fillna(0.0)
+        _g_v = pd.to_numeric(_rp_next["G"], errors="coerce").fillna(1.0).clip(lower=1.0)
+        _reclass_ids = set(
+            _rp_next.loc[(_gs_v >= 10.0) | ((_gs_v >= 5.0) & (_gs_v / _g_v >= 0.40)), "mlbam_id"]
+            .dropna()
+            .astype(int)
+        )
+        if _reclass_ids:
+            _rmask = combined_pitcher["mlbam_id"].isin(_reclass_ids)
+            combined_pitcher.loc[_rmask, "Role"] = "SP"
+            combined_pitcher.loc[_rmask, "player_role"] = "SP"
+            combined_pitcher.loc[_rmask, "position_group"] = "SP"
+            combined_pitcher.loc[_rmask, "Position"] = "SP"
+            logger.info("Reclassified %d RP-tagged starters (GS>=10 or GS/G>=0.40) to SP", len(_reclass_ids))
+
     sp_data = combined_pitcher[combined_pitcher["Role"] == "SP"].copy()
     rp_data = combined_pitcher[combined_pitcher["Role"] == "RP"].copy()
 

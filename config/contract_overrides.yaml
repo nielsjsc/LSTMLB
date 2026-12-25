@@ -79,3 +79,13 @@ players:
     statuses:
       2027: "Active"
       2028: "Active"
+
+  # 2028 $30M Club Option converts to $21.5625M Player Option if declined;
+  # model as Player Option at $21.5625M so LAD does not get a fake $21.56M Club Option.
+  - name: "Tyler Glasnow"
+    team: "LAD"
+    fa_year: 2029
+    salaries:
+      2028: 21562500
+    statuses:
+      2028: "Player Option"
