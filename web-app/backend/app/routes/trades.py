@@ -1350,9 +1350,182 @@ def _load_trade_cash_overrides() -> Dict[int, List[Dict[str, Any]]]:
     return {}
 
 
+def _load_fa_stint_breaks() -> Tuple[Dict[int, List[Tuple[str, int, str]]], Dict[str, List[Tuple[str, int, str]]]]:
+    """Build player -> list of (event_date, eff_post_fa_year, event_type) for true Free Agency /
+    control-terminating events so post-FA same-team re-signings (e.g., Cody Bellinger opting out
+    of NYY after 2025 and signing a 5y/$162.5M FA deal with NYY in Jan 2026) do not bleed into
+    the original trade stint.
+
+    Combines `trade_value_history.csv` and `spotrac_transactions.csv` while explicitly excluding:
+      - Pre-FA extensions (`extension` or Spring Training multi-year extensions)
+      - Arbitration settlements (including any player with a *later* arbitration transaction)
+      - Declined Early Termination Options (where the player remained on the same contract)
+      - COVID-19 opt-outs
+    """
+    from collections import defaultdict as _dd
+    from pathlib import Path as _Path
+
+    root = _Path(__file__).resolve().parents[4]
+    st_csv = root / "data" / "salary" / "spotrac_transactions.csv"
+    tvh_csv = root / "data" / "generated" / "value_by_year" / "trade_value_history.csv"
+
+    # Track latest arbitration year per player name so we never misclassify pre-FA arb deals
+    # or declined club options that sent a player to arbitration (e.g., William Contreras) as FA.
+    max_arb_yr_by_name: Dict[str, int] = {}
+    all_spotrac_by_name: Dict[str, List[Tuple[str, int, str, str, float, float]]] = _dd(list)
+
+    if st_csv.exists():
+        try:
+            with open(st_csv, "r", encoding="utf-8") as f:
+                for r in csv.DictReader(f):
+                    pname = (r.get("player_name") or "").strip().lower()
+                    dt = str(r.get("date") or "").strip()
+                    ttype = (r.get("transaction_type") or "").strip().lower()
+                    desc = str(r.get("description") or "")
+                    if not pname or len(dt) < 7 or not dt[:4].isdigit():
+                        continue
+                    yr = int(dt[:4])
+                    if ttype == "arbitration" or "avoiding arbitration" in desc.lower():
+                        if yr > max_arb_yr_by_name.get(pname, 0):
+                            max_arb_yr_by_name[pname] = yr
+                    try:
+                        yrs_val = float(r.get("years") or 0)
+                    except (ValueError, TypeError):
+                        yrs_val = 0.0
+                    try:
+                        tot_val = float(r.get("total_value") or 0)
+                    except (ValueError, TypeError):
+                        tot_val = 0.0
+                    all_spotrac_by_name[pname].append((dt, yr, ttype, desc, yrs_val, tot_val))
+        except Exception as exc:
+            logger.warning(f"Failed to read spotrac_transactions.csv for FA breaks: {exc}")
+
+    # Helper to compute the first season belonging to the *new* post-FA contract
+    def _eff_yr(dt: str, yr: int, ttype: str) -> int:
+        try:
+            m = int(dt[5:7])
+        except (ValueError, IndexError):
+            m = 1
+        if ttype in ("fa_signing", "signing"):
+            return yr + 1 if m >= 10 else yr
+        return yr + 1 if m >= 9 else yr
+
+    by_id: Dict[int, List[Tuple[str, int, str]]] = _dd(list)
+    by_name: Dict[str, List[Tuple[str, int, str]]] = _dd(list)
+
+    # 1. Spotrac transactions
+    for pname, evs in all_spotrac_by_name.items():
+        evs.sort(key=lambda x: x[0])
+        max_arb_yr = max_arb_yr_by_name.get(pname, 0)
+        # Pre-index non-arb signings & FA breaks for lookahead on declined club options
+        signing_dates = [
+            dt for dt, yr, tt, desc, yv, tv in evs
+            if tt in ("fa_signing", "signing")
+            and "extension" not in desc.lower()
+            and "arbitration" not in desc.lower()
+            and "avoided" not in desc.lower()
+            and "minor league" not in desc.lower()
+            and tv >= 1_500_000
+        ]
+        break_dates = [
+            dt for dt, yr, tt, desc, yv, tv in evs
+            if tt in ("option_declined", "elected_fa", "non_tendered", "released")
+            and "early termination" not in desc.lower()
+        ]
+        for dt, yr, tt, desc, yv, tv in evs:
+            dl = desc.lower()
+            if tt in ("elected_fa", "non_tendered"):
+                by_name[pname].append((dt, _eff_yr(dt, yr, tt), tt))
+            elif tt == "opt_out":
+                if "covid" not in dl:
+                    by_name[pname].append((dt, _eff_yr(dt, yr, tt), tt))
+            elif tt == "option_declined":
+                if "early termination" in dl:
+                    continue
+                eff = _eff_yr(dt, yr, tt)
+                if max_arb_yr >= eff:
+                    continue
+                is_player_or_mutual = ("player option" in dl or "mutual option" in dl)
+                # Club option declined -> only FA if followed by a non-arb signing within ~10 months
+                followed_by_fa = any(dt <= sd <= f"{yr + 1}-08-31" for sd in signing_dates)
+                if is_player_or_mutual or followed_by_fa:
+                    by_name[pname].append((dt, eff, tt))
+            elif tt == "fa_signing":
+                if any(w in dl for w in ("arbitration", "avoided", "extension", "minor league", "pre-arb")):
+                    continue
+                eff = _eff_yr(dt, yr, tt)
+                if max_arb_yr >= eff:
+                    continue
+                by_name[pname].append((dt, eff, tt))
+            elif tt == "signing":
+                if any(w in dl for w in ("arbitration", "avoided", "extension", "minor league", "pre-arb")):
+                    continue
+                if tv < 1_500_000:
+                    continue
+                eff = _eff_yr(dt, yr, tt)
+                if max_arb_yr >= eff:
+                    continue
+                try:
+                    m = int(dt[5:7])
+                except (ValueError, IndexError):
+                    m = 1
+                preceded_by_break = any(f"{yr - 1}-09-01" <= bd <= dt for bd in break_dates)
+                # Classic offseason FA window (Nov–Feb, <= 6y) or preceded by option decline/release
+                if preceded_by_break or (m in (10, 11, 12, 1, 2) and (yv == 0 or yv <= 6)):
+                    by_name[pname].append((dt, eff, "fa_signing"))
+
+    # 2. trade_value_history.csv (carries mlbam_id directly)
+    if tvh_csv.exists():
+        try:
+            with open(tvh_csv, "r", encoding="utf-8") as f:
+                for r in csv.DictReader(f):
+                    tt = (r.get("transaction_type") or "").strip().lower()
+                    if tt not in ("fa_signing", "elected_fa", "opt_out", "non_tendered", "option_declined"):
+                        continue
+                    dt = str(r.get("date") or "").strip()
+                    lbl = str(r.get("label") or "")
+                    ll = lbl.lower()
+                    if len(dt) < 7 or not dt[:4].isdigit():
+                        continue
+                    yr = int(dt[:4])
+                    pname = (r.get("player_name") or "").strip().lower()
+                    eff = _eff_yr(dt, yr, tt)
+                    max_arb_yr = max_arb_yr_by_name.get(pname, 0)
+
+                    if tt == "opt_out" and "covid" in ll:
+                        continue
+                    if tt == "option_declined":
+                        if "early termination" in ll or max_arb_yr >= eff:
+                            continue
+                        if not ("player option" in ll or "mutual option" in ll):
+                            # Club option declined handled by Spotrac lookahead above
+                            continue
+                    if tt == "fa_signing":
+                        if any(w in ll for w in ("arbitration", "avoided", "extension", "minor league", "pre-arb")):
+                            continue
+                        if max_arb_yr >= eff:
+                            continue
+
+                    mid_raw = r.get("mlbam_id")
+                    if mid_raw and str(mid_raw).strip().isdigit():
+                        by_id[int(mid_raw)].append((dt, eff, tt))
+                    if pname:
+                        by_name[pname].append((dt, eff, tt))
+        except Exception as exc:
+            logger.warning(f"Failed to read trade_value_history.csv for FA breaks: {exc}")
+
+    for d in (by_id, by_name):
+        for k in d:
+            d[k] = sorted(set(d[k]), key=lambda x: x[0])
+
+    return dict(by_id), dict(by_name)
+
+
 def _finalize_cumulative_and_stints(trades: List[Dict[str, Any]]) -> None:
     """
-    1. Enforce strict acquiring-team stint boundaries across ALL trades.
+    1. Enforce strict acquiring-team stint boundaries across ALL trades, including
+       terminating stints when a traded player hits Free Agency (opt-out, declined
+       option, non-tender, or FA signing) and later re-signs with the same club.
     2. Apply global 2020 COVID proration (60/162) AND mid-season trade-year proration
        to realized MLB salaries; charge $0 MLB salary for 0-MLB-game MiLB players.
     3. Apply curated `trade_cash_overrides.json` salary-retention transfers (+amount
@@ -1368,6 +1541,8 @@ def _finalize_cumulative_and_stints(trades: List[Dict[str, Any]]) -> None:
     projections = _load_surplus_projections()
     univ_sal = _load_universal_salary() or {}
     cash_overrides = _load_trade_cash_overrides()
+    fa_breaks_by_id, fa_breaks_by_name = _load_fa_stint_breaks()
+    fa_trimmed_count = 0
     recomputed_sal_count = 0
     cash_applied_count = 0
     cum_count = 0
@@ -1398,6 +1573,55 @@ def _finalize_cumulative_and_stints(trades: List[Dict[str, Any]]) -> None:
                 proj = projections.get(mlb_int) if mlb_int else None
                 seasons_wt = int(player.get("seasons_with_team") or 0)
                 yearly_war = player.get("yearly_war") or []
+
+                # 0. Enforce post-trade Free Agency stint boundary (prevents same-team FA
+                #    re-signings like Cody Bellinger 2026–2030 from bleeding into a prior trade).
+                if t_date_str and (yearly_war or player.get("still_on_team")):
+                    pname_lc = (player.get("name") or "").strip().lower()
+                    cand_breaks: List[Tuple[str, int, str]] = []
+                    if mlb_int and mlb_int in fa_breaks_by_id:
+                        cand_breaks.extend(fa_breaks_by_id[mlb_int])
+                    if pname_lc and pname_lc in fa_breaks_by_name:
+                        cand_breaks.extend(fa_breaks_by_name[pname_lc])
+                    # Keep only FA breaks strictly after the trade date (and skip immediate
+                    # offseason arb settlements within 60 days of a Nov/Dec trade).
+                    post_breaks = []
+                    for b_dt, b_eff_yr, b_type in cand_breaks:
+                        if b_dt <= t_date_str:
+                            continue
+                        if b_type == "fa_signing" and len(t_date_str) >= 10 and len(b_dt) >= 10:
+                            try:
+                                delta_days = (_date.fromisoformat(b_dt[:10]) - _date.fromisoformat(t_date_str[:10])).days
+                                if delta_days <= 60 and int(b_dt[5:7]) in (1, 2):
+                                    continue
+                            except ValueError:
+                                pass
+                        post_breaks.append((b_dt, b_eff_yr, b_type))
+                    if post_breaks:
+                        post_breaks.sort(key=lambda x: x[0])
+                        first_b_dt, first_eff_yr, _ = post_breaks[0]
+                        trimmed_yw = [
+                            yw for yw in yearly_war
+                            if int(yw.get("year") or 0) < first_eff_yr
+                        ]
+                        had_bleed = (len(trimmed_yw) < len(yearly_war)) or bool(player.get("still_on_team"))
+                        if had_bleed:
+                            yearly_war = trimmed_yw
+                            player["yearly_war"] = yearly_war
+                            seasons_wt = len(yearly_war)
+                            player["seasons_with_team"] = seasons_wt
+                            player["war_with_team"] = round(
+                                sum(float(yw.get("war") or 0.0) for yw in yearly_war), 1
+                            )
+                            player["still_on_team"] = False
+                            player["control_expired"] = True
+                            last_pre_yr = max((int(yw["year"]) for yw in yearly_war if yw.get("year")), default=first_eff_yr - 1)
+                            player["departure_year"] = last_pre_yr
+                            player["control_through"] = last_pre_yr
+                            player["projected_yearly_war"] = []
+                            player["has_projection"] = False
+                            player["forward_trade_value"] = 0
+                            fa_trimmed_count += 1
 
                 # 1. Recompute realized WAR value with a strict $0 per-season floor
                 if yearly_war:
@@ -1498,6 +1722,7 @@ def _finalize_cumulative_and_stints(trades: List[Dict[str, Any]]) -> None:
                 cum_count += 1
 
             plist = side.get("players_received", [])
+            side["total_war"] = round(sum(float(p.get("war_with_team") or 0.0) for p in plist), 1)
             side["total_war_value"] = sum(max(0, int(p.get("war_value") or 0)) for p in plist)
             side["total_salary"] = sum(int(p.get("salary_with_team") or 0) for p in plist)
             side["total_realized_surplus"] = sum(int(p.get("realized_surplus") or 0) for p in plist)
@@ -1511,6 +1736,8 @@ def _finalize_cumulative_and_stints(trades: List[Dict[str, Any]]) -> None:
         tid_int = int(trade.get("trade_id") or 0)
         transfers = cash_overrides.get(tid_int, [])
         sides = trade.get("sides", [])
+        if sides:
+            trade["total_trade_war"] = round(sum(float(s.get("total_war") or 0.0) for s in sides), 1)
         if transfers and sides:
             trade["has_cash"] = True
             cash_applied_count += 1
@@ -1558,7 +1785,8 @@ def _finalize_cumulative_and_stints(trades: List[Dict[str, Any]]) -> None:
 
     logger.info(
         f"Finalized cumulative trade values for {cum_count:,} players "
-        f"({recomputed_sal_count:,} trade salaries recomputed from universal_salary; "
+        f"({fa_trimmed_count:,} post-FA stints closed; "
+        f"{recomputed_sal_count:,} trade salaries recomputed from universal_salary; "
         f"{cash_applied_count} curated cash overrides applied)"
     )
 
