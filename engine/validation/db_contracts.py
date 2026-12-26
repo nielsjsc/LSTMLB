@@ -281,6 +281,54 @@ def validate_database(
                 )
             )
 
+        # ── Contract 8: Past Trades Live Forward-TV Sync ─────────────────────
+        # Ensures precomputed `past_trades` forward trade values never go stale
+        # relative to live `players` valuations after ROS rebuilds.
+        live_tv_rows = conn.execute(
+            """
+            SELECT mlbam_id, name, trade_value
+            FROM players
+            WHERE projection_type = 'ros' AND year = ? AND trade_value IS NOT NULL
+            """,
+            (current_year,),
+        ).fetchall()
+        live_tv_map = {int(r["mlbam_id"]): (r["name"], float(r["trade_value"])) for r in live_tv_rows if r["mlbam_id"] is not None}
+
+        pt_rows = conn.execute(
+            """
+            SELECT trade_id, date, sides_json
+            FROM past_trades
+            WHERE evaluation_type = 'projected' AND year = ?
+            """,
+            (current_year,),
+        ).fetchall()
+        import json as _json
+        stale_trade_players: list[str] = []
+        for tr in pt_rows:
+            try:
+                sides = _json.loads(tr["sides_json"] or "[]")
+            except Exception:
+                continue
+            for side in sides:
+                for p in side.get("players_received", []):
+                    mid = p.get("mlb_id")
+                    psurp = p.get("projected_surplus")
+                    if mid is not None and psurp is not None and int(mid) in live_tv_map:
+                        nm, live_tv = live_tv_map[int(mid)]
+                        if abs(float(psurp) - live_tv) > 100_000.0:
+                            stale_trade_players.append(
+                                f"{nm} (trade {tr['trade_id']}: past_trades=${float(psurp)/1e6:.2f}M vs live=${live_tv/1e6:.2f}M)"
+                            )
+        if stale_trade_players:
+            violations.append(
+                ContractViolation(
+                    "past_trades_live_tv_sync",
+                    "Precomputed past_trades projected_surplus diverged from live players.trade_value by >$100K",
+                    len(stale_trade_players),
+                    stale_trade_players[:5],
+                )
+            )
+
     finally:
         conn.close()
 
@@ -302,4 +350,4 @@ if __name__ == "__main__":
         for v in v_list:
             print("  -", v.format())
         sys.exit(1)
-    print("DB PUBLISH-GATE PASSED: all 6 data contracts verified.")
+    print("DB PUBLISH-GATE PASSED: all 8 data contracts verified.")

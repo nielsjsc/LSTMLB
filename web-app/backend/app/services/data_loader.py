@@ -954,6 +954,8 @@ class DataLoader:
                     "player_mlb_ids_csv": ",".join(all_mlb_ids),
                 })
 
+            self.db.query(PastTrade).delete()
+            self.db.commit()
             n = _bulk_insert(self.db, PastTrade, records)
             logger.info(f"    {n:,} trades loaded")
 

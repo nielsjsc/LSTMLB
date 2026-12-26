@@ -1899,7 +1899,7 @@ def calculate_trade_values(
         "_eff_sal": np.round(eff_sal.ravel(), 2),
         "_eff_surp": np.round(eff_surp.ravel(), 2),
         "_raw_prod": np.round(proj_nom_prod.ravel(), 2),
-        "_raw_sal": np.round(fixed_sal.ravel(), 2),
+        "_raw_sal": np.round(np.where((alive_prob > 1e-6) | (np.abs(eff_sal) > 1.0), fixed_sal, 0.0).ravel(), 2),
         "_dur_adj": np.round(durability_adj.ravel(), 2),
         "_var_opt_adj": np.round(variance_opt_adj.ravel(), 2),
         "_disc_adj": np.round(discount_adj.ravel(), 2),
@@ -1925,14 +1925,21 @@ def calculate_trade_values(
     result.loc[fut_mask, "trade_value_p90"] = result.loc[fut_mask, "_p90"]
     result.loc[fut_mask, "tv_prospect_adj"] = result.loc[fut_mask, "_prospect_adj"]
 
-    # Overwrite production_value, salary_cost, annual_surplus on future controlled/option
-    # rows (alive_prob > 0 or option buyout > 0) so per-year & total numbers reconcile 100% with trade_value
+    # Overwrite production_value, salary_cost, annual_surplus on ALL future controlled/option
+    # rows (including 0%-alive non-tendered years inside the contract control window, so
+    # pre-MC deterministic Arb salaries never leak into the Trade Value Build waterfall).
     for _c in (prod_col, sal_col, surp_col, "raw_production_value", "raw_salary_cost"):
         if _c in result.columns:
             result[_c] = pd.to_numeric(result[_c], errors="coerce").astype(float)
+    in_ctrl_window = (
+        (result[status_col].astype(str) != "Free Agent")
+        & (result["Year"] < pd.to_numeric(result.get("fa_year"), errors="coerce").fillna(9999))
+        & result["_eff_prod"].notna()
+    )
     active_mc_mask = fut_mask & (
         (result["_alive_prob"].fillna(0.0) > 1e-6)
         | (result["_eff_sal"].fillna(0.0).abs() > 1.0)
+        | in_ctrl_window
     )
     result.loc[active_mc_mask, prod_col] = result.loc[active_mc_mask, "_eff_prod"]
     result.loc[active_mc_mask, sal_col] = result.loc[active_mc_mask, "_eff_sal"]
