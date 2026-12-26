@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
   analyzeTrade,
@@ -103,6 +103,28 @@ const TradeAnalyzer = () => {
   const [multiAnalysis, setMultiAnalysis] = useState<MultiTeamTradeAnalysis | null>(null);
   const [copied, setCopied] = useState(false);
   const [quickPlayerQuery, setQuickPlayerQuery] = useState('');
+  const [mobileAddSide, setMobileAddSide] = useState<SideKey | null>(null);
+  const [mobileAddQuery, setMobileAddQuery] = useState('');
+  const [mobileVerdictOpen, setMobileVerdictOpen] = useState(false);
+  const mobileSearchInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Lock body scroll when mobile search overlay or verdict breakdown sheet is open
+  useEffect(() => {
+    if (!mobileAddSide && !mobileVerdictOpen) return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prev;
+    };
+  }, [mobileAddSide, mobileVerdictOpen]);
+
+  useEffect(() => {
+    if (mobileAddSide) {
+      setTimeout(() => mobileSearchInputRef.current?.focus(), 30);
+    } else {
+      setMobileAddQuery('');
+    }
+  }, [mobileAddSide]);
 
   useEffect(() => {
     document.title = 'MLB Trade Simulator | BaseballValues';
@@ -655,11 +677,289 @@ const TradeAnalyzer = () => {
   const hasAssets =
     teamAReceiving.length > 0 || teamBReceiving.length > 0 || teamCReceiving.length > 0;
 
+  const fmtCompactM = (v: number) => {
+    const m = v / 1_000_000;
+    const sign = m > 0.05 ? '+' : m < -0.05 ? '-' : '';
+    const abs = Math.abs(m);
+    return abs >= 10 ? `${sign}$${Math.round(abs)}M` : `${sign}$${abs.toFixed(1)}M`;
+  };
+
+  // Partner pool for the active mobile "+ Add Player" top-aligned search overlay
+  const mobileAddCandidates = useMemo(() => {
+    if (!mobileAddSide) return [];
+    const partnerTeams = (
+      isThreeTeam
+        ? mobileAddSide === 'A'
+          ? [teamB, teamC]
+          : mobileAddSide === 'B'
+          ? [teamA, teamC]
+          : [teamA, teamB]
+        : mobileAddSide === 'A'
+        ? [teamB]
+        : [teamA]
+    ).filter((t): t is string => Boolean(t));
+    if (partnerTeams.length === 0) return [];
+    const partnerSet = new Set(partnerTeams.map((t) => t.toLowerCase()));
+    const q = foldText(mobileAddQuery.trim());
+
+    const mlb = players
+      .filter((p) => {
+        const t = p.team?.toLowerCase() || '';
+        if (!partnerSet.has(t)) return false;
+        return !q || foldText(p.name).includes(q) || foldText(p.position || '').includes(q);
+      })
+      .map((p) => ({
+        asset: p as Player | Prospect,
+        isProspect: false,
+        teamCode: (p.team || '').toUpperCase(),
+        tv: p.trade_value ?? 0,
+      }));
+
+    const pros = prospects
+      .filter((pr) => {
+        const o = pr.org?.toLowerCase() || '';
+        if (!partnerSet.has(o)) return false;
+        return !q || foldText(pr.name).includes(q) || foldText(pr.position || '').includes(q);
+      })
+      .map((pr) => ({
+        asset: pr as Player | Prospect,
+        isProspect: true,
+        teamCode: (pr.org || '').toUpperCase(),
+        tv: pr.trade_value ?? 0,
+      }));
+
+    return [...mlb, ...pros]
+      .filter((item) => !usedAssetTokens.has(encodeAssetToken(item.asset, item.isProspect)))
+      .sort((a, b) => b.tv - a.tv)
+      .slice(0, 60);
+  }, [mobileAddSide, mobileAddQuery, isThreeTeam, teamA, teamB, teamC, players, prospects, usedAssetTokens]);
+
+  // Mobile sticky verdict summary (supports both 2-Team and 3-Team cleanly on 360px)
+  const mobileVerdict = useMemo(() => {
+    if (!isThreeTeam && analysis && teamA && teamB) {
+      const aVal = analysis.side_a.consolidated_surplus;
+      const bVal = analysis.side_b.consolidated_surplus;
+      const diff = aVal - bVal;
+      const absDiff = Math.abs(diff);
+      const leader = diff >= 0 ? teamA.toUpperCase() : teamB.toUpperCase();
+      const fairness =
+        absDiff < 5_000_000 ? 'Fair' : absDiff < 15_000_000 ? 'Slight Edge' : 'Uneven';
+      const fairnessCls =
+        absDiff < 5_000_000
+          ? 'bg-emerald-500/20 text-emerald-300 border-emerald-400/30'
+          : absDiff < 15_000_000
+          ? 'bg-amber-500/20 text-amber-200 border-amber-400/30'
+          : 'bg-red-500/20 text-red-200 border-red-400/30';
+      return {
+        fairness,
+        fairnessCls,
+        headline: absDiff < 100_000 ? 'Even Value' : `${leader} ${fmtCompactM(absDiff)}`,
+        subline: `${teamA.toUpperCase()} ${fmtCompactM(aVal)} · ${teamB.toUpperCase()} ${fmtCompactM(bVal)}`,
+      };
+    }
+    if (isThreeTeam && multiAnalysis && multiAnalysis.sides.length > 0) {
+      const sorted = [...multiAnalysis.sides].sort((a, b) => b.net_surplus - a.net_surplus);
+      const top = sorted[0];
+      const maxSpread = Math.max(...multiAnalysis.sides.map((s) => Math.abs(s.net_surplus)));
+      const fairness =
+        maxSpread < 5_000_000 ? 'Fair' : maxSpread < 15_000_000 ? 'Slight Edge' : 'Uneven';
+      const fairnessCls =
+        maxSpread < 5_000_000
+          ? 'bg-emerald-500/20 text-emerald-300 border-emerald-400/30'
+          : maxSpread < 15_000_000
+          ? 'bg-amber-500/20 text-amber-200 border-amber-400/30'
+          : 'bg-red-500/20 text-red-200 border-red-400/30';
+      return {
+        fairness,
+        fairnessCls,
+        headline:
+          maxSpread < 100_000 ? 'Even 3-Way' : `${top.team} ${fmtCompactM(top.net_surplus)}`,
+        subline: multiAnalysis.sides
+          .map((s) => `${s.team} ${fmtCompactM(s.net_surplus)}`)
+          .join(' · '),
+      };
+    }
+    return null;
+  }, [isThreeTeam, analysis, multiAnalysis, teamA, teamB]);
+
+  const getMobileTeamNet = (side: SideKey): number | null => {
+    if (!isThreeTeam && analysis) {
+      const diff = analysis.side_a.consolidated_surplus - analysis.side_b.consolidated_surplus;
+      if (side === 'A') return diff;
+      if (side === 'B') return -diff;
+      return null;
+    }
+    if (isThreeTeam && multiAnalysis) {
+      const code = side === 'A' ? teamA : side === 'B' ? teamB : teamC;
+      const found = multiAnalysis.sides.find((s) => s.team.toLowerCase() === code?.toLowerCase());
+      return found ? found.net_surplus : null;
+    }
+    return null;
+  };
+
+  const renderMobileTeamCard = (
+    side: SideKey,
+    team: string | null,
+    excludedTeams: Array<string | null>,
+    receiving: AssetEntry[],
+    canAdd: boolean
+  ) => {
+    const excluded = new Set(excludedTeams.filter(Boolean));
+    const netVal = getMobileTeamNet(side);
+    const label = side === 'A' ? 'Team 1' : side === 'B' ? 'Team 2' : 'Team 3';
+
+    return (
+      <div key={side} className="border border-slate-200 rounded-sm bg-white overflow-hidden">
+        {/* Card Header: Team Selector + Net Surplus Pill */}
+        <div className="px-3 py-2.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0 flex-1">
+            {team && <TeamLogo team={team} size={22} />}
+            <select
+              aria-label={`Select ${label}`}
+              value={team || ''}
+              onChange={(e) => handleTeamChange(side, e.target.value || null)}
+              className="w-full bg-transparent font-bold text-slate-900 focus:outline-none truncate cursor-pointer"
+            >
+              <option value="">Select {label}...</option>
+              {DIVISIONS.map((div) => (
+                <optgroup key={div} label={div}>
+                  {Object.entries(teamDivisions)
+                    .filter(([code, info]) => info.division === div && !excluded.has(code))
+                    .sort((a, b) => a[1].name.localeCompare(b[1].name))
+                    .map(([code, info]) => (
+                      <option key={code} value={code}>
+                        {code.toUpperCase()} — {info.name}
+                      </option>
+                    ))}
+                </optgroup>
+              ))}
+            </select>
+          </div>
+          {netVal != null && (
+            <span
+              className={`shrink-0 px-2 py-0.5 rounded-sm text-[11px] font-bold font-mono tabular-nums ${
+                netVal >= 0
+                  ? 'bg-emerald-50 text-gain border border-emerald-200'
+                  : 'bg-red-50 text-loss border border-red-200'
+              }`}
+            >
+              {fmtCompactM(netVal)}
+            </span>
+          )}
+        </div>
+
+        {/* Receiving Assets List */}
+        {team && (
+          <div className="p-3 space-y-2">
+            <div className="flex items-center justify-between text-[11px] text-slate-500">
+              <span className="font-semibold uppercase tracking-wider">
+                {team.toUpperCase()} Receives
+              </span>
+              <span className="tabular-nums">
+                {receiving.length} {receiving.length === 1 ? 'asset' : 'assets'}
+              </span>
+            </div>
+
+            {receiving.length > 0 && (
+              <div className="divide-y divide-slate-100 border border-slate-200 rounded-sm">
+                {receiving.map((item) => {
+                  const tok = encodeAssetToken(item.asset, item.isProspect);
+                  const origTeam = getAssetOwnerTeam(item.asset, item.isProspect).toUpperCase();
+                  return (
+                    <div
+                      key={tok}
+                      className="flex items-center justify-between gap-2 pl-2.5 pr-1 py-1.5"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="text-xs font-semibold text-slate-900 truncate leading-tight">
+                          {item.asset.name}
+                        </div>
+                        <div className="text-[11px] text-slate-500 truncate mt-0.5 leading-none">
+                          {item.asset.position} &middot; from {origTeam}
+                          {item.isProspect ? ` · FV ${(item.asset as Prospect).fv}` : ''}
+                        </div>
+                      </div>
+                      <span
+                        className={`text-xs font-bold font-mono tabular-nums shrink-0 ${
+                          (item.asset.trade_value ?? 0) >= 0 ? 'text-gain' : 'text-loss'
+                        }`}
+                      >
+                        {formatCurrency(item.asset.trade_value)}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => handleAssetRemove(side, item.asset, item.isProspect)}
+                        aria-label={`Remove ${item.asset.name}`}
+                        className="w-10 h-10 flex items-center justify-center rounded-sm text-slate-400 hover:text-loss hover:bg-red-50 transition-colors shrink-0 text-base leading-none"
+                      >
+                        &times;
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            <button
+              type="button"
+              disabled={!canAdd}
+              onClick={() => setMobileAddSide(side)}
+              className="w-full h-[40px] rounded-sm border border-dashed border-slate-300 bg-slate-50/70 hover:bg-slate-100 disabled:opacity-45 text-xs font-semibold text-navy-700 transition-colors"
+            >
+              {canAdd
+                ? `+ Add Player to ${team.toUpperCase()}`
+                : 'Select another team to add players'}
+            </button>
+          </div>
+        )}
+      </div>
+    );
+  };
+
   return (
     <div className="bg-white">
       {/* Header Band */}
       <div className="bg-slate-50 border-b border-slate-200">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-5 flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+        {/* Mobile Compact Header (< 768px) */}
+        <div className="md:hidden px-4 py-3 flex items-center justify-between gap-2">
+          <h1 className="text-lg font-extrabold text-slate-900 tracking-tight font-display leading-none truncate">
+            Trade Simulator
+          </h1>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <div className="inline-flex border border-slate-300 bg-white rounded-sm overflow-hidden">
+              <button
+                type="button"
+                onClick={() => handleModeSwitch(false)}
+                className={`px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                  !isThreeTeam ? 'bg-navy-700 text-white' : 'text-slate-600'
+                }`}
+              >
+                2-Team
+              </button>
+              <button
+                type="button"
+                onClick={() => handleModeSwitch(true)}
+                className={`px-2.5 py-1 text-[11px] font-semibold border-l border-slate-300 transition-colors ${
+                  isThreeTeam ? 'bg-navy-700 text-white' : 'text-slate-600'
+                }`}
+              >
+                3-Team
+              </button>
+            </div>
+            {hasAnySelection && (
+              <button
+                type="button"
+                onClick={handleResetTrade}
+                className="px-2 py-1 rounded-sm border border-slate-300 bg-white text-[11px] font-medium text-slate-600"
+              >
+                Clear
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Desktop Header (>= 768px) */}
+        <div className="hidden md:flex max-w-7xl mx-auto px-4 sm:px-6 py-5 flex-row items-end justify-between gap-3">
           <div>
             <h1 className="text-2xl sm:text-[28px] font-extrabold text-slate-900 tracking-tight font-display leading-none">
               MLB Trade Simulator
@@ -720,7 +1020,264 @@ const TradeAnalyzer = () => {
         </div>
       </div>
 
-      <div className="max-w-7xl mx-auto py-6 px-4 sm:px-6">
+      {/* MOBILE TRADE BUILDER (< 768px) */}
+      <div className="md:hidden px-4 pt-3 pb-[118px] space-y-3">
+        {initialLoading ? (
+          <div className="bg-white rounded-sm border border-slate-200 p-12 flex flex-col items-center justify-center">
+            <div className="w-6 h-6 rounded-full border-2 border-slate-200 border-t-navy-700 animate-spin" />
+            <p className="mt-3 text-slate-500 text-xs">Loading rosters &amp; prospects…</p>
+          </div>
+        ) : (
+          <>
+            {error && (
+              <div className="border border-red-200 rounded-sm px-3 py-2 bg-red-50 text-loss text-xs">
+                {error}
+              </div>
+            )}
+
+            {/* Quick-start global player search when teams aren't all chosen */}
+            {!allTeamsReady && (
+              <div className="relative">
+                <input
+                  type="text"
+                  value={quickPlayerQuery}
+                  onChange={(e) => setQuickPlayerQuery(e.target.value)}
+                  placeholder="Quick start: search any player or prospect..."
+                  className="w-full px-3 py-2.5 rounded-sm border border-slate-300 bg-white text-slate-900 placeholder-slate-400 focus:outline-none focus:border-navy-600"
+                />
+                {quickPlayerMatches.length > 0 && (
+                  <div className="absolute left-0 right-0 z-30 mt-1 bg-white border border-slate-200 rounded-sm shadow-lg divide-y divide-slate-100 max-h-60 overflow-y-auto">
+                    {quickPlayerMatches.map(({ asset, isProspect, teamCode }) => (
+                      <button
+                        key={`m-q-${isProspect ? 'p' : 'm'}-${encodeAssetToken(asset, isProspect)}`}
+                        type="button"
+                        onClick={() => handleQuickPlayerPick(asset, isProspect, teamCode)}
+                        className="w-full px-3 py-2 text-left hover:bg-slate-50 flex items-center justify-between gap-2"
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span className="px-1.5 py-0.5 rounded bg-navy-700 text-white font-mono text-[10px] font-bold shrink-0">
+                            {teamCode.toUpperCase()}
+                          </span>
+                          <span className="text-xs font-semibold text-slate-900 truncate">
+                            {asset.name}
+                          </span>
+                        </div>
+                        <span className="text-xs font-semibold text-slate-700 tabular-nums shrink-0">
+                          {formatCurrency(asset.trade_value)}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Stacked Team Cards */}
+            {renderMobileTeamCard(
+              'A',
+              teamA,
+              isThreeTeam ? [teamB, teamC] : [teamB],
+              teamAReceiving,
+              isThreeTeam ? Boolean(teamB || teamC) : Boolean(teamB)
+            )}
+            {renderMobileTeamCard(
+              'B',
+              teamB,
+              isThreeTeam ? [teamA, teamC] : [teamA],
+              teamBReceiving,
+              isThreeTeam ? Boolean(teamA || teamC) : Boolean(teamA)
+            )}
+            {isThreeTeam &&
+              renderMobileTeamCard(
+                'C',
+                teamC,
+                [teamA, teamB],
+                teamCReceiving,
+                Boolean(teamA || teamB)
+              )}
+          </>
+        )}
+      </div>
+
+      {/* MOBILE TOP-ALIGNED SEARCH OVERLAY (keyboard never covers results) */}
+      {mobileAddSide && (
+        <div
+          className="md:hidden fixed inset-0 z-50 bg-slate-900/50 flex flex-col justify-start"
+          onClick={() => setMobileAddSide(null)}
+        >
+          <div
+            className="bg-white shadow-xl max-h-[75dvh] flex flex-col border-b border-slate-200"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-3 py-2.5 border-b border-slate-200 flex items-center gap-2 bg-slate-50">
+              <input
+                ref={mobileSearchInputRef}
+                type="text"
+                value={mobileAddQuery}
+                onChange={(e) => setMobileAddQuery(e.target.value)}
+                placeholder={`Add player to ${(
+                  (mobileAddSide === 'A' ? teamA : mobileAddSide === 'B' ? teamB : teamC) || ''
+                ).toUpperCase()}...`}
+                className="flex-1 min-w-0 px-3 py-2 rounded-sm border border-slate-300 bg-white text-slate-900 placeholder-slate-400 focus:outline-none focus:border-navy-600"
+              />
+              <button
+                type="button"
+                onClick={() => setMobileAddSide(null)}
+                className="px-3 py-2 text-xs font-semibold text-slate-600 hover:text-slate-900 shrink-0"
+              >
+                Done
+              </button>
+            </div>
+            <div className="overflow-y-auto divide-y divide-slate-100">
+              {mobileAddCandidates.length === 0 ? (
+                <div className="px-4 py-8 text-center text-xs text-slate-500">
+                  No matching available players or prospects.
+                </div>
+              ) : (
+                mobileAddCandidates.map(({ asset, isProspect, teamCode }) => (
+                  <button
+                    key={`${isProspect ? 'p' : 'm'}-${encodeAssetToken(asset, isProspect)}`}
+                    type="button"
+                    onClick={() => {
+                      handleAssetAdd(mobileAddSide, asset, isProspect);
+                      setMobileAddSide(null);
+                    }}
+                    className="w-full px-4 py-2.5 text-left hover:bg-slate-50 flex items-center justify-between gap-2"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <span className="text-sm font-semibold text-slate-900 truncate">
+                          {asset.name}
+                        </span>
+                        {isProspect && (
+                          <span className="px-1 py-0.5 rounded-xs bg-slate-100 border border-slate-200 text-[9px] font-bold uppercase text-slate-600 shrink-0">
+                            MiLB
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-[11px] text-slate-500 truncate mt-0.5">
+                        {teamCode} &middot; {asset.position}
+                        {isProspect ? ` · FV ${(asset as Prospect).fv}` : ''}
+                      </div>
+                    </div>
+                    <span
+                      className={`text-xs font-bold font-mono tabular-nums shrink-0 ${
+                        (asset.trade_value ?? 0) >= 0 ? 'text-gain' : 'text-loss'
+                      }`}
+                    >
+                      {formatCurrency(asset.trade_value)}
+                    </span>
+                  </button>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MOBILE STICKY BOTTOM VERDICT BAR (< 768px) */}
+      <div className="md:hidden fixed bottom-0 left-0 right-0 z-30 bg-navy-900 text-white border-t border-white/10 shadow-[0_-4px_16px_rgba(15,23,42,0.22)] safe-bottom">
+        <div className="px-3 py-2.5">
+          {loading ? (
+            <div className="flex items-center justify-center gap-2 py-1 text-xs text-slate-300">
+              <div className="w-3.5 h-3.5 rounded-full border-2 border-white/30 border-t-white animate-spin" />
+              <span>Evaluating trade…</span>
+            </div>
+          ) : mobileVerdict ? (
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <span
+                    className={`inline-flex items-center h-[19px] px-1.5 rounded-xs border text-[10px] font-bold uppercase tracking-wide shrink-0 ${mobileVerdict.fairnessCls}`}
+                  >
+                    {mobileVerdict.fairness}
+                  </span>
+                  <span className="text-xs font-extrabold text-white truncate tabular-nums">
+                    {mobileVerdict.headline}
+                  </span>
+                </div>
+                <div className="text-[11px] text-slate-300 truncate mt-0.5 tabular-nums">
+                  {mobileVerdict.subline}
+                </div>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={handleCopyLink}
+                  className="h-[38px] px-2.5 rounded-sm border border-white/25 bg-white/5 hover:bg-white/15 text-xs font-semibold text-white transition-colors"
+                >
+                  {copied ? 'Copied' : 'Share'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMobileVerdictOpen(true)}
+                  className="h-[38px] px-3 rounded-sm bg-brand-500 hover:bg-brand-600 text-xs font-semibold text-white transition-colors"
+                >
+                  Details &#9650;
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="py-1 text-center text-xs text-slate-300">
+              {allTeamsReady
+                ? 'Tap + Add Player on a club to evaluate a trade.'
+                : `Select ${isThreeTeam ? '3' : '2'} teams above to start evaluating a deal.`}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* MOBILE SLIDE-UP FULL TRADE BREAKDOWN SHEET */}
+      {mobileVerdictOpen && (
+        <div
+          className="md:hidden fixed inset-0 z-50 bg-slate-900/55 flex items-end"
+          onClick={() => setMobileVerdictOpen(false)}
+        >
+          <div
+            className="w-full bg-white rounded-t-md max-h-[85dvh] flex flex-col overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between bg-slate-50">
+              <span className="text-sm font-bold text-slate-900 font-display">
+                Full Trade Breakdown
+              </span>
+              <button
+                type="button"
+                onClick={() => setMobileVerdictOpen(false)}
+                className="w-8 h-8 flex items-center justify-center rounded-sm text-slate-500 hover:text-slate-900 text-lg leading-none"
+                aria-label="Close breakdown"
+              >
+                &times;
+              </button>
+            </div>
+            <div className="overflow-y-auto p-4 space-y-3">
+              {!isThreeTeam && analysis && teamA && teamB && (
+                <ValueDisplay
+                  analysis={analysis}
+                  team1Name={teamA.toUpperCase()}
+                  team2Name={teamB.toUpperCase()}
+                />
+              )}
+              {isThreeTeam && multiAnalysis && (
+                <MultiTeamValueDisplay analysis={multiAnalysis} />
+              )}
+              <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-400">
+                <span>baseballvalues.com &middot; @bbvalues</span>
+                <button
+                  type="button"
+                  onClick={handleCopyLink}
+                  className="font-semibold text-navy-700 hover:underline"
+                >
+                  {copied ? 'Link Copied!' : 'Copy Share Link'}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* DESKTOP TRADE BUILDER (>= 768px) */}
+      <div className="hidden md:block max-w-7xl mx-auto py-6 px-4 sm:px-6">
         {initialLoading ? (
           <div className="bg-white rounded-sm border border-slate-200 p-16 flex flex-col items-center justify-center">
             <div className="w-6 h-6 rounded-full border-2 border-slate-200 border-t-navy-700 animate-spin" />

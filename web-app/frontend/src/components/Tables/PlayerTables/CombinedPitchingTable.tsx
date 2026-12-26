@@ -72,6 +72,7 @@ const CombinedPitchingTable: React.FC<CombinedPitchingTableProps> = ({
   isSecondaryTwoWay = false,
 }) => {
   const [showMinors, setShowMinors] = useState(false);
+  const [mobileView, setMobileView] = useState<'key' | 'all'>('key');
   const [expandedMilbYears, setExpandedMilbYears] = useState<Set<number>>(() => new Set());
   const [expandedMlbYears, setExpandedMlbYears] = useState<Set<number>>(() => new Set());
 
@@ -351,25 +352,166 @@ const CombinedPitchingTable: React.FC<CombinedPitchingTableProps> = ({
   }, [formattedData, milbRows, showMinors, teamSplitsByYear, expandedMlbYears]);
 
   const isLeftCol = (key: string) => key === 'year' || key === 'team' || key === 'status';
+  const mobileKeyHeaders = isSecondaryTwoWay
+    ? hideXStats
+      ? [
+          { key: 'year', label: 'Yr' },
+          { key: 'age', label: 'Age' },
+          { key: 'ip', label: 'IP' },
+          { key: 'war_pit', label: 'WAR' },
+          { key: 'era', label: 'ERA' },
+          { key: 'fip', label: 'FIP' },
+        ]
+      : [
+          { key: 'year', label: 'Yr' },
+          { key: 'team', label: 'Tm' },
+          { key: 'ip', label: 'IP' },
+          { key: 'war_pit', label: 'WAR' },
+          { key: 'era', label: 'ERA' },
+          { key: 'fip', label: 'FIP' },
+        ]
+    : hideXStats
+    ? [
+        { key: 'year', label: 'Yr' },
+        { key: 'age', label: 'Age' },
+        { key: 'ip', label: 'IP' },
+        { key: 'war_pit', label: 'WAR' },
+        { key: 'fip', label: 'FIP' },
+        { key: 'annual_surplus', label: 'Surp' },
+      ]
+    : [
+        { key: 'year', label: 'Yr' },
+        { key: 'team', label: 'Tm' },
+        { key: 'ip', label: 'IP' },
+        { key: 'war_pit', label: 'WAR' },
+        { key: 'fip', label: 'FIP' },
+        { key: 'annual_surplus', label: 'Surp' },
+      ];
 
   return (
     <div className="bg-white">
-      {milbRows.length > 0 && (
-        <div className="flex items-center justify-start pb-2">
+      <div className="flex items-center justify-between gap-2 pb-2">
+        <div>
+          {milbRows.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setShowMinors((v) => !v)}
+              className={`px-2.5 py-1 rounded-sm border text-xs font-semibold inline-flex items-center gap-1.5 transition-colors ${
+                showMinors
+                  ? 'bg-slate-900 border-slate-900 text-white'
+                  : 'bg-slate-50 border-slate-300 text-slate-700 hover:bg-slate-100 hover:text-slate-900'
+              }`}
+            >
+              <span className="font-mono text-xs leading-none">{showMinors ? '−' : '+'}</span>
+              <span>{showMinors ? 'Hide MiLB' : 'Show MiLB'}</span>
+            </button>
+          )}
+        </div>
+        <div className="md:hidden inline-flex rounded-sm border border-slate-300 bg-white overflow-hidden shrink-0">
           <button
             type="button"
-            onClick={() => setShowMinors((v) => !v)}
-            className={`px-2.5 py-1 rounded-sm border text-xs font-semibold inline-flex items-center gap-1.5 transition-colors ${
-              showMinors
-                ? 'bg-slate-900 border-slate-900 text-white'
-                : 'bg-slate-50 border-slate-300 text-slate-700 hover:bg-slate-100 hover:text-slate-900'
+            onClick={() => setMobileView('key')}
+            className={`px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+              mobileView === 'key' ? 'bg-navy-700 text-white' : 'text-slate-600'
             }`}
           >
-            <span className="font-mono text-xs leading-none">{showMinors ? '−' : '+'}</span>
-            <span>{showMinors ? 'Hide Minor League Stats' : 'Show Minor League Stats'}</span>
+            Key Stats
+          </button>
+          <button
+            type="button"
+            onClick={() => setMobileView('all')}
+            className={`px-2.5 py-1 text-[11px] font-semibold border-l border-slate-300 transition-colors ${
+              mobileView === 'all' ? 'bg-navy-700 text-white' : 'text-slate-600'
+            }`}
+          >
+            All Stats
           </button>
         </div>
+      </div>
+
+      {/* Mobile Key Stats (0px horizontal scroll) */}
+      {mobileView === 'key' && (
+        <div className="md:hidden bg-white">
+          <table className="w-full table-fixed border-collapse">
+            <thead>
+              <tr className="bg-slate-50 border-b border-slate-200">
+                {mobileKeyHeaders.map((h) => {
+                  const left = isLeftCol(h.key);
+                  return (
+                    <th
+                      key={h.key}
+                      className={`px-1.5 py-1.5 text-[10px] font-semibold text-slate-500 uppercase tracking-tight whitespace-nowrap ${
+                        left ? 'text-left' : 'text-right'
+                      }`}
+                    >
+                      {h.label}
+                    </th>
+                  );
+                })}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {sortedData.map((row, i) => {
+                const isMilb = Boolean(row._isMilb);
+                const isSplit = Boolean(row._isMilbSplit || row._isMlbSplit);
+                return (
+                  <tr
+                    key={i}
+                    className={`text-[11px] ${
+                      isSplit
+                        ? 'bg-slate-100/70 text-slate-600'
+                        : isMilb
+                        ? 'bg-slate-50/90 text-slate-500'
+                        : i % 2 === 0
+                        ? 'bg-white'
+                        : 'bg-slate-50/40'
+                    }`}
+                  >
+                    {mobileKeyHeaders.map((h) => {
+                      const left = isLeftCol(h.key);
+                      const isYear = h.key === 'year';
+                      const val = formatCell(h.key, row[h.key]);
+                      return (
+                        <td
+                          key={h.key}
+                          className={`px-1.5 py-1.5 whitespace-nowrap truncate ${
+                            left ? 'text-left' : 'text-right tabular-nums'
+                          } ${
+                            h.key === 'year' || h.key === 'war_pit'
+                              ? 'font-semibold text-slate-900'
+                              : 'text-slate-700'
+                          }`}
+                        >
+                          {isYear && isSplit ? <span className="pl-2 text-slate-400">↳</span> : val}
+                        </td>
+                      );
+                    })}
+                  </tr>
+                );
+              })}
+              {showCareerTotals && careerTotals && (
+                <tr className="bg-slate-50 border-t-2 border-slate-300 text-[11px] font-bold">
+                  {mobileKeyHeaders.map((h) => {
+                    const left = isLeftCol(h.key);
+                    return (
+                      <td
+                        key={h.key}
+                        className={`px-1.5 py-2 whitespace-nowrap text-slate-900 ${
+                          left ? 'text-left' : 'text-right tabular-nums'
+                        }`}
+                      >
+                        {formatCell(h.key, careerTotals[h.key])}
+                      </td>
+                    );
+                  })}
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
       )}
+
+      <div className={`${mobileView === 'key' ? 'hidden md:block' : 'block'} relative`}>
       <div className="overflow-x-auto bg-white">
       <table className="min-w-full border-collapse">
         <thead className="sticky top-0 z-10">
@@ -505,6 +647,11 @@ const CombinedPitchingTable: React.FC<CombinedPitchingTableProps> = ({
           )}
         </tbody>
       </table>
+      </div>
+      <div
+        aria-hidden="true"
+        className="md:hidden pointer-events-none absolute top-0 right-0 bottom-0 w-5 bg-gradient-to-l from-white/95 to-transparent"
+      />
       </div>
       {isSecondaryTwoWay && (
         <p className="mt-1.5 text-[11px] text-slate-400">

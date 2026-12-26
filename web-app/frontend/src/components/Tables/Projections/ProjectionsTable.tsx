@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ProjectionResponse } from '../../../services/api';
 import InfoTooltip from '../../InfoTooltip';
@@ -100,7 +100,24 @@ const ProjectionsTable: React.FC<ProjectionsTableProps> = ({
   sortBy,
   sortDirection,
 }) => {
+  const [mobileView, setMobileView] = useState<'key' | 'all'>('key');
   const headers = playerType === 'hitter' ? HITTER_HEADERS : PITCHER_HEADERS;
+  const mobileKeyHeaders: ColDef[] =
+    playerType === 'hitter'
+      ? [
+          { key: 'name', label: 'Player', align: 'left' },
+          { key: 'position', label: 'Pos', align: 'left' },
+          { key: 'war_bat', label: 'WAR', align: 'right' },
+          { key: 'wrc_plus', label: 'wRC+', align: 'right' },
+          { key: 'annual_surplus', label: 'Surp', align: 'right' },
+        ]
+      : [
+          { key: 'name', label: 'Player', align: 'left' },
+          { key: 'position', label: 'Pos', align: 'left' },
+          { key: 'war_pit', label: 'WAR', align: 'right' },
+          { key: 'fip', label: 'FIP', align: 'right' },
+          { key: 'annual_surplus', label: 'Surp', align: 'right' },
+        ];
   const rankOffset = (currentPage - 1) * pageSize;
 
   if (data.players.length === 0) {
@@ -202,41 +219,190 @@ const ProjectionsTable: React.FC<ProjectionsTableProps> = ({
 
   return (
     <div className="bg-white border-t border-slate-200 overflow-hidden">
-      {/* Mobile Cards */}
-      <div className="md:hidden divide-y divide-slate-100">
-        {rows.map((row, i) => {
-          const rank = rankOffset + i + 1;
-          const warKey = playerType === 'hitter' ? 'war_bat' : 'war_pit';
-          return (
-            <Link
-              key={row.fg_id || i}
-              to={`/players/${row.linkId}`}
-              className="flex items-center justify-between gap-3 px-4 py-3 hover:bg-slate-50 transition-colors"
+      {/* Mobile View: Key Stats (0px scroll) | All Stats (sticky Player col) */}
+      <div className="md:hidden">
+        <div className="flex items-center justify-between px-3 py-2 bg-slate-50/80 border-b border-slate-200">
+          <span className="text-[11px] font-medium text-slate-500 tabular-nums">
+            {data.total_count.toLocaleString()} {playerType === 'hitter' ? 'hitters' : 'pitchers'}
+          </span>
+          <div className="inline-flex rounded-sm border border-slate-300 bg-white overflow-hidden">
+            <button
+              type="button"
+              onClick={() => setMobileView('key')}
+              className={`px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                mobileView === 'key'
+                  ? 'bg-navy-700 text-white'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
             >
-              <div className="flex items-baseline gap-2.5 min-w-0">
-                <span className="text-xs font-mono text-slate-400 w-6 text-right shrink-0 tabular-nums">
-                  {rank}
-                </span>
-                <div className="min-w-0">
-                  <div className="text-sm font-semibold text-accent-blue truncate">{row.name}</div>
-                  <div className="text-xs text-slate-500 mt-0.5">
-                    {row.team} &middot; {row.position} &middot; Age {Math.round(row.age)}
-                  </div>
-                </div>
-              </div>
-              <div className="text-right shrink-0 tabular-nums">
-                <div className="text-sm font-bold text-slate-900">
-                  {fmtDec(row[warKey], 1)} WAR
-                </div>
-                <div className="text-xs text-slate-500 mt-0.5">
-                  {playerType === 'hitter'
-                    ? `${Math.round(row.wrc_plus ?? 0)} wRC+`
-                    : `${fmtDec(row.era, 2)} ERA`}
-                </div>
-              </div>
-            </Link>
-          );
-        })}
+              Key Stats
+            </button>
+            <button
+              type="button"
+              onClick={() => setMobileView('all')}
+              className={`px-2.5 py-1 text-[11px] font-semibold border-l border-slate-300 transition-colors ${
+                mobileView === 'all'
+                  ? 'bg-navy-700 text-white'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              All Stats
+            </button>
+          </div>
+        </div>
+
+        {mobileView === 'key' ? (
+          <table className="w-full table-fixed border-collapse">
+            <thead>
+              <tr className="bg-slate-50 border-b border-slate-200">
+                {mobileKeyHeaders.map((h) => {
+                  const active = sortBy === h.key;
+                  const widthCls =
+                    h.key === 'name'
+                      ? 'w-[42%] pl-3 pr-1.5'
+                      : h.key === 'position'
+                      ? 'w-[11%] px-1'
+                      : h.key === 'annual_surplus'
+                      ? 'w-[19%] pl-1 pr-3'
+                      : 'w-[14%] px-1';
+                  return (
+                    <th
+                      key={h.key}
+                      onClick={() => onSort(h.key)}
+                      className={`${widthCls} py-2 text-[10px] font-semibold uppercase tracking-tight cursor-pointer select-none whitespace-nowrap ${
+                        h.align === 'right' ? 'text-right' : 'text-left'
+                      } ${active ? 'text-slate-900 bg-slate-100/80' : 'text-slate-500'}`}
+                    >
+                      <span className="inline-flex items-center gap-0.5">
+                        {h.align === 'right' && active && (
+                          <span className="text-brand-500">{sortDirection === 'asc' ? '↑' : '↓'}</span>
+                        )}
+                        {h.label}
+                        {h.align === 'left' && active && (
+                          <span className="text-brand-500">{sortDirection === 'asc' ? '↑' : '↓'}</span>
+                        )}
+                      </span>
+                    </th>
+                  );
+                })}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {rows.map((row, i) => {
+                const rank = rankOffset + i + 1;
+                const isOdd = i % 2 === 1;
+                return (
+                  <tr
+                    key={row.fg_id || i}
+                    className={`text-xs ${isOdd ? 'bg-paper/60' : 'bg-white'}`}
+                  >
+                    <td className="pl-3 pr-1.5 py-2 min-w-0">
+                      <Link
+                        to={`/players/${row.linkId}`}
+                        className="block truncate font-semibold text-slate-900 hover:text-accent-blue leading-tight"
+                      >
+                        <span className="text-[10px] font-mono text-slate-400 mr-1 tabular-nums">
+                          {rank}
+                        </span>
+                        {row.name}
+                      </Link>
+                      <div className="text-[10px] text-slate-500 truncate mt-0.5 leading-none">
+                        {row.team || 'FA'} &middot; Age {Math.round(row.age ?? 0)}
+                      </div>
+                    </td>
+                    <td className="px-1 py-2 text-left text-[11px] font-medium text-slate-600 truncate">
+                      {row.position || '—'}
+                    </td>
+                    <td className="px-1 py-2 text-right tabular-nums text-slate-900">
+                      {renderValue(playerType === 'hitter' ? 'war_bat' : 'war_pit', row)}
+                    </td>
+                    <td className="px-1 py-2 text-right tabular-nums text-slate-700">
+                      {renderValue(playerType === 'hitter' ? 'wrc_plus' : 'fip', row)}
+                    </td>
+                    <td className="pl-1 pr-3 py-2 text-right tabular-nums">
+                      {renderValue('annual_surplus', row)}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        ) : (
+          <div className="relative">
+            <div className="overflow-x-auto">
+              <table className="min-w-full border-collapse">
+                <thead>
+                  <tr className="bg-slate-50 border-b border-slate-200">
+                    {headers.map((h) => {
+                      const active = sortBy === h.key;
+                      const isSticky = h.key === 'name';
+                      return (
+                        <th
+                          key={h.key}
+                          onClick={() => onSort(h.key)}
+                          className={`px-2 py-2 text-[10px] font-semibold uppercase tracking-tight cursor-pointer select-none whitespace-nowrap ${
+                            h.align === 'right' ? 'text-right' : 'text-left'
+                          } ${
+                            isSticky
+                              ? 'sticky left-0 z-10 bg-slate-50 pl-3 pr-2.5 max-w-[132px] shadow-[2px_0_4px_-2px_rgba(15,23,42,0.12)]'
+                              : ''
+                          } ${h.key === 'status' ? 'pr-6' : ''} ${
+                            active ? 'text-slate-900 bg-slate-100/80' : 'text-slate-500'
+                          }`}
+                        >
+                          <span className="inline-flex items-center gap-0.5">
+                            {h.align === 'right' && active && (
+                              <span className="text-brand-500">{sortDirection === 'asc' ? '↑' : '↓'}</span>
+                            )}
+                            {h.label}
+                            {h.align === 'left' && active && (
+                              <span className="text-brand-500">{sortDirection === 'asc' ? '↑' : '↓'}</span>
+                            )}
+                          </span>
+                        </th>
+                      );
+                    })}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {rows.map((row, i) => {
+                    const isOdd = i % 2 === 1;
+                    return (
+                      <tr
+                        key={row.fg_id || i}
+                        className={`text-xs ${isOdd ? 'bg-paper/60' : 'bg-white'}`}
+                      >
+                        {headers.map((h) => {
+                          const isSticky = h.key === 'name';
+                          return (
+                            <td
+                              key={h.key}
+                              className={`px-2 py-2 whitespace-nowrap ${
+                                h.align === 'right' ? 'text-right tabular-nums' : 'text-left'
+                              } ${
+                                isSticky
+                                  ? `sticky left-0 z-10 pl-3 pr-2.5 max-w-[132px] truncate border-r border-slate-100 shadow-[2px_0_4px_-2px_rgba(15,23,42,0.08)] ${
+                                      isOdd ? 'bg-[#f7f7f5]' : 'bg-white'
+                                    }`
+                                  : ''
+                              } ${h.key === 'status' ? 'text-[11px] text-slate-500 pr-6' : 'text-slate-700'}`}
+                            >
+                              {renderValue(h.key, row)}
+                            </td>
+                          );
+                        })}
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute top-0 right-0 bottom-0 w-6 bg-gradient-to-l from-white/95 to-transparent"
+            />
+          </div>
+        )}
       </div>
 
       {/* Desktop Reference Table */}

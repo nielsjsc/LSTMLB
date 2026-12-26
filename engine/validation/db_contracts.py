@@ -329,6 +329,42 @@ def validate_database(
                 )
             )
 
+        # ── Contract 9: Super Two / Arb Tier Monotonicity ────────────────────
+        # Guards against skipped or backwards consecutive Arb tiers (e.g. Arb-2 -> Arb-4).
+        arb_rows = conn.execute(
+            """
+            SELECT mlbam_id, name, year, status
+            FROM players
+            WHERE projection_type = 'ros'
+              AND year >= ?
+              AND status IN ('Arb-1', 'Arb-1 (Super 2)', 'Arb-2', 'Arb-3', 'Arb-4')
+            ORDER BY mlbam_id, year
+            """,
+            (current_year,),
+        ).fetchall()
+        arb_ord = {"Arb-1": 1, "Arb-1 (Super 2)": 1, "Arb-2": 2, "Arb-3": 3, "Arb-4": 4}
+        bad_arb: list[str] = []
+        prev_by_pid: dict[int, tuple[int, str, str]] = {}
+        for r in arb_rows:
+            mid = r["mlbam_id"]
+            if mid is None:
+                continue
+            yr, st, nm = int(r["year"]), str(r["status"]), str(r["name"])
+            if mid in prev_by_pid:
+                pyr, pst, _ = prev_by_pid[mid]
+                if yr == pyr + 1 and arb_ord[st] != arb_ord[pst] + 1:
+                    bad_arb.append(f"{nm} ({pyr} {pst} -> {yr} {st})")
+            prev_by_pid[mid] = (yr, st, nm)
+        if bad_arb:
+            violations.append(
+                ContractViolation(
+                    "arb_tier_monotonicity",
+                    "Player has skipped or non-monotonic consecutive Arb tiers (e.g., Arb-2 -> Arb-4)",
+                    len(bad_arb),
+                    bad_arb[:8],
+                )
+            )
+
     finally:
         conn.close()
 
@@ -350,4 +386,4 @@ if __name__ == "__main__":
         for v in v_list:
             print("  -", v.format())
         sys.exit(1)
-    print("DB PUBLISH-GATE PASSED: all 8 data contracts verified.")
+    print("DB PUBLISH-GATE PASSED: all 9 data contracts verified.")

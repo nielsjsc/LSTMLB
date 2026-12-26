@@ -288,17 +288,26 @@ def calculate_salary_cost(df: pd.DataFrame) -> pd.DataFrame:
 
             if pd.notna(row.get("Payroll")):
                 cost = float(row["Payroll"])
+                if status in arb_pct_map:
+                    prev_arb_pct = arb_pct_map[status]
+                elif status == "Pre-Arb":
+                    prev_arb_pct = 1.0
             elif status == "Pre-Arb":
                 cost = get_min_salary_for_year(yr, "Pre-Arb", player_role=p_role)
                 prev_arb_pct = 1.0
             elif status in arb_pct_map:
                 min_sal = get_min_salary_for_year(yr, status, player_role=p_role)
                 arb_pct = arb_pct_map[status]
+                cba_floor = prev_salary * 0.80 if prev_salary > 0 else 0.0
                 if prod_val > 0:
-                    step_up = prev_salary * (arb_pct / prev_arb_pct) * 1.05 if prev_salary > 0 else 0.0
-                    cost = max(min_sal, prod_val * arb_pct, step_up)
+                    step_up = (
+                        0.75 * prev_salary * (arb_pct / prev_arb_pct) + 0.25 * (prod_val * arb_pct)
+                        if prev_salary > 0 and prev_arb_pct < 1.0
+                        else 0.0
+                    )
+                    cost = max(min_sal, cba_floor, prod_val * arb_pct, step_up)
                 else:
-                    cost = min_sal
+                    cost = max(min_sal, cba_floor)
                 prev_arb_pct = arb_pct
             else:
                 cost = np.nan

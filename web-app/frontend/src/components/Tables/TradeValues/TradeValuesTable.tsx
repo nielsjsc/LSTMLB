@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { TradeValueRankingsResponse } from '../../../services/api';
 import InfoTooltip from '../../InfoTooltip';
 import TeamLogo from '../../TeamLogo';
+import MobilePlayerRow from '../../MobilePlayerRow';
 
 interface TradeValuesTableProps {
   data: TradeValueRankingsResponse;
@@ -64,59 +65,41 @@ const TradeValuesTable: React.FC<TradeValuesTableProps> = ({
 
   return (
     <div className="bg-white overflow-hidden">
-      {/* Mobile Card List */}
-      <div className="md:hidden divide-y divide-slate-100">
+      {/* Mobile 2-Line Stacked Row List (< 768px) */}
+      <div className="md:hidden divide-y divide-slate-200/80 border-b border-slate-200">
         {data.players.map((p, i) => {
           const rank = rankOffset + i + 1;
-          const playerLink = `/players/${p.mlbam_id || p.fg_id}`;
-          const isPos = p.trade_value >= 0;
           const isProspect = Boolean(p.is_prospect || p.asset_type === 'prospect');
-          const fvLabel = p.fv
-            ? `FV ${p.fv}${p.top_100 ? ` · #${p.top_100}` : ''}`
-            : p.top_100
-            ? `#${p.top_100}`
-            : 'Prospect';
+          const rowVariant =
+            sortBy === 'variance_spread'
+              ? 'high_variance'
+              : sortBy === 'trade_value' && sortDirection === 'asc'
+              ? 'underwater'
+              : 'default';
           return (
-            <Link
+            <MobilePlayerRow
               key={p.mlbam_id ?? p.fg_id ?? i}
-              to={playerLink}
-              className="flex items-center justify-between gap-3 px-4 py-3 hover:bg-slate-50 transition-colors"
-            >
-              <div className="flex items-baseline gap-2.5 min-w-0">
-                <span className="text-xs font-mono text-slate-400 w-6 text-right shrink-0 tabular-nums">
-                  {rank}
-                </span>
-                <div className="min-w-0">
-                  <div className="flex items-center gap-1.5 min-w-0">
-                    <span className="text-sm font-semibold text-accent-blue truncate">{p.name}</span>
-                    {isProspect && (
-                      <span className="px-1.5 py-px text-[9.5px] font-mono font-semibold uppercase tracking-wider rounded-sm bg-slate-100 text-slate-600 border border-slate-200 shrink-0">
-                        MiLB
-                      </span>
-                    )}
-                  </div>
-                  <div className="text-xs text-slate-500 mt-0.5">
-                    {p.team} &middot; {p.position}
-                    {p.age != null ? ` · Age ${Math.floor(p.age)}` : ''} &middot;{' '}
-                    {isProspect ? fvLabel : p.years_control != null ? `${p.years_control}y ctrl` : '—'}
-                  </div>
-                </div>
-              </div>
-              <div className="text-right shrink-0 tabular-nums">
-                <div className={`text-sm font-bold ${isPos ? 'text-gain' : 'text-loss'}`}>
-                  {fmtMillions(p.trade_value, true)}
-                </div>
-                <div className="text-[11px] text-slate-500 mt-0.5">
-                  {isProspect
-                    ? p.eta
-                      ? `ETA ${p.eta}`
-                      : '—'
-                    : p.control_war != null
-                    ? `${p.control_war.toFixed(1)} WAR`
-                    : '—'}
-                </div>
-              </div>
-            </Link>
+              variant={rowVariant}
+              player={{
+                href: `/players/${p.mlbam_id || p.fg_id}`,
+                rank,
+                name: p.name,
+                team: p.team,
+                position: p.position,
+                age: p.age,
+                yearsControl: p.years_control,
+                tradeValue: p.trade_value,
+                tradeValueP10: p.trade_value_p10,
+                tradeValueP90: p.trade_value_p90,
+                varianceSpread: p.variance_spread,
+                controlWar: p.control_war,
+                controlSalaryCost: p.control_salary_cost,
+                isProspect,
+                fv: p.fv,
+                top100: p.top_100,
+                eta: p.eta,
+              }}
+            />
           );
         })}
       </div>

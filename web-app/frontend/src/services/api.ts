@@ -1357,7 +1357,12 @@ export const getFeaturedDailyTrade = async (date?: string): Promise<FeaturedDail
   const qs = date ? `?date=${encodeURIComponent(date)}` : '';
   const url = `${API_BASE}/trades/past-trades/featured-daily${qs}`;
   const response = await fetch(url, { headers: createApiHeaders() });
-  if (!response.ok) throw new Error('Failed to fetch featured daily trade');
+  if (!response.ok) {
+    if (import.meta.env.DEV) {
+      console.warn(`[featured-daily] ${url} returned HTTP ${response.status}`);
+    }
+    throw new Error(`Failed to fetch featured daily trade (${response.status})`);
+  }
   return response.json();
 };
 

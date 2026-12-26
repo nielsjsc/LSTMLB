@@ -646,6 +646,7 @@ def calculate_trade_values(
     age_list = []
     status_list = []
     fixed_sal_list = []
+    full_sal_0_list: list[float] = []
     raw_prod_list = []
     pt_share_list = []
     pa_list = []
@@ -708,6 +709,7 @@ def calculate_trade_values(
         ages = np.zeros(T, dtype=float)
         st_codes = np.zeros(T, dtype=int)  # default _ST_FA = 0
         f_sal = np.zeros(T, dtype=float)
+        full_sal_0_val = 0.0
         raw_p = np.zeros(T, dtype=float)
         pt_sh = np.ones(T, dtype=float)
         rp_sp_w_p = np.zeros(T, dtype=float)
@@ -786,6 +788,14 @@ def calculate_trade_values(
 
             s_val = r.get(sal_col, np.nan)
             f_sal[t_idx] = 0.0 if pd.isna(s_val) else float(s_val)
+            if t_idx == 0:
+                pay_v = r.get("Payroll", np.nan)
+                if pd.notna(spot_v) and float(spot_v) > 0:
+                    full_sal_0_val = float(spot_v)
+                elif pd.notna(pay_v) and float(pay_v) > 0:
+                    full_sal_0_val = float(pay_v)
+                elif r_frac > 0.25 and f_sal[0] > 0:
+                    full_sal_0_val = f_sal[0] / r_frac
 
             p_val = r.get(prod_col, np.nan)
             raw_p[t_idx] = 0.0 if pd.isna(p_val) else float(p_val)
@@ -927,6 +937,7 @@ def calculate_trade_values(
         age_list.append(ages)
         status_list.append(st_codes)
         fixed_sal_list.append(f_sal)
+        full_sal_0_list.append(full_sal_0_val)
         raw_prod_list.append(raw_p)
         pt_share_list.append(pt_sh)
         pa_list.append(pa_arr)
@@ -954,6 +965,7 @@ def calculate_trade_values(
     ages = np.vstack(age_list)               # (N, T)
     st_codes = np.vstack(status_list)        # (N, T)
     fixed_sal = np.vstack(fixed_sal_list)    # (N, T)
+    full_sal_0 = np.array(full_sal_0_list, dtype=float)  # (N,)
     raw_prod_arr = np.vstack(raw_prod_list)  # (N, T)
     pt_share = np.vstack(pt_share_list)      # (N, T)
     pa_mat = np.vstack(pa_list)              # (N, T)
@@ -1464,6 +1476,7 @@ def calculate_trade_values(
     control_alive = np.broadcast_to(st_codes[:, 0:1] != _ST_FA, (N, M)).copy()
     npv_surplus = np.zeros((N, M), dtype=float)
     prev_arb_sal = np.zeros((N, M), dtype=float)
+    prev_arb_share = np.zeros((N, M), dtype=float)
     prev_prod_val = np.zeros((N, M), dtype=float)
 
     # Per-year (N, T) decomposition accumulators for exact Trade Value reconciliation
@@ -1558,9 +1571,21 @@ def calculate_trade_values(
             else:
                 based_on_prev = prev_prod_val[m_arb] * arb_share
                 based_on_exp = exp_prod_t[m_arb] * arb_share
+                # Step-up anchor when progressing from a prior Arb salary (e.g. Arb-2 -> Arb-3)
+                # plus MLB's CBA 20% max-cut floor (0.80 * prev_arb_sal).
+                p_share_m = prev_arb_share[m_arb]
+                is_cont_arb = (p_share_m > 0.0) & (prev_arb_sal[m_arb] > 0.0)
+                arb_step = np.where(
+                    is_cont_arb,
+                    0.75 * prev_arb_sal[m_arb] * (arb_share / np.maximum(p_share_m, 0.16)) + 0.25 * based_on_exp,
+                    0.0,
+                )
                 proposed_arb = np.maximum(
                     floor_sal[:, None],
-                    np.maximum(0.55 * based_on_prev + 0.45 * based_on_exp, prev_arb_sal[m_arb] * 0.80),
+                    np.maximum(
+                        np.maximum(0.55 * based_on_prev + 0.45 * based_on_exp, arb_step),
+                        prev_arb_sal[m_arb] * 0.80,
+                    ),
                 )
                 tender = exp_prod_t[m_arb] >= proposed_arb
                 control_alive[m_arb] = control_alive[m_arb] & tender
@@ -1660,16 +1685,22 @@ def calculate_trade_values(
             + sal_discount_mat[:, t][:, None] * buyout_cost_t
         ).mean(axis=1)
 
+        arb_share_t = np.zeros(N, dtype=float)
+        for _ac, _ash in _CODE_TO_ARB_SHARE.items():
+            arb_share_t[st_t == _ac] = _ash
+
         if t == 0:
             rf_col = rem_frac_arr[:, None]
             prev_prod_val = np.where(rf_col > 0.25, prod_val[:, :, 0] / np.maximum(rf_col, 0.25), full_prod_0)
             prev_arb_sal = np.where(
                 control_alive,
-                np.where(rf_col > 0.25, sal_t / np.maximum(rf_col, 0.25), 0.0),
+                np.where(rf_col > 0.25, sal_t / np.maximum(rf_col, 0.25), full_sal_0[:, None]),
                 0.0,
             )
+            prev_arb_share = np.where(control_alive, arb_share_t[:, None], 0.0)
         else:
             prev_arb_sal = np.where(control_alive, sal_t, 0.0)
+            prev_arb_share = np.where(control_alive, arb_share_t[:, None], 0.0)
             prev_prod_val = prod_val[:, :, t]
 
     # ── 3. Certainty-Equivalent Risk Aversion + Cup-of-Coffee Debut Smoothing ─

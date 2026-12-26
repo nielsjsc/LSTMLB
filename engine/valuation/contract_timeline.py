@@ -254,6 +254,31 @@ def normalize_contract_status(df: pd.DataFrame) -> pd.DataFrame:
         groups.append(processed)
     result_df = pd.concat(groups, ignore_index=True)
     result_df["Normalized_Status"] = result_df.apply(_normalize_single_status, axis=1)
+
+    # Enforce strict monotonic Arb progression per player without gaps or backwards resets
+    # (e.g. fixes Super Two Spotrac /yearly rows where 2027=Arb-2 precedes 2028=Arb-4 -> 2027=Arb-3).
+    _arb_ord_map = {"Arb-1": 1, "Arb-1 (Super 2)": 1, "Arb-2": 2, "Arb-3": 3, "Arb-4": 4}
+    _ord_to_label = {1: "Arb-1", 2: "Arb-2", 3: "Arb-3", 4: "Arb-4"}
+    result_df = result_df.sort_values(["mlbam_id", "Year"]).reset_index(drop=True)
+    for _, grp_idx in result_df.groupby("mlbam_id", sort=False).groups.items():
+        idxs = list(grp_idx)
+        # Backward pass: if year+1 is Arb-m (m >= 2) and year is Arb-k with k != m-1, align year -> Arb-(m-1)
+        for pos in range(len(idxs) - 2, -1, -1):
+            i_cur, i_nxt = idxs[pos], idxs[pos + 1]
+            yr_cur = int(result_df.at[i_cur, "Year"])
+            yr_nxt = int(result_df.at[i_nxt, "Year"])
+            if yr_nxt != yr_cur + 1:
+                continue
+            st_cur = str(result_df.at[i_cur, "Normalized_Status"] or "")
+            st_nxt = str(result_df.at[i_nxt, "Normalized_Status"] or "")
+            if st_cur in _arb_ord_map and st_nxt in _arb_ord_map:
+                o_cur, o_nxt = _arb_ord_map[st_cur], _arb_ord_map[st_nxt]
+                if o_nxt > o_cur + 1 and (o_nxt - 1) in _ord_to_label:
+                    result_df.at[i_cur, "Normalized_Status"] = _ord_to_label[o_nxt - 1]
+                elif o_nxt < o_cur:
+                    # Backwards reset (e.g. Arb-3 -> Arb-1): trust the forward Spotrac anchor if o_nxt == 1 -> Pre-Arb
+                    result_df.at[i_cur, "Normalized_Status"] = "Pre-Arb" if o_nxt == 1 else _ord_to_label[o_nxt - 1]
+
     return result_df.drop(
         columns=["Next_Status", "Guaranteed_Contract_Year", "_Arb_Ordinal", "_Player_Super2"],
         errors="ignore",
@@ -530,7 +555,30 @@ def generate_contract_timeline(df: pd.DataFrame, current_year: int = CURRENT_YEA
             processed["mlbam_id"] = player_id
         groups.append(processed)
     result_df = pd.concat(groups, ignore_index=True)
-    return result_df.sort_values(["mlbam_id", "Year"]).reset_index(drop=True)
+    result_df = result_df.sort_values(["mlbam_id", "Year"]).reset_index(drop=True)
+
+    # Final post-synthesis monotonicity guard: ensure leading/synthesized Arb rows
+    # never skip or jump backwards into an explicit Spotrac Arb anchor (e.g. 2026 Arb-3 -> 2027 Arb-1).
+    _arb_ord_map = {"Arb-1": 1, "Arb-1 (Super 2)": 1, "Arb-2": 2, "Arb-3": 3, "Arb-4": 4}
+    _ord_to_label = {1: "Arb-1", 2: "Arb-2", 3: "Arb-3", 4: "Arb-4"}
+    for _, grp_idx in result_df.groupby("mlbam_id", sort=False).groups.items():
+        idxs = list(grp_idx)
+        for pos in range(len(idxs) - 2, -1, -1):
+            i_cur, i_nxt = idxs[pos], idxs[pos + 1]
+            yr_cur = int(result_df.at[i_cur, "Year"])
+            yr_nxt = int(result_df.at[i_nxt, "Year"])
+            if yr_nxt != yr_cur + 1:
+                continue
+            st_cur = str(result_df.at[i_cur, "Normalized_Status"] or "")
+            st_nxt = str(result_df.at[i_nxt, "Normalized_Status"] or "")
+            if st_cur in _arb_ord_map and st_nxt in _arb_ord_map:
+                o_cur, o_nxt = _arb_ord_map[st_cur], _arb_ord_map[st_nxt]
+                if o_nxt > o_cur + 1 and (o_nxt - 1) in _ord_to_label:
+                    result_df.at[i_cur, "Normalized_Status"] = _ord_to_label[o_nxt - 1]
+                elif o_nxt < o_cur:
+                    result_df.at[i_cur, "Normalized_Status"] = "Pre-Arb" if o_nxt == 1 else _ord_to_label[o_nxt - 1]
+
+    return result_df
 
 
 def validate_fa_years(contract_timeline: pd.DataFrame) -> list[dict]:
