@@ -589,7 +589,7 @@ def schedule_batch_to_buffer(
     candidates = [
         d for d in cal["days"]
         if d["queue_status"] in ("not_queued", "draft")
-        and not d.get("has_unquantified_big_cash")
+        and (d.get("is_overridden") or not d.get("has_unquantified_cash"))
         and not any(d.get(_buf_key[svc]) for svc in active_channels)
         and _pacific_to_utc_iso(d["calendar_date"], publish_time_pt) > now_utc_iso
     ][:max_slots]

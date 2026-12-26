@@ -2241,17 +2241,11 @@ def resolve_featured_trade_for_date(
         diff = float((t.projected_surplus_diff if is_proj else t.surplus_diff) or 0.0)
         return war, diff
 
-    def _is_unquantified_big_cash(t: PastTrade) -> bool:
+    def _is_unquantified_cash(t: PastTrade) -> bool:
         if not t.has_cash:
             return False
         sides = t.sides_json if isinstance(t.sides_json, list) else []
-        if any(s.get("cash_transfers") for s in sides):
-            return False
-        return any(
-            float(p.get("salary_with_team") or 0) >= 15_000_000
-            for s in sides
-            for p in (s.get("players_received") or [])
-        )
+        return not any(s.get("cash_transfers") for s in sides)
 
     on_this_day = []
     high_impact = []
@@ -2262,7 +2256,7 @@ def resolve_featured_trade_for_date(
         win_team = t.projected_winner if is_proj else t.winner
         if not win_team:
             continue
-        if _is_unquantified_big_cash(t):
+        if _is_unquantified_cash(t):
             continue
         war, diff = _eff_metrics(t)
         if t.date and len(t.date) >= 10 and t.date[5:10] == mm_dd:

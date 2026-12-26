@@ -323,7 +323,12 @@ class TestSocialCalendarAndBuffer(unittest.TestCase):
         self.assertEqual(cnt_after_dry, 0, "Dry-run must not pollute social_post_queue")
 
         # 2. Local edited drafts on upcoming Dec/Jan dates MUST still be scheduled (not skipped!)
-        cal = get_featured_calendar(days=10, include_buffer=False, db_path=self.tmp_db)
+        cal = get_featured_calendar(days=30, include_buffer=False, db_path=self.tmp_db)
+        self.assertEqual(
+            sum(1 for d in cal["days"] if d.get("has_unquantified_cash") and not d.get("is_overridden")),
+            0,
+            "Auto-rotation must exclude all unquantified-cash trades",
+        )
         future_days = [d for d in cal["days"] if d["calendar_date"] > cal["days"][0]["calendar_date"]][:7]
         for d in future_days[:3]:
             save_social_draft(d["calendar_date"], d["trade_id"], d["x_text"], d["bsky_text"], d["threads_text"], db_path=self.tmp_db)

@@ -83,7 +83,7 @@ def run_auto_refill(
             })
             continue
 
-        if day.get("has_unquantified_big_cash") and not day.get("is_overridden"):
+        if day.get("has_unquantified_cash") and not day.get("is_overridden"):
             rows.append({
                 "date": d_str,
                 "trade_id": tid,
