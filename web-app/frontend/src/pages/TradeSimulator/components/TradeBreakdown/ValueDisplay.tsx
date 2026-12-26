@@ -208,14 +208,19 @@ const ValueDisplay: React.FC<ValueDisplayProps> = ({ analysis, team1Name, team2N
         {renderTeamTable(side_b, team2Name)}
       </div>
 
-      <div className="flex flex-wrap items-center gap-4 px-1 pt-1">
-        <span className="text-[10px] uppercase tracking-wider font-semibold text-slate-400">
-          Control Key:
+      <div className="flex flex-wrap items-center justify-between gap-3 px-1 pt-1">
+        <div className="flex flex-wrap items-center gap-4">
+          <span className="text-[10px] uppercase tracking-wider font-semibold text-slate-400">
+            Control Key:
+          </span>
+          <Legend swatchClass="bg-slate-700 border-slate-700" label="Club control" />
+          <Legend swatchClass="bg-transparent border-dashed border-amber-500" label="Option year" />
+          <Legend swatchClass="bg-amber-100 border-amber-300" label="Probable FA" />
+          <Legend swatchClass="bg-slate-50 border-slate-200" label="Uncontracted" />
+        </div>
+        <span className="text-[11px] font-mono text-slate-400 select-none">
+          baseballvalues.com &middot; @bbvalues
         </span>
-        <Legend swatchClass="bg-slate-700 border-slate-700" label="Club control" />
-        <Legend swatchClass="bg-transparent border-dashed border-amber-500" label="Option year" />
-        <Legend swatchClass="bg-amber-100 border-amber-300" label="Probable FA" />
-        <Legend swatchClass="bg-slate-50 border-slate-200" label="Uncontracted" />
       </div>
     </div>
   );

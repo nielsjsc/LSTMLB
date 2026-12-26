@@ -63,10 +63,10 @@ async def lifespan(app: FastAPI):
     yield
 
 # ── Edge Caching, DB-Versioned In-Memory LRU Cache & Lightweight Rate Limiting ─
-_CACHEABLE_PREFIXES = ("/players", "/prospects", "/projections", "/trades", "/historical")
-_CACHE_CONTROL_HEADER = "public, max-age=60, must-revalidate"
+_CACHEABLE_PREFIXES = ("/players", "/prospects", "/projections", "/trades", "/historical", "/api/past-trades")
+_CACHE_CONTROL_HEADER = "public, max-age=300, must-revalidate"
 _RESPONSE_CACHE_MAX_ENTRIES = 512
-_RESPONSE_CACHE_TTL_SEC = 3600.0
+_RESPONSE_CACHE_TTL_SEC = 300.0
 _RESPONSE_CACHE_MAX_BYTES = 2 * 1024 * 1024  # 2 MB cap per cached response
 
 _cache_lock = threading.Lock()
@@ -267,6 +267,16 @@ app.include_router(trades.router, prefix="/trades", tags=["trades"], dependencie
 app.include_router(projections.router, prefix="/projections", tags=["projections"], dependencies=[Depends(require_api_key)])
 app.include_router(historical.router, prefix="/historical", tags=["historical"], dependencies=[Depends(require_api_key)])
 app.include_router(admin.router, prefix="/admin", tags=["admin"])
+
+
+@app.get("/api/past-trades/featured-daily", tags=["trades"])
+def featured_daily_trade_alias(date: str | None = None):
+    """Public alias for `/trades/past-trades/featured-daily`."""
+    db = SessionLocal()
+    try:
+        return trades.get_featured_daily_trade(date=date, db=db)
+    finally:
+        db.close()
 
 
 @app.get("/")

@@ -238,6 +238,11 @@ const MultiTeamValueDisplay: React.FC<MultiTeamValueDisplayProps> = ({ analysis 
           );
         })}
       </div>
+      <div className="px-4 py-2 bg-paper border-t border-hairline flex justify-end">
+        <span className="text-[11px] font-mono text-slate-400 select-none">
+          baseballvalues.com &middot; @bbvalues
+        </span>
+      </div>
     </div>
   );
 };

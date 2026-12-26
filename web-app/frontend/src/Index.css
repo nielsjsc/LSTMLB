@@ -39,6 +39,17 @@
     font-variant-numeric: tabular-nums;
   }
 
+  /* Prevent iOS Safari / X / Bluesky in-app browser auto-zoom & ensure comfortable mobile tap targets */
+  @media (max-width: 639px) {
+    input, select, textarea {
+      font-size: 16px !important;
+    }
+    button,
+    nav a {
+      min-height: 36px;
+    }
+  }
+
   ::-webkit-scrollbar {
     width: 7px;
     height: 7px;

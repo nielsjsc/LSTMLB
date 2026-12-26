@@ -615,6 +615,7 @@ export interface Prospect {
   trade_value_p10?: number | null;
   trade_value_p50?: number | null;
   trade_value_p90?: number | null;
+  variance_spread?: number | null;
   composite: number | null;
   top_100: number | null;
   org_rank: number | null;
@@ -900,6 +901,7 @@ export interface TradeValueRankings {
   trade_value_p10?: number | null;
   trade_value_p50?: number | null;
   trade_value_p90?: number | null;
+  variance_spread?: number | null;
   control_war: number | null;
   avg_war: number | null;
   control_salary_cost: number | null;
@@ -1316,6 +1318,46 @@ export const getPastTrades = async (params?: {
   const url = `${API_BASE}/trades/past-trades?${searchParams.toString()}`;
   const response = await fetch(url, { headers: createApiHeaders() });
   if (!response.ok) throw new Error('Failed to fetch past trades');
+  return response.json();
+};
+
+export interface FeaturedDailyTradePlayer {
+  name: string;
+  mlb_id: number | null;
+  surplus: number | null;
+  war: number | null;
+}
+
+export interface FeaturedDailyTradeSide {
+  team: string;
+  team_name: string;
+  total_surplus: number | null;
+  total_war: number | null;
+  n_players: number;
+  headline_players: FeaturedDailyTradePlayer[];
+}
+
+export interface FeaturedDailyTrade {
+  match_type: 'on_this_day' | 'featured';
+  date_used: string;
+  trade_id: number;
+  date: string;
+  year: number;
+  evaluation_type: string;
+  winner: string | null;
+  winner_name: string | null;
+  loser: string | null;
+  loser_name: string | null;
+  surplus_diff: number;
+  total_trade_war: number;
+  sides: FeaturedDailyTradeSide[];
+}
+
+export const getFeaturedDailyTrade = async (date?: string): Promise<FeaturedDailyTrade> => {
+  const qs = date ? `?date=${encodeURIComponent(date)}` : '';
+  const url = `${API_BASE}/trades/past-trades/featured-daily${qs}`;
+  const response = await fetch(url, { headers: createApiHeaders() });
+  if (!response.ok) throw new Error('Failed to fetch featured daily trade');
   return response.json();
 };
 

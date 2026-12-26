@@ -20,6 +20,9 @@ const Footer = () => (
         <Link to="/about" className="hover:text-slate-900 transition-colors">Methodology</Link>
       </div>
     </div>
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 pb-5 pt-2 border-t border-slate-200/70 text-[11px] text-slate-400 text-center sm:text-left">
+      BaseballValues is an independent baseball analytics project and is not affiliated with MLB, the MLBPA, or any MLB club.
+    </div>
   </footer>
 );
 

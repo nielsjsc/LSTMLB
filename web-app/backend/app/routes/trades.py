@@ -346,7 +346,7 @@ def get_trade_value_rankings(
     page_size: int = Query(50, ge=1, le=100),
     sort_by: str = Query(
         "trade_value",
-        pattern="^(name|team|position|age|trade_value|trade_value_p10|trade_value_p90|control_war|avg_war|control_salary_cost|avg_salary_cost|control_through|years_control|projected_15yr_war|projected_15yr_value|past_career_war|past_career_value|control_production_value)$",
+        pattern="^(name|team|position|age|trade_value|trade_value_p10|trade_value_p90|variance_spread|control_war|avg_war|control_salary_cost|avg_salary_cost|control_through|years_control|projected_15yr_war|projected_15yr_value|past_career_war|past_career_value|control_production_value)$",
     ),
     sort_direction: str = Query("desc", pattern="^(asc|desc)$"),
 ):
@@ -428,6 +428,11 @@ def get_trade_value_rankings(
                     "trade_value_p10": p.trade_value_p10,
                     "trade_value_p50": p.trade_value_p50,
                     "trade_value_p90": p.trade_value_p90,
+                    "variance_spread": (
+                        float(p.trade_value_p90) - float(p.trade_value_p10)
+                        if (p.trade_value_p90 is not None and p.trade_value_p10 is not None)
+                        else None
+                    ),
                     "control_war": p.control_war,
                     "avg_war": p.avg_war,
                     "control_salary_cost": p.control_salary_cost,
@@ -508,6 +513,11 @@ def get_trade_value_rankings(
                     "trade_value_p10": pr.trade_value_p10,
                     "trade_value_p50": pr.trade_value_p50,
                     "trade_value_p90": pr.trade_value_p90,
+                    "variance_spread": (
+                        float(pr.trade_value_p90) - float(pr.trade_value_p10)
+                        if (pr.trade_value_p90 is not None and pr.trade_value_p10 is not None)
+                        else None
+                    ),
                     "control_war": None,
                     "avg_war": None,
                     "control_salary_cost": None,
@@ -1998,6 +2008,118 @@ def get_past_trades(
         "page": page,
         "page_size": page_size,
         "total_pages": (total + page_size - 1) // page_size,
+    }
+
+
+@router.get("/past-trades/featured-daily")
+def get_featured_daily_trade(
+    date: Optional[str] = Query(None, pattern=r"^\d{4}-\d{2}-\d{2}$"),
+    db: Session = Depends(get_db),
+):
+    """
+    Deterministically select 1 notable past trade per calendar day (America/Los_Angeles).
+    Priority 1 ("on_this_day"): trades matching today's MM-DD with combined WAR >= 3.0
+    or |surplus_diff| >= $15M.
+    Priority 2 ("featured"): deterministic hash rotation over high-impact trades
+    (combined WAR >= 5.0 or |surplus_diff| >= $20M, excluding 0.0 WAR depth swaps).
+    """
+    import hashlib
+    from datetime import datetime as _dt
+    try:
+        from zoneinfo import ZoneInfo
+        tz = ZoneInfo("America/Los_Angeles")
+    except Exception:
+        tz = None
+
+    date_str = date or (_dt.now(tz).strftime("%Y-%m-%d") if tz else _dt.now().strftime("%Y-%m-%d"))
+    mm_dd = date_str[5:]  # "MM-DD"
+
+    all_trades = db.query(PastTrade).order_by(PastTrade.trade_id.asc()).all()
+    if not all_trades:
+        raise HTTPException(status_code=404, detail="No past trades available")
+
+    def _eff_metrics(t: PastTrade) -> tuple[float, float]:
+        is_proj = t.evaluation_type == "projected"
+        war = float((t.projected_total_war if is_proj else t.total_trade_war) or 0.0)
+        diff = float((t.projected_surplus_diff if is_proj else t.surplus_diff) or 0.0)
+        return war, diff
+
+    on_this_day = []
+    high_impact = []
+    for t in all_trades:
+        if (t.n_teams or 0) < 2:
+            continue
+        is_proj = t.evaluation_type == "projected"
+        win_team = t.projected_winner if is_proj else t.winner
+        if not win_team:
+            continue
+        war, diff = _eff_metrics(t)
+        if t.date and len(t.date) >= 10 and t.date[5:10] == mm_dd:
+            if war >= 3.0 or abs(diff) >= 15_000_000:
+                on_this_day.append(t)
+        if war > 0.0 and (war >= 5.0 or abs(diff) >= 20_000_000):
+            high_impact.append(t)
+
+    if on_this_day:
+        pool = sorted(on_this_day, key=lambda x: (-_eff_metrics(x)[0], -abs(_eff_metrics(x)[1]), x.trade_id))
+        match_type = "on_this_day"
+    elif high_impact:
+        pool = sorted(high_impact, key=lambda x: x.trade_id)
+        match_type = "featured"
+    else:
+        pool = all_trades
+        match_type = "featured"
+
+    digest = int(hashlib.sha256(date_str.encode("utf-8")).hexdigest(), 16)
+    chosen = pool[digest % len(pool)]
+
+    full = chosen.to_full_dict()
+    is_proj = full.get("evaluation_type") == "projected"
+    eff_war, eff_diff = _eff_metrics(chosen)
+
+    sides_out = []
+    for s in full.get("sides", []):
+        plist = s.get("players_received", []) or []
+
+        def _player_score(p: Dict[str, Any]) -> tuple[float, float]:
+            surp = float((p.get("projected_surplus") if is_proj else p.get("surplus")) or p.get("prospect_value") or 0.0)
+            w = float((p.get("projected_war") if is_proj else p.get("war_with_team")) or 0.0)
+            return (abs(surp), abs(w))
+
+        top_players = sorted(plist, key=_player_score, reverse=True)[:2]
+        headline_players = []
+        for p in top_players:
+            surp_v = p.get("projected_surplus") if is_proj else (p.get("surplus") if p.get("surplus") is not None else p.get("prospect_value"))
+            war_v = p.get("projected_war") if is_proj else p.get("war_with_team")
+            headline_players.append({
+                "name": p.get("name"),
+                "mlb_id": p.get("mlb_id"),
+                "surplus": surp_v,
+                "war": war_v,
+            })
+        sides_out.append({
+            "team": s.get("team"),
+            "team_name": s.get("team_name"),
+            "total_surplus": s.get("projected_total_surplus") if is_proj else s.get("total_surplus"),
+            "total_war": s.get("projected_total_war") if is_proj else s.get("total_war"),
+            "n_players": len(plist),
+            "headline_players": headline_players,
+        })
+
+    return {
+        "match_type": match_type,
+        "date_used": date_str,
+        "trade_id": full["trade_id"],
+        "date": full["date"],
+        "year": full["year"],
+        "evaluation_type": full.get("evaluation_type", "actual"),
+        "winner": full.get("projected_winner") if is_proj else full.get("winner"),
+        "winner_name": full.get("projected_winner_name") if is_proj else full.get("winner_name"),
+        "loser": full.get("projected_loser") if is_proj else full.get("loser"),
+        "loser_name": full.get("projected_loser_name") if is_proj else full.get("loser_name"),
+        "surplus_diff": eff_diff,
+        "total_trade_war": round(eff_war, 1),
+        "sides": sides_out,
     }
 
 

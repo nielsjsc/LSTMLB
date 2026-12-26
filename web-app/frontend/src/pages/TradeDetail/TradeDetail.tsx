@@ -1009,10 +1009,15 @@ export default function TradeDetail() {
           </div>
         </div>
 
-        <p className="mt-3 pt-2.5 border-t border-hairline/70 text-[11px] text-slate-500 leading-snug">
-          <span className="font-mono font-medium text-ink">Cumulative Value = Realized Surplus + Forward Trade Value</span>
-          {' '}accrued strictly while on the acquiring club (forward TV is $0 once a player departs).
-        </p>
+        <div className="mt-3 pt-2.5 border-t border-hairline/70 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-[11px] text-slate-500 leading-snug">
+          <p>
+            <span className="font-mono font-medium text-ink">Cumulative Value = Realized Surplus + Forward Trade Value</span>
+            {' '}accrued strictly while on the acquiring club (forward TV is $0 once a player departs).
+          </p>
+          <span className="font-mono text-slate-400 shrink-0 select-none">
+            baseballvalues.com &middot; @bbvalues
+          </span>
+        </div>
       </div>
 
       {/* Compact Publication-Grade WAR Timeline */}
