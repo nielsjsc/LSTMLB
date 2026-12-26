@@ -349,7 +349,7 @@ def build_trade_card_html(trade: Dict[str, Any]) -> str:
         {html.escape(leader_phrase)}
         <span class="verdict-sub">&middot; {comb_war:.1f} combined WAR</span>
       </div>
-      <div class="watermark">baseballvalues.com &middot; @bbvalues</div>
+      <div class="watermark">baseballvalues.com</div>
     </div>
   </div>
 </body>

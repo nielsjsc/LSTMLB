@@ -1262,7 +1262,7 @@ const TradeAnalyzer = () => {
                 <MultiTeamValueDisplay analysis={multiAnalysis} />
               )}
               <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-400">
-                <span>baseballvalues.com &middot; @bbvalues</span>
+                <span>baseballvalues.com</span>
                 <button
                   type="button"
                   onClick={handleCopyLink}

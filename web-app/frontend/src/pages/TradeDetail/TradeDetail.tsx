@@ -1085,7 +1085,7 @@ export default function TradeDetail() {
             {' '}accrued strictly while on the acquiring club (forward TV is $0 once a player departs).
           </p>
           <span className="font-mono text-slate-400 shrink-0 select-none">
-            baseballvalues.com &middot; @bbvalues
+            baseballvalues.com
           </span>
         </div>
       </div>
