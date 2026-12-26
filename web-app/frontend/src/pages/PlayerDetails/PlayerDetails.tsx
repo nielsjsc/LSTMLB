@@ -396,71 +396,86 @@ const ContractValuationSection: React.FC<{
           )}
         </div>
 
-        {/* Right: Compact Trade Value Waterfall */}
-        {primaryRows.length > 0 && totals.hasBreakdown && tradeValue != null && (
-          <div className="lg:col-span-5 border border-slate-200 rounded-sm bg-slate-50/50 px-3 py-2.5 text-[11px] tabular-nums">
-            <div className="pb-1.5 mb-1.5 border-b border-slate-200">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-slate-700">
-                Trade Value Build
-              </span>
-            </div>
+        {/* Right: Clear Exact-Arithmetic Trade Value Build */}
+        {primaryRows.length > 0 && totals.hasBreakdown && tradeValue != null && (() => {
+          const hasNonTenderOrOpt = primaryRows.some(
+            (r) => r.value?.control_alive_prob != null && r.value.control_alive_prob < 0.99
+          );
+          const salGap = totals.rawSal - totals.totalEffSal;
+          const prodGap = totals.rawProd - totals.totalEffProd;
+          return (
+            <div className="lg:col-span-5 border border-slate-200 rounded-sm bg-slate-50/50 px-3 py-2.5 text-[11px] tabular-nums">
+              <div className="pb-1.5 mb-1.5 border-b border-slate-200">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-700">
+                  Trade Value Build
+                </span>
+              </div>
 
-            <div className="space-y-0.5">
-              <div className="flex justify-between items-baseline">
-                <span className="text-slate-700">
-                  <InfoTooltip term="raw_production_value">
-                    On-Field Value ({yrsCtrl}y · {totals.war.toFixed(1)} WAR)
-                  </InfoTooltip>
-                </span>
-                <span className="font-mono font-medium text-slate-900">{fmt.dollar(totals.rawProd)}</span>
-              </div>
-              <div className="flex justify-between items-baseline">
-                <span className="text-slate-700">
-                  <InfoTooltip term="raw_salary_cost">Scheduled Salary / Arb</InfoTooltip>
-                </span>
-                <span className="font-mono text-slate-700">
-                  {totals.rawSal > 0 ? `-${fmt.dollar(totals.rawSal)}` : fmt.dollar(0)}
-                </span>
-              </div>
-              {Math.abs(totals.netPvAdj) >= 50_000 && (
-                <div className="flex justify-between items-baseline">
-                  <span className="text-slate-500">
-                    <InfoTooltip term="tv_discount_adj">Future-Year Discounting</InfoTooltip>
-                  </span>
-                  <span className="font-mono text-slate-600">{fmt.dollar(totals.netPvAdj, true)}</span>
+              <div className="space-y-1.5">
+                <div>
+                  <div className="flex justify-between items-baseline gap-2">
+                    <span className="text-slate-700">
+                      <InfoTooltip term="production_value">
+                        Expected On-Field Value ({yrsCtrl}y &middot; {totals.war.toFixed(1)} WAR)
+                      </InfoTooltip>
+                    </span>
+                    <span className="font-mono font-medium text-slate-900 shrink-0">
+                      {fmt.dollar(totals.totalEffProd)}
+                    </span>
+                  </div>
+                  {Math.abs(prodGap) >= 500_000 && (
+                    <div className="text-[10px] text-slate-400 leading-tight mt-0.5">
+                      {fmt.dollar(totals.rawProd)} nominal &middot; PV &amp; risk adjusted
+                    </div>
+                  )}
                 </div>
-              )}
-              {Math.abs(totals.riskAndOptAdj) >= 50_000 && (
-                <div className="flex justify-between items-baseline">
-                  <span className="text-slate-500">
-                    <InfoTooltip term="tv_risk_adj">Risk &amp; Contract Options</InfoTooltip>
-                  </span>
-                  <span className="font-mono text-slate-600">{fmt.dollar(totals.riskAndOptAdj, true)}</span>
+
+                <div>
+                  <div className="flex justify-between items-baseline gap-2">
+                    <span className="text-slate-700">
+                      <InfoTooltip term="salary_cost">
+                        {hasNonTenderOrOpt ? 'Expected Salary / Arb' : 'Expected Contract Cost'}
+                      </InfoTooltip>
+                    </span>
+                    <span className="font-mono text-slate-700 shrink-0">
+                      {totals.totalEffSal > 0 ? `-${fmt.dollar(totals.totalEffSal)}` : fmt.dollar(0)}
+                    </span>
+                  </div>
+                  {salGap >= 500_000 && (
+                    <div className="text-[10px] text-slate-400 leading-tight mt-0.5">
+                      of {fmt.dollar(totals.rawSal)} scheduled &middot;{' '}
+                      {hasNonTenderOrOpt ? 'non-tender / option adj.' : 'PV discounted'}
+                    </div>
+                  )}
                 </div>
-              )}
-              {hasProspectBlend && (
-                <div className="flex justify-between items-baseline">
-                  <span className="text-slate-500">
-                    <InfoTooltip term="tv_prospect_adj">Prospect Value Blend</InfoTooltip>
+
+                {hasProspectBlend && (
+                  <div className="flex justify-between items-baseline gap-2">
+                    <span className="text-slate-500">
+                      <InfoTooltip term="tv_prospect_adj">Prospect Value Blend</InfoTooltip>
+                    </span>
+                    <span className="font-mono text-slate-600 shrink-0">
+                      {fmt.dollar(prosAdjVal, true)}
+                    </span>
+                  </div>
+                )}
+
+                <div className="flex justify-between items-baseline pt-1.5 mt-1 border-t border-slate-300 font-bold">
+                  <span className="text-slate-900">
+                    <InfoTooltip term="trade_value">Trade Value</InfoTooltip>
                   </span>
-                  <span className="font-mono text-slate-600">{fmt.dollar(prosAdjVal, true)}</span>
+                  <span
+                    className={`font-mono text-xs ${
+                      tradeValue >= 0 ? 'text-gain' : 'text-loss'
+                    }`}
+                  >
+                    {fmt.dollar(tradeValue, true)}
+                  </span>
                 </div>
-              )}
-              <div className="flex justify-between items-baseline pt-1 mt-1 border-t border-slate-300 font-bold">
-                <span className="text-slate-900">
-                  <InfoTooltip term="trade_value">Trade Value</InfoTooltip>
-                </span>
-                <span
-                  className={`font-mono text-xs ${
-                    tradeValue >= 0 ? 'text-gain' : 'text-loss'
-                  }`}
-                >
-                  {fmt.dollar(tradeValue, true)}
-                </span>
               </div>
             </div>
-          </div>
-        )}
+          );
+        })()}
       </div>
 
       {/* Expandable Year-by-Year Control Valuation Table */}

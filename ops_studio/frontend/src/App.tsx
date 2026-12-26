@@ -4,6 +4,7 @@ import {
   ShieldCheck,
   ScanSearch,
   FileSignature,
+  CalendarDays,
   Database,
   Server,
   Search,
@@ -16,8 +17,9 @@ import PipelineStudio from './views/PipelineStudio';
 import DataHealth from './views/DataHealth';
 import PlayerXRay from './views/PlayerXRay';
 import OverridesStudio from './views/OverridesStudio';
+import SocialCalendar from './views/SocialCalendar';
 
-type TabId = 'pipeline' | 'health' | 'xray' | 'overrides';
+type TabId = 'pipeline' | 'health' | 'xray' | 'overrides' | 'social';
 
 export default function App() {
   const [tab, setTab] = useState<TabId>('pipeline');
@@ -83,6 +85,7 @@ export default function App() {
     { id: 'health', label: 'Data Health', icon: <ShieldCheck className="w-4 h-4" /> },
     { id: 'xray', label: 'Player X-Ray', icon: <ScanSearch className="w-4 h-4" /> },
     { id: 'overrides', label: 'Overrides', icon: <FileSignature className="w-4 h-4" /> },
+    { id: 'social', label: 'Social & Calendar', icon: <CalendarDays className="w-4 h-4" /> },
   ];
 
   return (
@@ -187,6 +190,7 @@ export default function App() {
             onStartApplyRun={handleApplyRunStarted}
           />
         )}
+        {tab === 'social' && <SocialCalendar />}
       </main>
 
       {/* Ctrl+K Search Modal */}

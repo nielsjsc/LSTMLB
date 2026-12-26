@@ -1,0 +1,123 @@
+{
+  "421037": {
+    "description": "Zack Greinke trade (2019-07-31, ARI -> HOU)",
+    "cash_transfers": [
+      {
+        "from_team": "ARI",
+        "to_team": "HOU",
+        "amount_m": 24.0,
+        "note": "Reported $24.0M cash offset sent by ARI to HOU across 2019-2021."
+      }
+    ]
+  },
+  "461349": {
+    "description": "Nolan Arenado trade (2021-02-01, COL -> STL)",
+    "cash_transfers": [
+      {
+        "from_team": "COL",
+        "to_team": "STL",
+        "amount_m": 51.0,
+        "note": "Reported $51.0M cash transfer sent by COL to STL."
+      }
+    ]
+  },
+  "715847": {
+    "description": "Max Scherzer trade (2023-07-30, NYM -> TEX)",
+    "cash_transfers": [
+      {
+        "from_team": "NYM",
+        "to_team": "TEX",
+        "amount_m": 35.5,
+        "note": "Mets paid $35.5M of Scherzer's remaining 2023-2024 salary."
+      }
+    ]
+  },
+  "716550": {
+    "description": "Justin Verlander trade (2023-08-01, NYM -> HOU)",
+    "cash_transfers": [
+      {
+        "from_team": "NYM",
+        "to_team": "HOU",
+        "amount_m": 35.0,
+        "note": "Mets paid $35.0M guaranteed cash offset across 2023-2024."
+      }
+    ]
+  },
+  "438093": {
+    "description": "Mookie Betts & David Price trade (2020-02-10, BOS -> LAD)",
+    "cash_transfers": [
+      {
+        "from_team": "BOS",
+        "to_team": "LAD",
+        "amount_m": 37.9,
+        "note": "Red Sox paid half of David Price's 2020-2022 deal ($48M headline; $37.9M after 2020 60/162 COVID proration)."
+      }
+    ]
+  },
+  "736054": {
+    "description": "Chris Sale trade (2023-12-30, BOS -> ATL)",
+    "cash_transfers": [
+      {
+        "from_team": "BOS",
+        "to_team": "ATL",
+        "amount_m": 17.0,
+        "note": "Red Sox paid $17.0M of Sale's 2024 salary."
+      }
+    ]
+  },
+  "384366": {
+    "description": "Robinson Cano & Edwin Diaz trade (2018-12-03, SEA -> NYM)",
+    "cash_transfers": [
+      {
+        "from_team": "SEA",
+        "to_team": "NYM",
+        "amount_m": 20.0,
+        "note": "Mariners sent $20.0M to offset Cano's remaining contract."
+      }
+    ]
+  },
+  "338499": {
+    "description": "Giancarlo Stanton trade (2017-12-11, MIA -> NYY)",
+    "cash_transfers": [
+      {
+        "from_team": "MIA",
+        "to_team": "NYY",
+        "amount_m": 30.0,
+        "note": "Marlins sent $30.0M cash offset (triggered when Stanton did not opt out)."
+      }
+    ]
+  },
+  "331253": {
+    "description": "Justin Verlander trade (2017-08-31, DET -> HOU)",
+    "cash_transfers": [
+      {
+        "from_team": "DET",
+        "to_team": "HOU",
+        "amount_m": 16.0,
+        "note": "Tigers paid $16.0M ($8M/yr in 2018-2019) toward Verlander's contract."
+      }
+    ]
+  },
+  "213238": {
+    "description": "Matt Kemp trade (2014-12-18, LAD -> SD)",
+    "cash_transfers": [
+      {
+        "from_team": "LAD",
+        "to_team": "SD",
+        "amount_m": 32.0,
+        "note": "Dodgers sent $32.0M cash to offset Kemp's remaining contract."
+      }
+    ]
+  },
+  "240245": {
+    "description": "Cole Hamels trade (2015-07-31, PHI -> TEX)",
+    "cash_transfers": [
+      {
+        "from_team": "PHI",
+        "to_team": "TEX",
+        "amount_m": 9.5,
+        "note": "Phillies sent $9.5M cash to Rangers."
+      }
+    ]
+  }
+}

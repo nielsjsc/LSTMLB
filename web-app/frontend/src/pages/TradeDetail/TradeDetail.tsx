@@ -846,12 +846,58 @@ function SideLedger({
             warScaleMax={warScaleMax}
           />
         ))}
-        {receivedCash && (
-          <div className="py-2.5 flex items-center gap-2 text-xs text-slate-600">
-            <span className="px-1 py-px border border-slate-300 font-mono text-[10px]">$</span>
-            <span>Cash considerations received</span>
-          </div>
-        )}
+        {(() => {
+          const transfers: Array<{
+            from_team: string;
+            to_team: string;
+            amount: number;
+            amount_m: number;
+            direction: 'received' | 'sent';
+            note?: string;
+          }> = (side as any).cash_transfers || [];
+          if (transfers.length > 0) {
+            return transfers.map((tr, i) => {
+              const isRec = tr.direction === 'received';
+              return (
+                <div
+                  key={`cash-${i}`}
+                  className="py-2.5 border-t border-hairline flex items-center justify-between gap-2 text-xs"
+                  title={tr.note || undefined}
+                >
+                  <div className="flex items-center gap-2 text-slate-700 min-w-0">
+                    <span className="px-1 py-px border border-slate-300 font-mono text-[10px] shrink-0">$</span>
+                    <span className="truncate">
+                      {isRec
+                        ? `${fmtDollars(tr.amount)} cash sent by ${tr.from_team}`
+                        : `${fmtDollars(tr.amount)} cash sent to ${tr.to_team}`}
+                    </span>
+                  </div>
+                  <span
+                    className={`font-mono font-semibold tabular-nums shrink-0 ${
+                      isRec ? 'text-gain' : 'text-loss'
+                    }`}
+                  >
+                    {isRec ? `+${fmtDollars(tr.amount)}` : `-${fmtDollars(tr.amount)}`}
+                  </span>
+                </div>
+              );
+            });
+          }
+          if (receivedCash) {
+            return (
+              <div className="py-2.5 border-t border-hairline text-xs text-slate-600">
+                <div className="flex items-center gap-2">
+                  <span className="px-1 py-px border border-slate-300 font-mono text-[10px]">$</span>
+                  <span>Cash considerations received</span>
+                </div>
+                <p className="text-[11px] text-slate-400 mt-1">
+                  Includes undisclosed cash considerations (excluded from net surplus).
+                </p>
+              </div>
+            );
+          }
+          return null;
+        })()}
       </div>
     </div>
   );
@@ -971,43 +1017,67 @@ export default function TradeDetail() {
         </p>
 
         {/* Crisp 4-Column Verdict Strip */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 pt-3.5 border-t border-hairline">
-          <div>
-            <div className="text-[10px] text-slate-400 uppercase tracking-wider font-semibold">
-              Trade Winner
-            </div>
-            <div className="text-sm sm:text-base font-bold text-ink mt-0.5">
-              {!isClose && trade.winner_name ? trade.winner_name : 'Even'}
-            </div>
-          </div>
+        {(() => {
+          const isOneSided = sortedSides.length < 2;
+          return (
+            <>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 pt-3.5 border-t border-hairline">
+                <div>
+                  <div className="text-[10px] text-slate-400 uppercase tracking-wider font-semibold">
+                    {isOneSided ? 'Transaction Type' : 'Trade Winner'}
+                  </div>
+                  <div className="text-sm sm:text-base font-bold text-ink mt-0.5">
+                    {isOneSided
+                      ? 'One-Sided / PTBNL'
+                      : !isClose && trade.winner_name
+                      ? trade.winner_name
+                      : 'Even'}
+                  </div>
+                </div>
 
-          <div>
-            <div className="text-[10px] text-slate-400 uppercase tracking-wider font-semibold">
-              Surplus Advantage
-            </div>
-            <div className="text-sm sm:text-base font-mono font-semibold text-gain tabular-nums mt-0.5">
-              {isClose ? 'Even' : `+${fmtDollars(surplusGap)}`}
-            </div>
-          </div>
+                <div>
+                  <div className="text-[10px] text-slate-400 uppercase tracking-wider font-semibold">
+                    {isOneSided ? 'Recorded Surplus' : 'Surplus Advantage'}
+                  </div>
+                  <div className="text-sm sm:text-base font-mono font-semibold text-gain tabular-nums mt-0.5">
+                    {isOneSided
+                      ? fmtDollars(s0 ? (isProjected ? (s0.projected_total_surplus ?? s0.total_surplus) : s0.total_surplus) : 0, true)
+                      : isClose
+                      ? 'Even'
+                      : `+${fmtDollars(surplusGap)}`}
+                  </div>
+                </div>
 
-          <div>
-            <div className="text-[10px] text-slate-400 uppercase tracking-wider font-semibold">
-              WAR Advantage
-            </div>
-            <div className="text-sm sm:text-base font-mono font-semibold tabular-nums mt-0.5 text-ink">
-              {warGap < 0.05 || !warLeader ? 'Even' : `${warLeader} +${warGap.toFixed(1)} WAR`}
-            </div>
-          </div>
+                <div>
+                  <div className="text-[10px] text-slate-400 uppercase tracking-wider font-semibold">
+                    {isOneSided ? 'Acquiring Club' : 'WAR Advantage'}
+                  </div>
+                  <div className="text-sm sm:text-base font-mono font-semibold tabular-nums mt-0.5 text-ink">
+                    {isOneSided
+                      ? s0?.team || '—'
+                      : warGap < 0.05 || !warLeader
+                      ? 'Even'
+                      : `${warLeader} +${warGap.toFixed(1)} WAR`}
+                  </div>
+                </div>
 
-          <div>
-            <div className="text-[10px] text-slate-400 uppercase tracking-wider font-semibold">
-              Combined Trade WAR
-            </div>
-            <div className="text-sm sm:text-base font-mono font-semibold text-ink tabular-nums mt-0.5">
-              {fmtWar(isProjected ? (trade.projected_total_war ?? trade.total_trade_war) : trade.total_trade_war)} WAR
-            </div>
-          </div>
-        </div>
+                <div>
+                  <div className="text-[10px] text-slate-400 uppercase tracking-wider font-semibold">
+                    {isOneSided ? 'Recorded WAR' : 'Combined Trade WAR'}
+                  </div>
+                  <div className="text-sm sm:text-base font-mono font-semibold text-ink tabular-nums mt-0.5">
+                    {fmtWar(isProjected ? (trade.projected_total_war ?? trade.total_trade_war) : trade.total_trade_war)} WAR
+                  </div>
+                </div>
+              </div>
+              {isOneSided && (
+                <p className="mt-2.5 text-xs text-slate-500">
+                  Single-side transaction record (e.g., PTBNL completion or cash purchase); the outgoing return was logged under a separate transaction date.
+                </p>
+              )}
+            </>
+          );
+        })()}
 
         <div className="mt-3 pt-2.5 border-t border-hairline/70 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-[11px] text-slate-500 leading-snug">
           <p>
@@ -1040,6 +1110,11 @@ export default function TradeDetail() {
           />
         ))}
       </div>
+      {trade.has_cash && !sortedSides.some((s) => ((s as any).cash_transfers || []).length > 0) && !cashReceiver && (
+        <p className="text-xs text-slate-500 mt-3">
+          Includes undisclosed cash considerations (excluded from net surplus).
+        </p>
+      )}
     </div>
   );
 }

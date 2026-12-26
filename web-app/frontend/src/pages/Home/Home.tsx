@@ -15,7 +15,7 @@ import TeamLogo from '../../components/TeamLogo';
 import MobilePlayerRow from '../../components/MobilePlayerRow';
 import { trackEvent } from '../../utils/analytics';
 
-type HomeTab = 'top_surplus' | 'underwater' | 'high_variance';
+type HomeTab = 'top_surplus' | 'lowest_surplus';
 
 const fmtMillions = (v: number | null | undefined, signed = false) => {
   if (v == null || isNaN(v)) return '—';
@@ -24,13 +24,6 @@ const fmtMillions = (v: number | null | undefined, signed = false) => {
   if (m < -0.04) return `-$${abs}M`;
   if (signed && m > 0.04) return `+$${abs}M`;
   return `$${abs}M`;
-};
-
-const fmtWholeMillions = (v: number | null | undefined) => {
-  if (v == null || isNaN(v)) return '—';
-  const m = Math.round(v / 1_000_000);
-  if (m < 0) return `-$${Math.abs(m)}M`;
-  return `$${m}M`;
 };
 
 const fmtDate = (d: string) => {
@@ -57,24 +50,14 @@ const HOME_TABS: Array<{
   fullLink: string;
 }> = [
   { id: 'top_surplus', label: 'Top Surplus', fullLink: '/tradevalues' },
-  { id: 'underwater', label: 'Underwater', fullLink: '/tradevalues?level=mlb&dir=asc' },
-  { id: 'high_variance', label: 'High Variance', fullLink: '/tradevalues?level=mlb&sort=variance_spread' },
+  { id: 'lowest_surplus', label: 'Lowest Surplus', fullLink: '/tradevalues?level=mlb&dir=asc' },
 ];
-
-const getSpread = (p: TradeValueRankings): number | null => {
-  if (p.variance_spread != null) return p.variance_spread;
-  if (p.trade_value_p90 != null && p.trade_value_p10 != null) {
-    return p.trade_value_p90 - p.trade_value_p10;
-  }
-  return null;
-};
 
 const Home = () => {
   const [activeTab, setActiveTab] = useState<HomeTab>('top_surplus');
   const [tabRows, setTabRows] = useState<Record<HomeTab, TradeValueRankings[]>>({
     top_surplus: [],
-    underwater: [],
-    high_variance: [],
+    lowest_surplus: [],
   });
   const [tabLoading, setTabLoading] = useState(false);
   const [topProspects, setTopProspects] = useState<Prospect[]>([]);
@@ -130,19 +113,12 @@ const Home = () => {
     setTabLoading(true);
     try {
       let res;
-      if (nextTab === 'underwater') {
+      if (nextTab === 'lowest_surplus') {
         res = await getTradeValueRankings({
           level: 'mlb',
           pageSize: 10,
           sortBy: 'trade_value',
           sortDirection: 'asc',
-        });
-      } else if (nextTab === 'high_variance') {
-        res = await getTradeValueRankings({
-          level: 'mlb',
-          pageSize: 10,
-          sortBy: 'variance_spread',
-          sortDirection: 'desc',
         });
       } else {
         res = await getTradeValueRankings({
@@ -164,16 +140,12 @@ const Home = () => {
   const activeTabMeta = HOME_TABS.find((t) => t.id === activeTab) || HOME_TABS[0];
   const maxBarVal = Math.max(
     1,
-    ...activePlayers.map((p) =>
-      activeTab === 'high_variance'
-        ? Math.abs(getSpread(p) ?? 0)
-        : Math.abs(p.trade_value ?? 0)
-    )
+    ...activePlayers.map((p) => Math.abs(p.trade_value ?? 0))
   );
 
   return (
     <div className="bg-white">
-      {/* Full-Width Editorial Header Band (compact <=145px on mobile) */}
+      {/* Full-Width Editorial Header Band */}
       <div className="bg-slate-50 border-b border-slate-200">
         <div className="max-w-7xl mx-auto px-3.5 sm:px-6 py-4 md:py-7 flex flex-col md:flex-row md:items-end justify-between gap-3.5 md:gap-5">
           <div>
@@ -204,87 +176,111 @@ const Home = () => {
 
       {/* Main Content */}
       <div className="max-w-7xl mx-auto px-3.5 sm:px-6 py-5 md:py-8 space-y-7 md:space-y-9">
-        {/* Compact 3-Row Featured Past Trade of the Day */}
-        {featuredTrade && (
-          <section className="border border-slate-200 rounded-sm bg-slate-50/70 overflow-hidden">
-            {/* Row 1: Eyebrow + Date on left; Winner + Surplus Edge pill on right */}
-            <div className="px-3.5 sm:px-5 py-2.5 bg-[#0E1F3D] text-white flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 min-w-0">
-                <span
-                  className={`inline-block px-1.5 py-0.5 text-[10px] font-mono font-semibold uppercase tracking-wider rounded-[2px] shrink-0 leading-none ${
-                    featuredTrade.match_type === 'on_this_day'
-                      ? 'bg-[#D62839] text-white'
-                      : 'bg-white/15 text-slate-100'
-                  }`}
-                >
-                  {featuredTrade.match_type === 'on_this_day' ? 'On This Day' : 'Featured Trade'}
-                </span>
-                <span className="text-[11px] sm:text-xs font-mono text-slate-300 tabular-nums truncate">
-                  {fmtDate(featuredTrade.date)}
-                </span>
-              </div>
-              <span className="px-2 py-0.5 rounded-[2px] bg-white/10 text-[11px] font-mono font-semibold text-emerald-300 tabular-nums shrink-0 leading-tight">
-                {featuredTrade.winner || 'Even'} +{fmtMillions(Math.abs(featuredTrade.surplus_diff))}
-              </span>
-            </div>
-
-            {/* Row 2: Team A + top players <-> Team B + top players */}
-            <div className="px-3.5 sm:px-5 py-3">
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 md:gap-4">
-                {featuredTrade.sides.slice(0, 2).map((side) => (
-                  <div
-                    key={side.team}
-                    className="bg-white border border-slate-200/80 rounded-sm px-3 py-2 flex items-center justify-between gap-2 min-w-0"
+        {/* Editorial Ledger: Featured Past Trade of the Day */}
+        {featuredTrade && (() => {
+          const orderedSides = [...featuredTrade.sides].sort((a, b) => {
+            const aWin = featuredTrade.winner && a.team.toUpperCase() === featuredTrade.winner.toUpperCase() ? 1 : 0;
+            const bWin = featuredTrade.winner && b.team.toUpperCase() === featuredTrade.winner.toUpperCase() ? 1 : 0;
+            if (aWin !== bWin) return bWin - aWin;
+            return (b.total_surplus ?? -999e6) - (a.total_surplus ?? -999e6);
+          });
+          const trackFeaturedClick = () =>
+            trackEvent('featured_trade_click', {
+              trade_id: featuredTrade.trade_id,
+              match_type: featuredTrade.match_type,
+            });
+          const winnerLabel = featuredTrade.winner_name || featuredTrade.winner || 'Even';
+          return (
+            <section>
+              {/* Header Row + 2px Navy Rule */}
+              <div className="flex items-baseline justify-between pb-1.5 border-b-2 border-[#0E1F3D] gap-2">
+                <h2 className="text-xs sm:text-sm font-bold font-display uppercase tracking-wider flex items-baseline min-w-0 truncate">
+                  <span
+                    className={
+                      featuredTrade.match_type === 'on_this_day'
+                        ? 'text-[#D62839]'
+                        : 'text-[#0E1F3D]'
+                    }
                   >
-                    <div className="flex items-center gap-2 min-w-0">
-                      <TeamLogo team={side.team} size={20} className="shrink-0" />
-                      <div className="min-w-0">
-                        <div className="text-xs font-bold text-slate-900 leading-tight">
-                          {side.team}{' '}
-                          <span className="font-normal text-slate-500">received</span>
-                        </div>
-                        <div className="text-xs text-slate-700 truncate mt-0.5">
-                          {side.headline_players.map((p) => p.name).join(', ')}
-                          {side.n_players > side.headline_players.length
-                            ? ` +${side.n_players - side.headline_players.length}`
-                            : ''}
-                        </div>
-                      </div>
-                    </div>
-                    <span className="text-xs font-mono font-semibold text-slate-800 tabular-nums shrink-0">
-                      {fmtMillions(side.total_surplus, true)}
-                    </span>
-                  </div>
-                ))}
-              </div>
-
-              {/* Row 3: Combined WAR + watermark + Full Breakdown -> */}
-              <div className="mt-2.5 pt-2 border-t border-slate-200/80 flex items-center justify-between gap-2 text-xs">
-                <div className="flex items-center gap-2 text-slate-600 tabular-nums">
-                  <span className="font-mono font-semibold text-slate-800">
-                    {featuredTrade.total_trade_war.toFixed(1)} WAR
+                    {featuredTrade.match_type === 'on_this_day'
+                      ? 'On This Day'
+                      : 'Trade of the Day'}
                   </span>
-                  <span className="hidden sm:inline text-slate-300">&middot;</span>
-                  <span className="hidden sm:inline text-[11px] font-mono text-slate-400 select-none">
-                    baseballvalues.com &middot; @bbvalues
+                  <span className="text-slate-300 mx-1.5">&middot;</span>
+                  <span className="text-slate-500 font-mono text-[11px] sm:text-xs font-medium normal-case tracking-normal tabular-nums">
+                    {fmtDate(featuredTrade.date)}
                   </span>
-                </div>
+                </h2>
                 <Link
                   to={`/trades/${featuredTrade.trade_id}`}
-                  onClick={() =>
-                    trackEvent('featured_trade_click', {
-                      trade_id: featuredTrade.trade_id,
-                      match_type: featuredTrade.match_type,
-                    })
-                  }
-                  className="inline-flex items-center gap-1 text-xs font-semibold text-[#0E1F3D] hover:text-[#D62839] transition-colors shrink-0"
+                  onClick={trackFeaturedClick}
+                  className="text-xs font-semibold text-accent-blue hover:underline shrink-0"
                 >
                   Full Breakdown &rarr;
                 </Link>
               </div>
-            </div>
-          </section>
-        )}
+
+              {/* Stacked Clickable Team Ledger Rows (winner first; supports 2, 3, or 4 teams) */}
+              <div className="divide-y divide-slate-200">
+                {orderedSides.map((side, idx) => {
+                  const isWinner =
+                    Boolean(featuredTrade.winner) &&
+                    side.team.toUpperCase() === featuredTrade.winner!.toUpperCase();
+                  const surp = side.total_surplus ?? 0;
+                  const surpCls =
+                    surp > 40_000
+                      ? 'text-gain'
+                      : surp < -40_000
+                      ? 'text-loss'
+                      : 'text-slate-700';
+                  const playersText = side.headline_players
+                    .slice(0, 3)
+                    .map((p) => p.name)
+                    .join(', ');
+                  const extraCount = side.n_players - Math.min(3, side.headline_players.length);
+                  return (
+                    <Link
+                      key={`${side.team}-${idx}`}
+                      to={`/trades/${featuredTrade.trade_id}`}
+                      onClick={trackFeaturedClick}
+                      className="flex items-center justify-between gap-3 py-2.5 hover:bg-slate-50/80 transition-colors"
+                    >
+                      <div className="flex items-center gap-2.5 flex-1 min-w-0">
+                        <TeamLogo team={side.team} size={20} className="shrink-0" />
+                        <div className="min-w-0 flex-1">
+                          <div className="text-[14px] leading-snug text-slate-900 truncate">
+                            <span className={isWinner ? 'font-bold' : 'font-semibold'}>
+                              {side.team_name || side.team}
+                            </span>{' '}
+                            <span className="font-normal text-slate-500">received</span>
+                          </div>
+                          <div className="text-[13px] text-slate-500 truncate mt-0.5 leading-snug">
+                            {playersText || '—'}
+                            {extraCount > 0 ? ` +${extraCount}` : ''}
+                          </div>
+                        </div>
+                      </div>
+                      <div className="shrink-0 text-right tabular-nums leading-snug">
+                        <div className={`text-[14px] font-semibold ${surpCls}`}>
+                          {fmtMillions(side.total_surplus, true)}
+                        </div>
+                        <div className="text-[12px] text-slate-500 mt-0.5">
+                          {side.total_war != null ? `${side.total_war.toFixed(1)} WAR` : '—'}
+                        </div>
+                      </div>
+                    </Link>
+                  );
+                })}
+              </div>
+
+              {/* Footer Summary Line */}
+              <div className="pt-2 border-t border-slate-200 text-xs text-slate-500 tabular-nums">
+                {winnerLabel} +{fmtMillions(Math.abs(featuredTrade.surplus_diff))} net edge &middot;{' '}
+                {featuredTrade.total_trade_war.toFixed(1)} combined WAR
+              </div>
+            </section>
+          );
+        })()}
 
         {/* Two-Column Leaderboards */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-7 lg:gap-10 items-start">
@@ -306,8 +302,8 @@ const Home = () => {
               Projected on-field value minus remaining contract cost.
             </p>
 
-            {/* 3-Tab Full-Width Segmented Control (never wraps on 360px) */}
-            <div className="grid grid-cols-3 rounded-sm border border-slate-300 bg-slate-100/80 p-0.5 mb-2">
+            {/* 2-Tab Full-Width Segmented Control */}
+            <div className="grid grid-cols-2 rounded-sm border border-slate-300 bg-slate-100/80 p-0.5 mb-2">
               {HOME_TABS.map((t) => {
                 const isActive = activeTab === t.id;
                 return (
@@ -340,7 +336,7 @@ const Home = () => {
                   {activePlayers.map((p, i) => (
                     <MobilePlayerRow
                       key={`m-${activeTab}-${p.mlbam_id ?? p.fg_id ?? i}`}
-                      variant={activeTab === 'high_variance' ? 'high_variance' : activeTab === 'underwater' ? 'underwater' : 'default'}
+                      variant={activeTab === 'lowest_surplus' ? 'underwater' : 'default'}
                       player={{
                         href: p.mlbam_id ? `/players/${p.mlbam_id}` : `/players/${p.fg_id}`,
                         rank: i + 1,
@@ -350,9 +346,6 @@ const Home = () => {
                         age: p.age,
                         yearsControl: p.years_control,
                         tradeValue: p.trade_value,
-                        tradeValueP10: p.trade_value_p10,
-                        tradeValueP90: p.trade_value_p90,
-                        varianceSpread: getSpread(p),
                         controlWar: p.control_war,
                         controlSalaryCost: p.control_salary_cost,
                         isProspect: Boolean(p.is_prospect || p.asset_type === 'prospect'),
@@ -372,28 +365,16 @@ const Home = () => {
                         <th className="text-right pr-2.5 py-2.5 font-semibold w-7">#</th>
                         <th className="text-left px-2 py-2.5 font-semibold">Player</th>
                         <th className="text-left px-2 py-2.5 font-semibold w-12">Pos</th>
-                        {activeTab === 'high_variance' ? (
-                          <th className="text-right px-2 py-2.5 font-semibold whitespace-nowrap">
-                            P10–P90
-                          </th>
-                        ) : (
-                          <>
-                            <th className="text-right px-2 py-2.5 font-semibold">Ctrl</th>
-                            <th className="text-right px-2 py-2.5 font-semibold">WAR</th>
-                          </>
-                        )}
+                        <th className="text-right px-2 py-2.5 font-semibold">Ctrl</th>
+                        <th className="text-right px-2 py-2.5 font-semibold">WAR</th>
                         <th className="text-right pl-2.5 py-2.5 font-semibold whitespace-nowrap">
-                          {activeTab === 'high_variance' ? 'Spread / Surp' : 'Surplus'}
+                          Surplus
                         </th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
                       {activePlayers.map((p, i) => {
-                        const spreadVal = getSpread(p);
-                        const metric =
-                          activeTab === 'high_variance'
-                            ? Math.abs(spreadVal ?? 0)
-                            : Math.abs(p.trade_value ?? 0);
+                        const metric = Math.abs(p.trade_value ?? 0);
                         const pct = Math.max(4, Math.min(100, (metric / maxBarVal) * 100));
                         const isNeg = (p.trade_value ?? 0) < -40_000;
                         const playerHref = p.mlbam_id ? `/players/${p.mlbam_id}` : `/players/${p.fg_id}`;
@@ -432,53 +413,34 @@ const Home = () => {
                             <td className="px-2 py-2.5 text-slate-600 text-xs whitespace-nowrap">
                               {p.position}
                             </td>
-                            {activeTab === 'high_variance' ? (
-                              <td className="px-2 py-2.5 text-right font-mono text-xs text-slate-600 tabular-nums whitespace-nowrap">
-                                {fmtWholeMillions(p.trade_value_p10)} to {fmtWholeMillions(p.trade_value_p90)}
-                              </td>
-                            ) : (
-                              <>
-                                <td className="px-2 py-2.5 text-right text-slate-600 tabular-nums whitespace-nowrap">
-                                  {p.is_prospect
-                                    ? p.fv
-                                      ? `FV ${p.fv}`
-                                      : 'MiLB'
-                                    : p.years_control != null
-                                    ? `${p.years_control}y`
-                                    : '—'}
-                                </td>
-                                <td className="px-2 py-2.5 text-right font-medium text-slate-800 tabular-nums whitespace-nowrap">
-                                  {p.control_war != null ? p.control_war.toFixed(1) : '—'}
-                                </td>
-                              </>
-                            )}
+                            <td className="px-2 py-2.5 text-right text-slate-600 tabular-nums whitespace-nowrap">
+                              {p.is_prospect
+                                ? p.fv
+                                  ? `FV ${p.fv}`
+                                  : 'MiLB'
+                                : p.years_control != null
+                                ? `${p.years_control}y`
+                                : '—'}
+                            </td>
+                            <td className="px-2 py-2.5 text-right font-medium text-slate-800 tabular-nums whitespace-nowrap">
+                              {p.control_war != null ? p.control_war.toFixed(1) : '—'}
+                            </td>
                             <td className="pl-2.5 py-2.5 text-right tabular-nums whitespace-nowrap">
-                              {activeTab === 'high_variance' ? (
-                                <div className="flex flex-col items-end leading-tight">
-                                  <span className="font-bold text-slate-900">
-                                    {fmtMillions(spreadVal)}
-                                  </span>
-                                  <span className={`text-[11px] font-mono ${isNeg ? 'text-loss' : 'text-slate-500'}`}>
-                                    {fmtMillions(p.trade_value, true)}
-                                  </span>
+                              <div className="flex items-center justify-end gap-2">
+                                <div className="w-12 h-1.5 bg-slate-100 rounded-[1px] overflow-hidden shrink-0">
+                                  <div
+                                    className={`h-full rounded-[1px] ${isNeg ? 'bg-loss/80' : 'bg-gain/80'}`}
+                                    style={{ width: `${pct}%` }}
+                                  />
                                 </div>
-                              ) : (
-                                <div className="flex items-center justify-end gap-2">
-                                  <div className="w-12 h-1.5 bg-slate-100 rounded-[1px] overflow-hidden shrink-0">
-                                    <div
-                                      className={`h-full rounded-[1px] ${isNeg ? 'bg-loss/80' : 'bg-gain/80'}`}
-                                      style={{ width: `${pct}%` }}
-                                    />
-                                  </div>
-                                  <span
-                                    className={`font-bold whitespace-nowrap shrink-0 min-w-[4.5rem] text-right ${
-                                      isNeg ? 'text-loss' : 'text-slate-900'
-                                    }`}
-                                  >
-                                    {fmtMillions(p.trade_value, true)}
-                                  </span>
-                                </div>
-                              )}
+                                <span
+                                  className={`font-bold whitespace-nowrap shrink-0 min-w-[4.5rem] text-right ${
+                                    isNeg ? 'text-loss' : 'text-slate-900'
+                                  }`}
+                                >
+                                  {fmtMillions(p.trade_value, true)}
+                                </span>
+                              </div>
                             </td>
                           </tr>
                         );
@@ -646,6 +608,25 @@ const Home = () => {
             </div>
           )}
         </section>
+
+        {/* Press Attribution */}
+        <div className="pt-5 border-t border-slate-200 flex items-baseline gap-2 leading-none">
+          <span className="text-[11px] font-medium uppercase tracking-[0.08em] text-[#64748B]">
+            Cited in
+          </span>
+          <a
+            href="https://www.si.com/mlb/angels/onsi/could-the-bregman-and-bichette-signings-help-the-angels-land-a-third-baseman-01kf6gjpbwve"
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={() => trackEvent('press_citation_click', { source: 'sports_illustrated' })}
+            className="text-[14px] font-bold font-display text-[#0E1F3D] hover:underline leading-none inline-flex items-baseline gap-0.5"
+          >
+            <span>Sports Illustrated</span>
+            <span aria-hidden="true" className="text-[11px] font-sans text-slate-400">
+              &#8599;
+            </span>
+          </a>
+        </div>
       </div>
     </div>
   );

@@ -137,7 +137,8 @@ const ProjectionsTable: React.FC<ProjectionsTableProps> = ({
     age: player.age,
     ...(playerType === 'hitter' ? player.hitting : player.pitching),
     production_value: player.value.production_value,
-    salary_cost: (player.value as any).raw_salary_cost ?? player.value.salary_cost,
+    salary_cost: player.value.salary_cost,
+    raw_salary_cost: (player.value as any).raw_salary_cost ?? player.value.salary_cost,
     annual_surplus: player.value.annual_surplus,
     status: player.status,
   })) as Array<Record<string, any>>;
@@ -202,8 +203,16 @@ const ProjectionsTable: React.FC<ProjectionsTableProps> = ({
       case 'k_pct_bat':
         return fmtPct(val);
       case 'production_value':
-      case 'salary_cost':
         return fmtMoney(val);
+      case 'salary_cost': {
+        const rawSal = row.raw_salary_cost;
+        const showTip = rawSal != null && Math.abs(rawSal - Number(val)) >= 100_000;
+        return showTip ? (
+          <span title={`Scheduled salary: ${fmtMoney(rawSal)}`}>{fmtMoney(val)}</span>
+        ) : (
+          fmtMoney(val)
+        );
+      }
       case 'annual_surplus': {
         const isPos = Number(val) >= 0;
         return (

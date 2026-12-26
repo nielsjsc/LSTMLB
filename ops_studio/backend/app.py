@@ -15,7 +15,7 @@ from typing import Any, Dict, List, Optional
 
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.responses import FileResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -35,6 +35,17 @@ from ..services.overrides import (
     save_pipeline_config,
 )
 from ..services.xray import get_player_xray, search_players
+from ..services.social_calendar import (
+    get_featured_calendar,
+    get_trade_card_png,
+    pin_featured_trade,
+    save_social_draft,
+    schedule_batch_to_buffer,
+    schedule_day_to_buffer,
+    search_past_trades,
+    unpin_featured_trade,
+)
+from ..social.buffer_client import BufferAPIError, BufferClient
 
 app = FastAPI(
     title="BaseballValues Data Ops Studio",
@@ -76,6 +87,37 @@ class SaveOverridesRequest(BaseModel):
 
 class SaveConfigRequest(BaseModel):
     config: Dict[str, Any]
+
+
+class PinTradeRequest(BaseModel):
+    trade_id: int
+    note: Optional[str] = None
+
+
+class SaveSocialDraftRequest(BaseModel):
+    trade_id: int
+    x_text: str
+    bsky_text: str
+    threads_text: Optional[str] = None
+
+
+class ScheduleBufferRequest(BaseModel):
+    date: str
+    channels: List[str] = ["x", "bluesky", "threads"]
+    publish_time_pt: str = "09:00"
+    save_to_draft: bool = False
+    x_text: Optional[str] = None
+    bsky_text: Optional[str] = None
+    threads_text: Optional[str] = None
+    dry_run: bool = False
+
+
+class ScheduleBufferBatchRequest(BaseModel):
+    count: int = 7
+    channels: List[str] = ["x", "bluesky", "threads"]
+    publish_time_pt: str = "09:00"
+    save_to_draft: bool = False
+    dry_run: bool = False
 
 
 # ── Overview & Task Registry ───────────────────────────────────────────────
@@ -226,6 +268,98 @@ async def api_get_config():
 @app.put("/api/config")
 async def api_put_config(req: SaveConfigRequest):
     return {"config": save_pipeline_config(req.config)}
+
+
+# ── Social & Featured Trade Calendar + Buffer GraphQL Scheduling ───────────
+
+@app.get("/api/ops/featured-calendar")
+async def api_featured_calendar(
+    days: int = Query(30, ge=1, le=60),
+    include_buffer: bool = True,
+):
+    return await asyncio.to_thread(get_featured_calendar, days, include_buffer)
+
+
+@app.get("/api/ops/past-trades/search")
+async def api_ops_search_trades(q: str = Query(..., min_length=1), limit: int = 25):
+    return {"results": await asyncio.to_thread(search_past_trades, q, limit)}
+
+
+@app.put("/api/ops/featured-calendar/{date_str}")
+async def api_pin_featured_trade(date_str: str, req: PinTradeRequest):
+    try:
+        return await asyncio.to_thread(pin_featured_trade, date_str, req.trade_id, req.note)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+
+
+@app.delete("/api/ops/featured-calendar/{date_str}")
+async def api_unpin_featured_trade(date_str: str):
+    return await asyncio.to_thread(unpin_featured_trade, date_str)
+
+
+@app.put("/api/ops/social/draft/{date_str}")
+async def api_save_social_draft(date_str: str, req: SaveSocialDraftRequest):
+    return await asyncio.to_thread(
+        save_social_draft, date_str, req.trade_id, req.x_text, req.bsky_text, req.threads_text
+    )
+
+
+@app.get("/api/ops/social/card/{trade_id}.png")
+async def api_social_card_png(
+    trade_id: int,
+    match_type: str = "featured",
+    date: Optional[str] = None,
+):
+    try:
+        png = await asyncio.to_thread(get_trade_card_png, trade_id, match_type, date)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    return Response(
+        content=png,
+        media_type="image/png",
+        headers={"Cache-Control": "no-cache"},
+    )
+
+
+@app.get("/api/ops/social/buffer/status")
+async def api_buffer_status():
+    return await asyncio.to_thread(lambda: BufferClient().get_queue_status())
+
+
+@app.post("/api/ops/social/buffer/schedule")
+async def api_buffer_schedule(req: ScheduleBufferRequest):
+    try:
+        return await asyncio.to_thread(
+            schedule_day_to_buffer,
+            date_str=req.date,
+            channels=req.channels,
+            publish_time_pt=req.publish_time_pt,
+            save_to_draft=req.save_to_draft,
+            x_text=req.x_text,
+            bsky_text=req.bsky_text,
+            threads_text=req.threads_text,
+            dry_run=req.dry_run,
+        )
+    except (BufferAPIError, ValueError) as exc:
+        code = getattr(exc, "status_code", None) or 400
+        raise HTTPException(status_code=code, detail=str(exc))
+
+
+@app.post("/api/ops/social/buffer/schedule-batch")
+async def api_buffer_schedule_batch(req: ScheduleBufferBatchRequest):
+    try:
+        return await asyncio.to_thread(
+            schedule_batch_to_buffer,
+            count=req.count,
+            channels=req.channels,
+            publish_time_pt=req.publish_time_pt,
+            save_to_draft=req.save_to_draft,
+            dry_run=req.dry_run,
+        )
+    except (BufferAPIError, ValueError) as exc:
+        code = getattr(exc, "status_code", None) or 400
+        raise HTTPException(status_code=code, detail=str(exc))
 
 
 # ── Static Frontend SPA Serving ────────────────────────────────────────────

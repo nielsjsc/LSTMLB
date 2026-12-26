@@ -98,6 +98,82 @@ export interface OverrideEntry {
   statuses?: Record<string, string>;
 }
 
+export interface BufferChannelInfo {
+  id: string;
+  name: string;
+  service: string;
+  is_paused: boolean;
+  queued: number;
+  limit: number;
+  remaining: number;
+}
+
+export interface BufferStatus {
+  connected: boolean;
+  reason: string | null;
+  organization_id: string | null;
+  organization_name?: string | null;
+  free_limit: number;
+  channels: {
+    x: BufferChannelInfo | null;
+    bluesky: BufferChannelInfo | null;
+    threads: BufferChannelInfo | null;
+  };
+  scheduled_by_date: Record<string, { x: any; bluesky: any; threads?: any }>;
+}
+
+export interface FeaturedCalendarSide {
+  team: string;
+  team_name: string;
+  total_surplus: number | null;
+  total_war: number | null;
+  n_players: number;
+  headline_players: Array<{ name: string; mlb_id: number | null; surplus: number | null; war: number | null }>;
+}
+
+export interface FeaturedCalendarDay {
+  calendar_date: string;
+  match_type: 'on_this_day' | 'featured' | 'pinned';
+  is_overridden: boolean;
+  override_note?: string | null;
+  trade_id: number;
+  trade_date: string;
+  year: number;
+  winner: string | null;
+  winner_name: string | null;
+  loser: string | null;
+  loser_name: string | null;
+  surplus_diff: number;
+  total_trade_war: number;
+  has_cash?: boolean;
+  has_unquantified_cash?: boolean;
+  cash_transfers?: Array<{ from_team: string; to_team: string; amount: number; amount_m: number; note?: string }>;
+  sides: FeaturedCalendarSide[];
+  x_text: string;
+  bsky_text: string;
+  threads_text: string;
+  default_x_text: string;
+  default_bsky_text: string;
+  default_threads_text: string;
+  queue_status: 'not_queued' | 'draft' | 'scheduled' | 'sent';
+  buffer_x: any;
+  buffer_bsky: any;
+  buffer_threads: any;
+  scheduled_at_utc: string | null;
+}
+
+export interface PastTradeSearchHit {
+  trade_id: number;
+  date: string;
+  year: number;
+  teams_csv: string;
+  description: string;
+  winner: string | null;
+  winner_name: string | null;
+  surplus_diff: number;
+  total_trade_war: number;
+}
+
 async function req<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, {
     headers: { 'Content-Type': 'application/json' },
@@ -151,6 +227,57 @@ export const api = {
       method: 'PUT',
       body: JSON.stringify({ config }),
     }),
+  getFeaturedCalendar: (days = 30, includeBuffer = true) =>
+    req<{ days: FeaturedCalendarDay[]; buffer: BufferStatus }>(
+      `/api/ops/featured-calendar?days=${days}&include_buffer=${includeBuffer}`
+    ),
+  searchPastTrades: (q: string, limit = 25) =>
+    req<{ results: PastTradeSearchHit[] }>(
+      `/api/ops/past-trades/search?q=${encodeURIComponent(q)}&limit=${limit}`
+    ),
+  pinFeaturedTrade: (date: string, trade_id: number, note?: string) =>
+    req<any>(`/api/ops/featured-calendar/${encodeURIComponent(date)}`, {
+      method: 'PUT',
+      body: JSON.stringify({ trade_id, note }),
+    }),
+  unpinFeaturedTrade: (date: string) =>
+    req<any>(`/api/ops/featured-calendar/${encodeURIComponent(date)}`, {
+      method: 'DELETE',
+    }),
+  saveSocialDraft: (date: string, body: { trade_id: number; x_text: string; bsky_text: string; threads_text?: string }) =>
+    req<any>(`/api/ops/social/draft/${encodeURIComponent(date)}`, {
+      method: 'PUT',
+      body: JSON.stringify(body),
+    }),
+  getBufferStatus: () => req<BufferStatus>('/api/ops/social/buffer/status'),
+  scheduleToBuffer: (body: {
+    date: string;
+    channels: string[];
+    publish_time_pt: string;
+    save_to_draft: boolean;
+    x_text?: string;
+    bsky_text?: string;
+    threads_text?: string;
+    dry_run?: boolean;
+  }) =>
+    req<any>('/api/ops/social/buffer/schedule', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  scheduleBatchToBuffer: (body: {
+    count: number;
+    channels: string[];
+    publish_time_pt: string;
+    save_to_draft?: boolean;
+    dry_run?: boolean;
+  }) =>
+    req<{ scheduled_count: number; capped_to: number; channels?: string[]; dry_run?: boolean; results: any[] }>(
+      '/api/ops/social/buffer/schedule-batch',
+      {
+        method: 'POST',
+        body: JSON.stringify(body),
+      }
+    ),
 };
 
 export function fmtMoney(val: number | null | undefined): string {

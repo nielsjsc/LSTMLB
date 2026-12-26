@@ -1325,22 +1325,51 @@ def _augment_with_prospect_values(trades: List[Dict[str, Any]], db=None) -> None
     )
 
 
+def _load_trade_cash_overrides() -> Dict[int, List[Dict[str, Any]]]:
+    """Load curated salary-retention cash transfers from `data/past_trades/trade_cash_overrides.json`."""
+    import json as _json
+    from pathlib import Path as _Path
+
+    candidates = [
+        _Path(__file__).resolve().parents[4] / "data" / "past_trades" / "trade_cash_overrides.json",
+        _Path("data/past_trades/trade_cash_overrides.json"),
+    ]
+    for p in candidates:
+        if p.exists():
+            try:
+                raw = _json.loads(p.read_text(encoding="utf-8"))
+                out: Dict[int, List[Dict[str, Any]]] = {}
+                for k, v in raw.items():
+                    if str(k).isdigit() and isinstance(v, dict):
+                        transfers = v.get("cash_transfers") or []
+                        if transfers:
+                            out[int(k)] = transfers
+                return out
+            except Exception as exc:
+                logger.warning(f"Failed to parse trade_cash_overrides.json: {exc}")
+    return {}
+
+
 def _finalize_cumulative_and_stints(trades: List[Dict[str, Any]]) -> None:
     """
     1. Enforce strict acquiring-team stint boundaries across ALL trades.
-    2. Prorate ONLY trade-year salary (`year == trade_year`) for mid-season trades
-       when full-year minimum/salary was charged, and charge $0 MLB salary for
-       0-MLB-game MiLB players.
-    3. Compute Cumulative Acquisition Value per player & per side:
+    2. Apply global 2020 COVID proration (60/162) AND mid-season trade-year proration
+       to realized MLB salaries; charge $0 MLB salary for 0-MLB-game MiLB players.
+    3. Apply curated `trade_cash_overrides.json` salary-retention transfers (+amount
+       to receiving club surplus, -amount to sending club surplus).
+    4. Compute Cumulative Acquisition Value per player & per side:
        cumulative_value = realized_surplus + (forward_trade_value if still_on_team else 0)
        so PastTrades and TradeDetail display identical totals.
     """
     from datetime import date as _date
     from app.routes.historical import _load_universal_salary, _salary_name_variants
 
+    COVID_2020_FRAC = 60.0 / 162.0
     projections = _load_surplus_projections()
     univ_sal = _load_universal_salary() or {}
+    cash_overrides = _load_trade_cash_overrides()
     recomputed_sal_count = 0
+    cash_applied_count = 0
     cum_count = 0
 
     for trade in trades:
@@ -1350,8 +1379,12 @@ def _finalize_cumulative_and_stints(trades: List[Dict[str, Any]]) -> None:
         if len(t_date_str) >= 10 and trade_yr > 0:
             try:
                 td = _date.fromisoformat(t_date_str[:10])
-                season_start = _date(trade_yr, 3, 28)
-                season_end = _date(trade_yr, 9, 28)
+                if trade_yr == 2020:
+                    season_start = _date(2020, 7, 23)
+                    season_end = _date(2020, 9, 27)
+                else:
+                    season_start = _date(trade_yr, 3, 28)
+                    season_end = _date(trade_yr, 9, 28)
                 if season_start < td < season_end:
                     post_frac = max(0.0, min(1.0, (season_end - td).days / float((season_end - season_start).days)))
             except ValueError:
@@ -1406,17 +1439,24 @@ def _finalize_cumulative_and_stints(trades: List[Dict[str, Any]]) -> None:
                                     break
                         if yr_sal is not None and yr_sal > 0:
                             matched_any = True
+                            eff_yr_sal = float(yr_sal)
+                            if yr_i == 2020:
+                                eff_yr_sal *= COVID_2020_FRAC
                             if yr_i == trade_yr and post_frac is not None:
-                                total_looked_up += int(round(float(yr_sal) * post_frac))
-                            else:
-                                total_looked_up += int(yr_sal)
+                                eff_yr_sal *= post_frac
+                            yr_sal_int = int(round(eff_yr_sal))
+                            yw["salary"] = yr_sal_int
+                            total_looked_up += yr_sal_int
                         else:
-                            # Fallback to MLB minimum for that year (prorated if mid-season trade year)
-                            min_s = 780_000 if yr_i >= 2026 else (760_000 if yr_i == 2025 else (740_000 if yr_i == 2024 else 700_000))
+                            # Fallback to MLB minimum for that year (prorated for 2020 COVID & mid-season)
+                            min_s = float(780_000 if yr_i >= 2026 else (760_000 if yr_i == 2025 else (740_000 if yr_i == 2024 else 700_000)))
+                            if yr_i == 2020:
+                                min_s *= COVID_2020_FRAC
                             if yr_i == trade_yr and post_frac is not None:
-                                total_looked_up += int(round(min_s * post_frac))
-                            else:
-                                total_looked_up += min_s
+                                min_s *= post_frac
+                            min_s_int = int(round(min_s))
+                            yw["salary"] = min_s_int
+                            total_looked_up += min_s_int
                     if matched_any:
                         sal_wt = total_looked_up
                         player["salary_with_team"] = sal_wt
@@ -1463,8 +1503,51 @@ def _finalize_cumulative_and_stints(trades: List[Dict[str, Any]]) -> None:
             side["total_realized_surplus"] = sum(int(p.get("realized_surplus") or 0) for p in plist)
             side["total_forward_tv"] = sum(int(p.get("forward_trade_value") or 0) for p in plist)
             side["total_surplus"] = sum(int(p.get("cumulative_value") or 0) for p in plist)
+            side["cash_received"] = 0
+            side["cash_sent"] = 0
+            side["cash_transfers"] = []
 
+        # Apply curated salary-retention cash overrides (credit receiver, debit sender)
+        tid_int = int(trade.get("trade_id") or 0)
+        transfers = cash_overrides.get(tid_int, [])
         sides = trade.get("sides", [])
+        if transfers and sides:
+            trade["has_cash"] = True
+            cash_applied_count += 1
+            for tr in transfers:
+                amt = int(round(float(tr.get("amount_m") or 0.0) * 1_000_000))
+                if amt <= 0:
+                    continue
+                frm = _norm_team_code(tr.get("from_team"))
+                to = _norm_team_code(tr.get("to_team"))
+                note = tr.get("note") or ""
+                for side in sides:
+                    s_tm = _norm_team_code(side.get("team"))
+                    if s_tm == to:
+                        side["cash_received"] = int(side.get("cash_received") or 0) + amt
+                        side["total_surplus"] = int(side.get("total_surplus") or 0) + amt
+                        side["total_realized_surplus"] = int(side.get("total_realized_surplus") or 0) + amt
+                        side["cash_transfers"].append({
+                            "from_team": frm,
+                            "to_team": to,
+                            "amount": amt,
+                            "amount_m": float(tr.get("amount_m") or 0.0),
+                            "direction": "received",
+                            "note": note,
+                        })
+                    elif s_tm == frm:
+                        side["cash_sent"] = int(side.get("cash_sent") or 0) + amt
+                        side["total_surplus"] = int(side.get("total_surplus") or 0) - amt
+                        side["total_realized_surplus"] = int(side.get("total_realized_surplus") or 0) - amt
+                        side["cash_transfers"].append({
+                            "from_team": frm,
+                            "to_team": to,
+                            "amount": amt,
+                            "amount_m": float(tr.get("amount_m") or 0.0),
+                            "direction": "sent",
+                            "note": note,
+                        })
+
         if len(sides) >= 2:
             sorted_sides = sorted(sides, key=lambda s: s.get("total_surplus", 0), reverse=True)
             trade["winner"] = sorted_sides[0]["team"]
@@ -1473,7 +1556,11 @@ def _finalize_cumulative_and_stints(trades: List[Dict[str, Any]]) -> None:
             trade["loser_name"] = sorted_sides[-1].get("team_name", sorted_sides[-1]["team"])
             trade["surplus_diff"] = int(sorted_sides[0].get("total_surplus", 0) - sorted_sides[-1].get("total_surplus", 0))
 
-    logger.info(f"Finalized cumulative trade values for {cum_count:,} players ({recomputed_sal_count:,} trade salaries recomputed from universal_salary)")
+    logger.info(
+        f"Finalized cumulative trade values for {cum_count:,} players "
+        f"({recomputed_sal_count:,} trade salaries recomputed from universal_salary; "
+        f"{cash_applied_count} curated cash overrides applied)"
+    )
 
 
 def _attach_ws_championships(trades: List[Dict[str, Any]], db=None) -> None:
@@ -2011,38 +2098,160 @@ def get_past_trades(
     }
 
 
-@router.get("/past-trades/featured-daily")
-def get_featured_daily_trade(
-    date: Optional[str] = Query(None, pattern=r"^\d{4}-\d{2}-\d{2}$"),
-    db: Session = Depends(get_db),
-):
+def _format_featured_trade_payload(
+    chosen: PastTrade,
+    match_type: str,
+    date_str: str,
+    is_overridden: bool = False,
+    override_note: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Serialize a PastTrade into the featured-daily / calendar payload."""
+    full = chosen.to_full_dict()
+    is_proj = full.get("evaluation_type") == "projected"
+    eff_war = float((chosen.projected_total_war if is_proj else chosen.total_trade_war) or 0.0)
+    eff_diff = float((chosen.projected_surplus_diff if is_proj else chosen.surplus_diff) or 0.0)
+
+    sides_out = []
+    for s in full.get("sides", []):
+        plist = s.get("players_received", []) or []
+
+        def _player_score(p: Dict[str, Any]) -> tuple[float, float]:
+            surp = float((p.get("projected_surplus") if is_proj else p.get("surplus")) or p.get("prospect_value") or 0.0)
+            w = float((p.get("projected_war") if is_proj else p.get("war_with_team")) or 0.0)
+            return (abs(surp), abs(w))
+
+        top_players = sorted(plist, key=_player_score, reverse=True)[:3]
+        headline_players = []
+        for p in top_players:
+            surp_v = p.get("projected_surplus") if is_proj else (p.get("surplus") if p.get("surplus") is not None else p.get("prospect_value"))
+            war_v = p.get("projected_war") if is_proj else p.get("war_with_team")
+            headline_players.append({
+                "name": p.get("name"),
+                "mlb_id": p.get("mlb_id"),
+                "surplus": surp_v,
+                "war": war_v,
+            })
+        sides_out.append({
+            "team": s.get("team"),
+            "team_name": s.get("team_name"),
+            "total_surplus": s.get("projected_total_surplus") if is_proj else s.get("total_surplus"),
+            "total_war": s.get("projected_total_war") if is_proj else s.get("total_war"),
+            "n_players": len(plist),
+            "headline_players": headline_players,
+            "cash_received": int(s.get("cash_received") or 0),
+            "cash_sent": int(s.get("cash_sent") or 0),
+            "cash_transfers": s.get("cash_transfers") or [],
+        })
+
+    all_transfers = []
+    seen_tr = set()
+    for s in full.get("sides", []):
+        for tr in (s.get("cash_transfers") or []):
+            key = (tr.get("from_team"), tr.get("to_team"), tr.get("amount"))
+            if key not in seen_tr:
+                seen_tr.add(key)
+                all_transfers.append({
+                    "from_team": tr.get("from_team"),
+                    "to_team": tr.get("to_team"),
+                    "amount": tr.get("amount"),
+                    "amount_m": tr.get("amount_m"),
+                    "note": tr.get("note"),
+                })
+
+    has_cash = bool(full.get("has_cash"))
+    has_unquantified_cash = bool(has_cash and not all_transfers)
+    has_big_sal = any(
+        float(p.get("salary_with_team") or 0) >= 15_000_000
+        for s in full.get("sides", [])
+        for p in (s.get("players_received") or [])
+    )
+    has_unquantified_big_cash = bool(has_unquantified_cash and has_big_sal)
+
+    return {
+        "match_type": match_type,
+        "is_overridden": is_overridden,
+        "override_note": override_note,
+        "date_used": date_str,
+        "trade_id": full["trade_id"],
+        "date": full["date"],
+        "year": full["year"],
+        "evaluation_type": full.get("evaluation_type", "actual"),
+        "has_cash": has_cash,
+        "has_unquantified_cash": has_unquantified_cash,
+        "has_unquantified_big_cash": has_unquantified_big_cash,
+        "cash_transfers": all_transfers,
+        "winner": full.get("projected_winner") if is_proj else full.get("winner"),
+        "winner_name": full.get("projected_winner_name") if is_proj else full.get("winner_name"),
+        "loser": full.get("projected_loser") if is_proj else full.get("loser"),
+        "loser_name": full.get("projected_loser_name") if is_proj else full.get("loser_name"),
+        "surplus_diff": eff_diff,
+        "total_trade_war": round(eff_war, 1),
+        "sides": sides_out,
+    }
+
+
+def resolve_featured_trade_for_date(
+    db: Session,
+    date_str: str,
+    all_trades: Optional[List[PastTrade]] = None,
+) -> Dict[str, Any]:
     """
-    Deterministically select 1 notable past trade per calendar day (America/Los_Angeles).
-    Priority 1 ("on_this_day"): trades matching today's MM-DD with combined WAR >= 3.0
-    or |surplus_diff| >= $15M.
-    Priority 2 ("featured"): deterministic hash rotation over high-impact trades
-    (combined WAR >= 5.0 or |surplus_diff| >= $20M, excluding 0.0 WAR depth swaps).
+    Resolve the Featured Past Trade for a calendar date (YYYY-MM-DD, America/Los_Angeles).
+    Priority 0 ("pinned"): explicit entry in `featured_trade_overrides`.
+    Priority 1 ("on_this_day"): trades matching MM-DD with combined WAR >= 3.0 or |surplus_diff| >= $15M.
+    Priority 2 ("featured"): deterministic hash rotation over high-impact trades.
     """
     import hashlib
-    from datetime import datetime as _dt
+    from sqlalchemy import text as _sa_text
+
+    # Priority 0: check persistent featured_trade_overrides table
     try:
-        from zoneinfo import ZoneInfo
-        tz = ZoneInfo("America/Los_Angeles")
+        ov_row = db.execute(
+            _sa_text(
+                "SELECT trade_id, note FROM featured_trade_overrides WHERE trade_date = :d"
+            ),
+            {"d": date_str},
+        ).fetchone()
+        if ov_row is not None:
+            pinned_id = int(ov_row[0])
+            pinned_note = ov_row[1]
+            pinned_trade = db.query(PastTrade).filter(PastTrade.trade_id == pinned_id).first()
+            if pinned_trade is not None:
+                return _format_featured_trade_payload(
+                    pinned_trade,
+                    match_type="pinned",
+                    date_str=date_str,
+                    is_overridden=True,
+                    override_note=pinned_note,
+                )
     except Exception:
-        tz = None
+        # Table may not exist yet in legacy DB snapshots; fall through cleanly
+        pass
 
-    date_str = date or (_dt.now(tz).strftime("%Y-%m-%d") if tz else _dt.now().strftime("%Y-%m-%d"))
-    mm_dd = date_str[5:]  # "MM-DD"
-
-    all_trades = db.query(PastTrade).order_by(PastTrade.trade_id.asc()).all()
+    if all_trades is None:
+        all_trades = db.query(PastTrade).order_by(PastTrade.trade_id.asc()).all()
     if not all_trades:
         raise HTTPException(status_code=404, detail="No past trades available")
+
+    mm_dd = date_str[5:]  # "MM-DD"
 
     def _eff_metrics(t: PastTrade) -> tuple[float, float]:
         is_proj = t.evaluation_type == "projected"
         war = float((t.projected_total_war if is_proj else t.total_trade_war) or 0.0)
         diff = float((t.projected_surplus_diff if is_proj else t.surplus_diff) or 0.0)
         return war, diff
+
+    def _is_unquantified_big_cash(t: PastTrade) -> bool:
+        if not t.has_cash:
+            return False
+        sides = t.sides_json if isinstance(t.sides_json, list) else []
+        if any(s.get("cash_transfers") for s in sides):
+            return False
+        return any(
+            float(p.get("salary_with_team") or 0) >= 15_000_000
+            for s in sides
+            for p in (s.get("players_received") or [])
+        )
 
     on_this_day = []
     high_impact = []
@@ -2052,6 +2261,8 @@ def get_featured_daily_trade(
         is_proj = t.evaluation_type == "projected"
         win_team = t.projected_winner if is_proj else t.winner
         if not win_team:
+            continue
+        if _is_unquantified_big_cash(t):
             continue
         war, diff = _eff_metrics(t)
         if t.date and len(t.date) >= 10 and t.date[5:10] == mm_dd:
@@ -2072,55 +2283,27 @@ def get_featured_daily_trade(
 
     digest = int(hashlib.sha256(date_str.encode("utf-8")).hexdigest(), 16)
     chosen = pool[digest % len(pool)]
+    return _format_featured_trade_payload(chosen, match_type=match_type, date_str=date_str)
 
-    full = chosen.to_full_dict()
-    is_proj = full.get("evaluation_type") == "projected"
-    eff_war, eff_diff = _eff_metrics(chosen)
 
-    sides_out = []
-    for s in full.get("sides", []):
-        plist = s.get("players_received", []) or []
+@router.get("/past-trades/featured-daily")
+def get_featured_daily_trade(
+    date: Optional[str] = Query(None, pattern=r"^\d{4}-\d{2}-\d{2}$"),
+    db: Session = Depends(get_db),
+):
+    """
+    Deterministically select 1 notable past trade per calendar day (America/Los_Angeles),
+    honoring manual pins in `featured_trade_overrides` first.
+    """
+    from datetime import datetime as _dt
+    try:
+        from zoneinfo import ZoneInfo
+        tz = ZoneInfo("America/Los_Angeles")
+    except Exception:
+        tz = None
 
-        def _player_score(p: Dict[str, Any]) -> tuple[float, float]:
-            surp = float((p.get("projected_surplus") if is_proj else p.get("surplus")) or p.get("prospect_value") or 0.0)
-            w = float((p.get("projected_war") if is_proj else p.get("war_with_team")) or 0.0)
-            return (abs(surp), abs(w))
-
-        top_players = sorted(plist, key=_player_score, reverse=True)[:2]
-        headline_players = []
-        for p in top_players:
-            surp_v = p.get("projected_surplus") if is_proj else (p.get("surplus") if p.get("surplus") is not None else p.get("prospect_value"))
-            war_v = p.get("projected_war") if is_proj else p.get("war_with_team")
-            headline_players.append({
-                "name": p.get("name"),
-                "mlb_id": p.get("mlb_id"),
-                "surplus": surp_v,
-                "war": war_v,
-            })
-        sides_out.append({
-            "team": s.get("team"),
-            "team_name": s.get("team_name"),
-            "total_surplus": s.get("projected_total_surplus") if is_proj else s.get("total_surplus"),
-            "total_war": s.get("projected_total_war") if is_proj else s.get("total_war"),
-            "n_players": len(plist),
-            "headline_players": headline_players,
-        })
-
-    return {
-        "match_type": match_type,
-        "date_used": date_str,
-        "trade_id": full["trade_id"],
-        "date": full["date"],
-        "year": full["year"],
-        "evaluation_type": full.get("evaluation_type", "actual"),
-        "winner": full.get("projected_winner") if is_proj else full.get("winner"),
-        "winner_name": full.get("projected_winner_name") if is_proj else full.get("winner_name"),
-        "loser": full.get("projected_loser") if is_proj else full.get("loser"),
-        "loser_name": full.get("projected_loser_name") if is_proj else full.get("loser_name"),
-        "surplus_diff": eff_diff,
-        "total_trade_war": round(eff_war, 1),
-        "sides": sides_out,
-    }
+    date_str = date or (_dt.now(tz).strftime("%Y-%m-%d") if tz else _dt.now().strftime("%Y-%m-%d"))
+    return resolve_featured_trade_for_date(db, date_str)
 
 
 @router.get("/past-trades/{trade_id}")
