@@ -219,7 +219,7 @@ const ValueDisplay: React.FC<ValueDisplayProps> = ({ analysis, team1Name, team2N
           <Legend swatchClass="bg-slate-50 border-slate-200" label="Uncontracted" />
         </div>
         <span className="text-[11px] font-mono text-slate-400 select-none">
-          baseballvalues.com &middot; @bbvalues
+          baseballvalues.com
         </span>
       </div>
     </div>
