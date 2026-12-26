@@ -58,19 +58,6 @@ function TradeCard({ trade }: { trade: PastTradeSummary }) {
           <span className="text-xs font-semibold text-ink tabular-nums">
             {fmtDate(trade.date)}
           </span>
-          {trade.is_featured && (
-            <span className="text-[10px] font-mono uppercase tracking-wider px-1.5 py-px border border-navy-300 text-navy-700 bg-navy-50/70 font-semibold">
-              Notable
-            </span>
-          )}
-          {trade.ws_championship_years && trade.ws_championship_years.length > 0 && (
-            <span
-              className="text-[10px] font-mono uppercase tracking-wider px-1.5 py-px border border-amber-300 text-amber-800 bg-amber-50 font-semibold"
-              title="Acquiring team won the World Series during an acquired player's stint"
-            >
-              ★ WS Champ {trade.ws_championship_years.join(', ')}
-            </span>
-          )}
           {trade.n_teams > 2 && (
             <span className="text-[10px] font-mono uppercase tracking-wider px-1.5 py-px border border-slate-300 text-slate-600 bg-white">
               {trade.n_teams}-Team

@@ -356,17 +356,28 @@ class DataLoader:
 
         # Populate nominal CURRENT_YEAR raw_salary_cost when ROS proration zeroed it out
         if "raw_salary_cost" in df.columns and "year" in df.columns:
+            from app.routes.historical import _salary_name_variants
             cur_mask = (df["year"] == CURRENT_YEAR) & (df["raw_salary_cost"].isna() | (df["raw_salary_cost"] == 0))
             cur_filled = 0
             for idx in df.index[cur_mask]:
                 row = df.loc[idx]
-                nm = str(row.get("name", "")).lower().strip()
+                nm = str(row.get("name", "")).strip()
                 team = str(row.get("team", "")).strip()
-                if not nm:
+                mid_raw = row.get("mlbam_id")
+                mid_int = int(mid_raw) if pd.notna(mid_raw) else None
+                if not nm and mid_int is None:
                     continue
-                sal = salary_lookup.get((nm, team, CURRENT_YEAR))
-                if sal is None:
-                    sal = salary_lookup.get((nm, CURRENT_YEAR))
+                sal = salary_lookup.get(("__mlbam__", mid_int, CURRENT_YEAR)) if mid_int is not None else None
+                if sal is None and nm:
+                    for nv in _salary_name_variants(nm):
+                        sal = salary_lookup.get((nv, team, CURRENT_YEAR))
+                        if sal is not None:
+                            break
+                if sal is None and nm:
+                    for nv in _salary_name_variants(nm):
+                        sal = salary_lookup.get((nv, CURRENT_YEAR))
+                        if sal is not None:
+                            break
                 if sal is not None and float(sal) > 0:
                     df.at[idx, "raw_salary_cost"] = float(sal)
                     cur_filled += 1
@@ -770,6 +781,58 @@ class DataLoader:
         if not bat_by_idfg and not pit_by_idfg:
             return
 
+        from app.routes.historical import _load_universal_salary, _salary_name_variants
+        salary_lookup = _load_universal_salary() or {}
+        cur_min_salary = 780_000 if CURRENT_YEAR >= 2026 else 760_000
+        dollar_per_war = 8_500_000
+
+        def _enrich_cur_entry(entry: dict, mlbam_id: int, player_name: str) -> None:
+            team = str(entry.get("team") or "").strip()
+            sal = salary_lookup.get(("__mlbam__", mlbam_id, CURRENT_YEAR))
+            if sal is None and player_name:
+                for nv in _salary_name_variants(player_name):
+                    sal = salary_lookup.get((nv, team, CURRENT_YEAR))
+                    if sal is not None:
+                        break
+            if sal is None and player_name:
+                for nv in _salary_name_variants(player_name):
+                    sal = salary_lookup.get((nv, CURRENT_YEAR))
+                    if sal is not None:
+                        break
+            if sal is None or sal <= 0:
+                sal = cur_min_salary
+            war_v = float(entry.get("war") or 0.0)
+            war_val = int(round(max(0.0, war_v) * dollar_per_war))
+            entry["salary"] = int(sal)
+            entry["war_value"] = war_val
+            entry["surplus"] = int(war_val - int(sal))
+
+        def _recompute_career_totals(batting_list: list, pitching_list: list) -> dict:
+            bat_war = sum(float(s.get("war") or 0.0) for s in batting_list)
+            pit_war = sum(float(s.get("war") or 0.0) for s in pitching_list)
+            wv_by_yr: dict[int, float] = {}
+            sal_by_yr: dict[int, int] = {}
+            for sec in (batting_list, pitching_list):
+                for s in sec:
+                    yr_v = s.get("year") or s.get("season")
+                    if not yr_v:
+                        continue
+                    yi = int(yr_v)
+                    wv_by_yr[yi] = wv_by_yr.get(yi, 0.0) + max(0.0, float(s.get("war_value") or 0.0))
+                    sv = int(s.get("salary") or 0)
+                    if sv > sal_by_yr.get(yi, 0):
+                        sal_by_yr[yi] = sv
+            c_wv = int(round(sum(wv_by_yr.values())))
+            c_sal = int(sum(sal_by_yr.values()))
+            return {
+                "career_bat_war": round(bat_war, 2),
+                "career_pit_war": round(pit_war, 2),
+                "career_war": round(bat_war + pit_war, 2),
+                "career_war_value": c_wv,
+                "career_salary": c_sal,
+                "career_surplus": c_wv - c_sal,
+            }
+
         all_idfgs = set(bat_by_idfg) | set(pit_by_idfg)
 
         # ── 1. Update HistoricalPlayer rows that already exist ─────────────
@@ -778,23 +841,35 @@ class DataLoader:
         for hp in self.db.query(HistoricalPlayer).filter(HistoricalPlayer.mlbam.in_(all_idfgs)):
             existing_idfgs.add(hp.mlbam)
             changed = False
+            pname = hp.name or name_by_idfg.get(hp.mlbam, "")
             if hp.mlbam in bat_by_idfg:
+                entry = dict(bat_by_idfg[hp.mlbam])
+                _enrich_cur_entry(entry, hp.mlbam, pname)
                 batting = list(hp.batting or [])
                 # Remove any existing entry for this season
-                batting = [s for s in batting if s.get("season") != CURRENT_YEAR]
-                batting.append(bat_by_idfg[hp.mlbam])
+                batting = [s for s in batting if (s.get("year") or s.get("season")) != CURRENT_YEAR]
+                batting.append(entry)
                 hp.batting = batting
                 changed = True
             if hp.mlbam in pit_by_idfg:
+                entry = dict(pit_by_idfg[hp.mlbam])
+                _enrich_cur_entry(entry, hp.mlbam, pname)
                 pitching = list(hp.pitching or [])
-                pitching = [s for s in pitching if s.get("season") != CURRENT_YEAR]
-                pitching.append(pit_by_idfg[hp.mlbam])
+                pitching = [s for s in pitching if (s.get("year") or s.get("season")) != CURRENT_YEAR]
+                pitching.append(entry)
                 hp.pitching = pitching
                 changed = True
             if changed:
-                # Update last_year if needed
+                # Update last_year & career totals cleanly
                 if hp.last_year is None or hp.last_year < CURRENT_YEAR:
                     hp.last_year = CURRENT_YEAR
+                totals = _recompute_career_totals(hp.batting or [], hp.pitching or [])
+                hp.career_bat_war = totals["career_bat_war"]
+                hp.career_pit_war = totals["career_pit_war"]
+                hp.career_war = totals["career_war"]
+                hp.career_war_value = totals["career_war_value"]
+                hp.career_salary = totals["career_salary"]
+                hp.career_surplus = totals["career_surplus"]
                 updated += 1
 
         if updated:
@@ -828,8 +903,15 @@ class DataLoader:
                     # insert a nameless/junk row.
                     skipped += 1
                     continue
-                bat_entry = bat_by_idfg.get(idfg)
-                pit_entry = pit_by_idfg.get(idfg)
+                bat_entry = dict(bat_by_idfg[idfg]) if idfg in bat_by_idfg else None
+                pit_entry = dict(pit_by_idfg[idfg]) if idfg in pit_by_idfg else None
+                if bat_entry is not None:
+                    _enrich_cur_entry(bat_entry, idfg, name)
+                if pit_entry is not None:
+                    _enrich_cur_entry(pit_entry, idfg, name)
+                bat_list = [bat_entry] if bat_entry else []
+                pit_list = [pit_entry] if pit_entry else []
+                totals = _recompute_career_totals(bat_list, pit_list)
                 teams = [t for t in {
                     (bat_entry or {}).get("team"), (pit_entry or {}).get("team")
                 } if t]
@@ -843,15 +925,15 @@ class DataLoader:
                     "first_year": CURRENT_YEAR,
                     "last_year": CURRENT_YEAR,
                     "teams": teams,
-                    "career_war": (bat_entry or {}).get("war") or (pit_entry or {}).get("war") or 0,
-                    "career_bat_war": (bat_entry or {}).get("war") or 0,
-                    "career_pit_war": (pit_entry or {}).get("war") or 0,
-                    "career_salary": 0,
-                    "career_war_value": 0,
-                    "career_surplus": 0,
+                    "career_war": totals["career_war"],
+                    "career_bat_war": totals["career_bat_war"],
+                    "career_pit_war": totals["career_pit_war"],
+                    "career_salary": totals["career_salary"],
+                    "career_war_value": totals["career_war_value"],
+                    "career_surplus": totals["career_surplus"],
                     "is_pitcher": pit_entry is not None and bat_entry is None,
-                    "batting": [bat_entry] if bat_entry else [],
-                    "pitching": [pit_entry] if pit_entry else [],
+                    "batting": bat_list,
+                    "pitching": pit_list,
                 })
 
             if new_records:
