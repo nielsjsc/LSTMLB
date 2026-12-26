@@ -28,18 +28,18 @@ _CALIBRATION_FILE = (
 
 
 def _get_package_gamma() -> float:
-    """Load empirically calibrated package consolidation exponent (default 1.45)."""
+    """Load empirically calibrated package consolidation exponent (default 1.18)."""
     if _CALIBRATION_FILE.exists():
         try:
             with open(_CALIBRATION_FILE, "r", encoding="utf-8") as f:
                 data = json.load(f)
-            return float(data.get("package_gamma", 1.45))
+            return float(data.get("package_gamma", 1.18))
         except Exception:
             pass
-    return 1.45
+    return 1.18
 
 
-_ROSTER_SLOT_SHADOW_COST = 1_500_000.0
+_ROSTER_SLOT_SHADOW_COST = 500_000.0
 
 
 def _consolidate_package(

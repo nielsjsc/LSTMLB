@@ -338,8 +338,8 @@ class MarketValuation:
     RATE_SP = 8_600_000.0
     RATE_RP = 10_500_000.0
     WAR_BETA = 1.38            # Superstar / ace convexity exponent above starter/closer pivot
-    PACKAGE_GAMMA = 1.45       # Sub-additive multi-piece package norm exponent
-    ROSTER_SLOT_SHADOW_COST = 1_500_000.0  # Marginal 26/40-man displacement cost per extra MLB piece
+    PACKAGE_GAMMA = 1.18       # Sub-additive multi-piece package norm exponent
+    ROSTER_SLOT_SHADOW_COST = 500_000.0  # Marginal 26/40-man displacement cost per extra MLB piece
 
     # Empirical Batter Hedonic Decomposition Weights (grounded single-W_econ Sattinger-Rosen curve):
     # Positive Pos_WAR (0.72x non-C, 0.85x C) and Fld_WAR (0.55x) take the empirical market haircut;
