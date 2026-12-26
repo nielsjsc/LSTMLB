@@ -64,10 +64,24 @@ def run_auto_refill(
 
     rows: List[Dict[str, Any]] = []
     errors = 0
+    from datetime import datetime, timezone
+    from ..services.social_calendar import _pacific_to_utc_iso
+
+    now_utc_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
     for day in cal["days"]:
         d_str = day["calendar_date"]
         tid = day["trade_id"]
+
+        if _pacific_to_utc_iso(d_str, publish_time_pt) <= now_utc_iso:
+            rows.append({
+                "date": d_str,
+                "trade_id": tid,
+                "status": "Skipped - Past Publish Time",
+                "channels": [],
+                "detail": f"{publish_time_pt} PT already passed",
+            })
+            continue
 
         if day.get("has_unquantified_big_cash") and not day.get("is_overridden"):
             rows.append({

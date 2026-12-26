@@ -258,7 +258,7 @@ class TestSocialCalendarAndBuffer(unittest.TestCase):
         # 1. Dry-run mode previews 7 days without contacting Buffer
         dry = run_auto_refill(
             horizon_days=7,
-            publish_time_pt="09:00",
+            publish_time_pt="23:55",
             channels=["twitter", "bluesky", "threads"],
             dry_run=True,
             db_path=self.tmp_db,
@@ -281,7 +281,7 @@ class TestSocialCalendarAndBuffer(unittest.TestCase):
             )
             live = run_auto_refill(
                 horizon_days=5,
-                publish_time_pt="09:00",
+                publish_time_pt="23:55",
                 channels=["twitter", "bluesky", "threads"],
                 dry_run=False,
                 db_path=self.tmp_db,
@@ -297,6 +297,55 @@ class TestSocialCalendarAndBuffer(unittest.TestCase):
             self.assertEqual(live["rows"][4]["status"], "Skipped - Cap Reached")
         finally:
             unpin_featured_trade(day1, db_path=self.tmp_db)
+
+    def test_07_year_boundary_drafts_and_dry_run_isolation(self):
+        from ops_studio.services.social_calendar import save_social_draft
+
+        # Clear queue in temp DB so we test cleanly from Dec 26 -> Jan 5
+        conn = sqlite3.connect(str(self.tmp_db))
+        conn.execute("DELETE FROM social_post_queue")
+        conn.commit()
+        conn.close()
+
+        # 1. Dry-run must NOT insert draft rows into social_post_queue
+        dry_batch = schedule_batch_to_buffer(
+            count=7,
+            channels=["x", "bluesky", "threads"],
+            publish_time_pt="09:00",
+            dry_run=True,
+            db_path=self.tmp_db,
+            client=BufferClient(api_key=""),
+            png_renderer=lambda _t: b"PNG",
+        )
+        conn = sqlite3.connect(str(self.tmp_db))
+        cnt_after_dry = conn.execute("SELECT COUNT(*) FROM social_post_queue").fetchone()[0]
+        conn.close()
+        self.assertEqual(cnt_after_dry, 0, "Dry-run must not pollute social_post_queue")
+
+        # 2. Local edited drafts on upcoming Dec/Jan dates MUST still be scheduled (not skipped!)
+        cal = get_featured_calendar(days=10, include_buffer=False, db_path=self.tmp_db)
+        future_days = [d for d in cal["days"] if d["calendar_date"] > cal["days"][0]["calendar_date"]][:7]
+        for d in future_days[:3]:
+            save_social_draft(d["calendar_date"], d["trade_id"], d["x_text"], d["bsky_text"], d["threads_text"], db_path=self.tmp_db)
+
+        c_ok = BufferClient(api_key="test_key", http_fn=_make_mock_buffer_http(x_queued=0, bsky_queued=0, threads_queued=0))
+        res = schedule_batch_to_buffer(
+            count=7,
+            channels=["x", "bluesky", "threads"],
+            publish_time_pt="09:00",
+            dry_run=False,
+            db_path=self.tmp_db,
+            client=c_ok,
+            png_renderer=lambda _t: b"PNG",
+        )
+        scheduled_dates = [r["date"] for r in res["results"]]
+        self.assertEqual(scheduled_dates, sorted(scheduled_dates))
+        # Must include the locally drafted dates (not skip them to Jan 2+)
+        for d in future_days[:3]:
+            self.assertIn(d["calendar_date"], scheduled_dates)
+        # Verify exact customScheduled UTC due_at timestamps (09:00 PST = 17:00 UTC)
+        for r in res["results"]:
+            self.assertEqual(r["due_at_utc"], f"{r['date']}T17:00:00Z")
 
 
 if __name__ == "__main__":

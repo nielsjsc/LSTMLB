@@ -443,7 +443,6 @@ def schedule_day_to_buffer(
 
     bc = client or BufferClient()
     if dry_run or not bc.is_configured:
-        save_social_draft(date_str, trade["trade_id"], final_x, final_bsky, final_threads, db_path=db_path)
         return {
             "dry_run": True,
             "date": date_str,
@@ -454,7 +453,7 @@ def schedule_day_to_buffer(
             "x_text": final_x,
             "bsky_text": final_bsky,
             "threads_text": final_threads,
-            "message": "Dry-run preview saved locally (BUFFER_API_KEY not configured)." if not bc.is_configured else "Dry-run preview.",
+            "message": "Dry-run preview (BUFFER_API_KEY not configured)." if not bc.is_configured else "Dry-run preview.",
         }
 
     q_status = bc.get_queue_status()
@@ -586,11 +585,13 @@ def schedule_batch_to_buffer(
             max_slots = min(max_slots, cap)
 
     _buf_key = {"x": "buffer_x", "bluesky": "buffer_bsky", "threads": "buffer_threads"}
+    now_utc_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     candidates = [
         d for d in cal["days"]
-        if d["queue_status"] == "not_queued"
+        if d["queue_status"] in ("not_queued", "draft")
         and not d.get("has_unquantified_big_cash")
         and not any(d.get(_buf_key[svc]) for svc in active_channels)
+        and _pacific_to_utc_iso(d["calendar_date"], publish_time_pt) > now_utc_iso
     ][:max_slots]
 
     results = []
