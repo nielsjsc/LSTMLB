@@ -116,10 +116,9 @@ export interface BufferStatus {
   free_limit: number;
   channels: {
     x: BufferChannelInfo | null;
-    bluesky: BufferChannelInfo | null;
     threads: BufferChannelInfo | null;
   };
-  scheduled_by_date: Record<string, { x: any; bluesky: any; threads?: any }>;
+  scheduled_by_date: Record<string, { x: any; threads?: any }>;
 }
 
 export interface FeaturedCalendarSide {
@@ -150,14 +149,11 @@ export interface FeaturedCalendarDay {
   cash_transfers?: Array<{ from_team: string; to_team: string; amount: number; amount_m: number; note?: string }>;
   sides: FeaturedCalendarSide[];
   x_text: string;
-  bsky_text: string;
   threads_text: string;
   default_x_text: string;
-  default_bsky_text: string;
   default_threads_text: string;
   queue_status: 'not_queued' | 'draft' | 'scheduled' | 'sent';
   buffer_x: any;
-  buffer_bsky: any;
   buffer_threads: any;
   scheduled_at_utc: string | null;
 }
@@ -244,7 +240,7 @@ export const api = {
     req<any>(`/api/ops/featured-calendar/${encodeURIComponent(date)}`, {
       method: 'DELETE',
     }),
-  saveSocialDraft: (date: string, body: { trade_id: number; x_text: string; bsky_text: string; threads_text?: string }) =>
+  saveSocialDraft: (date: string, body: { trade_id: number; x_text: string; threads_text?: string }) =>
     req<any>(`/api/ops/social/draft/${encodeURIComponent(date)}`, {
       method: 'PUT',
       body: JSON.stringify(body),
@@ -256,7 +252,6 @@ export const api = {
     publish_time_pt: string;
     save_to_draft: boolean;
     x_text?: string;
-    bsky_text?: string;
     threads_text?: string;
     dry_run?: boolean;
   }) =>

@@ -2,7 +2,7 @@
 Hands-Off Rolling Buffer Queue Auto-Refill CLI
 ==============================================
 Usage:
-    python -m ops_studio.social.auto_refill --horizon-days 7 --publish-time 09:00 --channels twitter,bluesky,threads
+    python -m ops_studio.social.auto_refill --horizon-days 7 --publish-time 09:00 --channels twitter,threads
 """
 
 from __future__ import annotations
@@ -33,13 +33,13 @@ def run_auto_refill(
     png_renderer=None,
 ) -> Dict[str, Any]:
     """
-    Inspect live Buffer queue across X, Bluesky, and Threads and refill missing
+    Inspect live Buffer queue across X and Threads and refill missing
     calendar dates over the next `horizon_days` (default 7, preserving 3 of
     Buffer's 10 Free slots for manual posts).
     """
-    wanted = normalize_channels(channels or ["twitter", "bluesky", "threads"])
+    wanted = normalize_channels(channels or ["twitter", "threads"])
     if not wanted:
-        raise ValueError("No valid channels requested (choose from twitter/x, bluesky, threads).")
+        raise ValueError("No valid channels requested (choose from twitter/x, threads).")
 
     horizon = max(1, min(int(horizon_days), FREE_QUEUE_LIMIT))
     bc = client or BufferClient()
@@ -93,7 +93,7 @@ def run_auto_refill(
             })
             continue
 
-        _buf_key = {"x": "buffer_x", "bluesky": "buffer_bsky", "threads": "buffer_threads"}
+        _buf_key = {"x": "buffer_x", "threads": "buffer_threads"}
         missing = [svc for svc in active_channels if not day.get(_buf_key[svc])]
         if not missing:
             rows.append({
@@ -126,7 +126,6 @@ def run_auto_refill(
                 publish_time_pt=publish_time_pt,
                 save_to_draft=save_to_draft,
                 x_text=day["x_text"],
-                bsky_text=day["bsky_text"],
                 threads_text=day.get("threads_text"),
                 dry_run=dry_run or not bc.is_configured,
                 db_path=db_path,
@@ -183,7 +182,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="Rolling Buffer queue auto-refill for BaseballValues Daily Featured Trades.")
     parser.add_argument("--horizon-days", type=int, default=7, help="Rolling lookahead days (default: 7, leaving 3 of 10 Buffer Free slots open).")
     parser.add_argument("--publish-time", type=str, default="09:00", help="Daily publish time in America/Los_Angeles HH:MM (default: 09:00).")
-    parser.add_argument("--channels", type=str, default="twitter,bluesky,threads", help="Comma-separated channels (default: twitter,bluesky,threads).")
+    parser.add_argument("--channels", type=str, default="twitter,threads", help="Comma-separated channels (default: twitter,threads).")
     parser.add_argument("--dry-run", action="store_true", help="Preview what would be scheduled without calling Buffer.")
     parser.add_argument("--draft", action="store_true", help="Send posts as Buffer drafts (saveToDraft: true).")
     args = parser.parse_args(argv)

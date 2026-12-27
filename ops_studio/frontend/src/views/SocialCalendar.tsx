@@ -69,12 +69,10 @@ export default function SocialCalendar() {
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
   const [publishTimePt, setPublishTimePt] = useState('09:00');
   const [useX, setUseX] = useState(true);
-  const [useBsky, setUseBsky] = useState(true);
   const [useThreads, setUseThreads] = useState(true);
   const [dryRunMode, setDryRunMode] = useState(false);
 
   const [xDraft, setXDraft] = useState('');
-  const [bskyDraft, setBskyDraft] = useState('');
   const [threadsDraft, setThreadsDraft] = useState('');
   const [savingDraft, setSavingDraft] = useState(false);
   const [scheduling, setScheduling] = useState(false);
@@ -113,7 +111,6 @@ export default function SocialCalendar() {
   useEffect(() => {
     if (selectedDay) {
       setXDraft(selectedDay.x_text || '');
-      setBskyDraft(selectedDay.bsky_text || '');
       setThreadsDraft(selectedDay.threads_text || '');
     }
   }, [selectedDay?.calendar_date, selectedDay?.trade_id]);
@@ -172,7 +169,6 @@ export default function SocialCalendar() {
       await api.saveSocialDraft(selectedDay.calendar_date, {
         trade_id: selectedDay.trade_id,
         x_text: xDraft,
-        bsky_text: bskyDraft,
         threads_text: threadsDraft,
       });
       setNotice({ kind: 'ok', msg: `Saved local draft for ${selectedDay.calendar_date}.` });
@@ -188,11 +184,10 @@ export default function SocialCalendar() {
     if (!selectedDay) return;
     const channels = [
       useX ? 'x' : null,
-      useBsky ? 'bluesky' : null,
       useThreads ? 'threads' : null,
     ].filter(Boolean) as string[];
     if (channels.length === 0) {
-      setNotice({ kind: 'err', msg: 'Select at least one channel (X, Bluesky, or Threads).' });
+      setNotice({ kind: 'err', msg: 'Select at least one channel (X or Threads).' });
       return;
     }
     setScheduling(true);
@@ -204,7 +199,6 @@ export default function SocialCalendar() {
         publish_time_pt: publishTimePt,
         save_to_draft: saveToDraft,
         x_text: xDraft,
-        bsky_text: bskyDraft,
         threads_text: threadsDraft,
         dry_run: dryRunMode,
       });
@@ -230,11 +224,10 @@ export default function SocialCalendar() {
   async function handleScheduleBatch() {
     const channels = [
       useX ? 'x' : null,
-      useBsky ? 'bluesky' : null,
       useThreads ? 'threads' : null,
     ].filter(Boolean) as string[];
     if (channels.length === 0) {
-      setNotice({ kind: 'err', msg: 'Select at least one channel (X, Bluesky, or Threads).' });
+      setNotice({ kind: 'err', msg: 'Select at least one channel (X or Threads).' });
       return;
     }
     setBatching(true);
@@ -267,7 +260,6 @@ export default function SocialCalendar() {
     : '';
 
   const xCh = buffer?.channels?.x;
-  const bskyCh = buffer?.channels?.bluesky;
   const threadsCh = buffer?.channels?.threads;
 
   return (
@@ -301,9 +293,6 @@ export default function SocialCalendar() {
             <div className="flex items-center gap-2 text-xs font-mono">
               <span className="px-2 py-0.5 rounded bg-slate-100 border border-slate-200 text-slate-700">
                 X: {xCh ? `${xCh.queued}/${xCh.limit}` : 'Not linked'}
-              </span>
-              <span className="px-2 py-0.5 rounded bg-slate-100 border border-slate-200 text-slate-700">
-                Bluesky: {bskyCh ? `${bskyCh.queued}/${bskyCh.limit}` : 'Not linked'}
               </span>
               <span className="px-2 py-0.5 rounded bg-slate-100 border border-slate-200 text-slate-700">
                 Threads: {threadsCh ? `${threadsCh.queued}/${threadsCh.limit}` : 'Not linked'}
@@ -607,44 +596,23 @@ export default function SocialCalendar() {
                 <div>
                   <div className="flex items-center justify-between mb-1">
                     <label className="text-[11px] font-semibold uppercase tracking-wider text-slate-600">
-                      Bluesky Caption (With Link)
+                      Threads Caption (With Link)
                     </label>
                     <span
                       className={`text-[11px] font-mono ${
-                        bskyDraft.length > 300 ? 'text-red-600 font-bold' : 'text-slate-400'
+                        threadsDraft.length > 500 ? 'text-red-600 font-bold' : 'text-slate-400'
                       }`}
                     >
-                      {bskyDraft.length}/300
+                      {threadsDraft.length}/500
                     </span>
                   </div>
                   <textarea
                     rows={5}
-                    value={bskyDraft}
-                    onChange={(e) => setBskyDraft(e.target.value)}
+                    value={threadsDraft}
+                    onChange={(e) => setThreadsDraft(e.target.value)}
                     className="w-full p-2.5 rounded-md border border-slate-200 text-xs text-slate-900 font-sans focus:outline-none focus:border-slate-400"
                   />
                 </div>
-              </div>
-
-              <div>
-                <div className="flex items-center justify-between mb-1">
-                  <label className="text-[11px] font-semibold uppercase tracking-wider text-slate-600">
-                    Threads Caption (With Link)
-                  </label>
-                  <span
-                    className={`text-[11px] font-mono ${
-                      threadsDraft.length > 500 ? 'text-red-600 font-bold' : 'text-slate-400'
-                    }`}
-                  >
-                    {threadsDraft.length}/500
-                  </span>
-                </div>
-                <textarea
-                  rows={4}
-                  value={threadsDraft}
-                  onChange={(e) => setThreadsDraft(e.target.value)}
-                  className="w-full p-2.5 rounded-md border border-slate-200 text-xs text-slate-900 font-sans focus:outline-none focus:border-slate-400"
-                />
               </div>
 
               {/* Footer Action Bar */}
@@ -661,14 +629,6 @@ export default function SocialCalendar() {
                   <label className="inline-flex items-center gap-1.5 cursor-pointer text-slate-700 font-medium">
                     <input
                       type="checkbox"
-                      checked={useBsky}
-                      onChange={(e) => setUseBsky(e.target.checked)}
-                    />
-                    Bluesky
-                  </label>
-                  <label className="inline-flex items-center gap-1.5 cursor-pointer text-slate-700 font-medium">
-                    <input
-                      type="checkbox"
                       checked={useThreads}
                       onChange={(e) => setUseThreads(e.target.checked)}
                     />
@@ -677,7 +637,6 @@ export default function SocialCalendar() {
                   <button
                     onClick={() => {
                       setXDraft(selectedDay.default_x_text);
-                      setBskyDraft(selectedDay.default_bsky_text);
                       setThreadsDraft(selectedDay.default_threads_text);
                     }}
                     className="inline-flex items-center gap-1 text-slate-500 hover:text-slate-900"
@@ -708,7 +667,6 @@ export default function SocialCalendar() {
                     disabled={
                       scheduling ||
                       xDraft.length > 280 ||
-                      bskyDraft.length > 300 ||
                       threadsDraft.length > 500
                     }
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-[#0E1F3D] hover:bg-slate-800 disabled:opacity-50 text-white text-xs font-semibold"

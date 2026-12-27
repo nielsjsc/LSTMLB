@@ -122,7 +122,7 @@ class BufferClient:
         return parsed.get("data") or {}
 
     def get_organization_and_channels(self) -> Dict[str, Any]:
-        """Discover organizationId and connected X (twitter) / Bluesky channels."""
+        """Discover organizationId and connected X (twitter) / Threads channels."""
         acct_data = self.graphql("query { account { organizations { id name } } }")
         orgs = (acct_data.get("account") or {}).get("organizations") or []
         if not orgs:
@@ -144,14 +144,12 @@ class BufferClient:
         ch_data = self.graphql(ch_query, {"orgId": org_id})
         channels = ch_data.get("channels") or []
         x_ch = next((c for c in channels if (c.get("service") or "").lower() in ("twitter", "x")), None)
-        bsky_ch = next((c for c in channels if (c.get("service") or "").lower() == "bluesky"), None)
         threads_ch = next((c for c in channels if (c.get("service") or "").lower() == "threads"), None)
         return {
             "organization_id": org_id,
             "organization_name": org.get("name"),
             "channels": channels,
             "x_channel": x_ch,
-            "bluesky_channel": bsky_ch,
             "threads_channel": threads_ch,
         }
 
@@ -162,7 +160,7 @@ class BufferClient:
                 "connected": False,
                 "reason": "Missing BUFFER_API_KEY in .env",
                 "organization_id": None,
-                "channels": {"x": None, "bluesky": None, "threads": None},
+                "channels": {"x": None, "threads": None},
                 "scheduled_by_date": {},
                 "free_limit": FREE_QUEUE_LIMIT,
             }
@@ -170,9 +168,8 @@ class BufferClient:
         info = self.get_organization_and_channels()
         org_id = info["organization_id"]
         x_ch = info["x_channel"]
-        bsky_ch = info["bluesky_channel"]
         threads_ch = info["threads_channel"]
-        channel_ids = [c["id"] for c in (x_ch, bsky_ch, threads_ch) if c]
+        channel_ids = [c["id"] for c in (x_ch, threads_ch) if c]
 
         posts: List[Dict[str, Any]] = []
         if channel_ids:
@@ -196,23 +193,19 @@ class BufferClient:
             posts = [e["node"] for e in edges if e and e.get("node")]
 
         x_id = x_ch["id"] if x_ch else None
-        bsky_id = bsky_ch["id"] if bsky_ch else None
         threads_id = threads_ch["id"] if threads_ch else None
-        queued_counts = {"x": 0, "bluesky": 0, "threads": 0}
+        queued_counts = {"x": 0, "threads": 0}
         scheduled_by_date: Dict[str, Dict[str, Any]] = {}
 
         for node in posts:
             cid = node.get("channelId")
             st = (node.get("status") or "").lower()
             due_date = _to_pacific_date(node.get("dueAt"))
-            svc = (
-                "x" if cid == x_id
-                else ("bluesky" if cid == bsky_id else ("threads" if cid == threads_id else None))
-            )
+            svc = "x" if cid == x_id else ("threads" if cid == threads_id else None)
             if svc and st == "scheduled":
                 queued_counts[svc] += 1
             if due_date and svc:
-                entry = scheduled_by_date.setdefault(due_date, {"x": None, "bluesky": None, "threads": None})
+                entry = scheduled_by_date.setdefault(due_date, {"x": None, "threads": None})
                 entry[svc] = {
                     "id": node.get("id"),
                     "status": st,
@@ -241,7 +234,6 @@ class BufferClient:
             "free_limit": FREE_QUEUE_LIMIT,
             "channels": {
                 "x": _fmt_ch(x_ch, "x"),
-                "bluesky": _fmt_ch(bsky_ch, "bluesky"),
                 "threads": _fmt_ch(threads_ch, "threads"),
             },
             "scheduled_by_date": scheduled_by_date,

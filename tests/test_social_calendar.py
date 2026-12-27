@@ -192,7 +192,7 @@ class TestSocialCalendarAndBuffer(unittest.TestCase):
         client = BufferClient(api_key="test_key", http_fn=_make_mock_buffer_http(x_queued=2, bsky_queued=2, threads_queued=2, calls=calls))
         res = schedule_day_to_buffer(
             date_str="2027-08-15",
-            channels=["twitter", "bluesky", "threads"],
+            channels=["twitter", "threads"],
             publish_time_pt="09:00",
             save_to_draft=False,
             db_path=self.tmp_db,
@@ -202,9 +202,8 @@ class TestSocialCalendarAndBuffer(unittest.TestCase):
         self.assertFalse(res["dry_run"])
         self.assertEqual(res["asset_id"], "asset_test_123")
         self.assertIn("x", res["posts"])
-        self.assertIn("bluesky", res["posts"])
         self.assertIn("threads", res["posts"])
-        # Verify single TUS upload reused across all 3 channels (X, Bluesky, Threads)
+        # Verify single TUS upload reused across both channels (X, Threads)
         upload_calls = [c for c in calls if c["url"] == BUFFER_UPLOADS_URL]
         self.assertEqual(len(upload_calls), 1)
         self.assertEqual(upload_calls[0]["headers"]["Tus-Resumable"], "1.0.0")
@@ -219,11 +218,11 @@ class TestSocialCalendarAndBuffer(unittest.TestCase):
         self.assertIn("assets:write", str(ctx403.exception))
 
         # Duplicate date protection
-        c_dup = BufferClient(api_key="test_key", http_fn=_make_mock_buffer_http(x_queued=1, bsky_queued=1, existing_dates=["2027-09-01"]))
+        c_dup = BufferClient(api_key="test_key", http_fn=_make_mock_buffer_http(x_queued=1, threads_queued=1, existing_dates=["2027-09-01"]))
         with self.assertRaises(BufferAPIError) as ctx_dup:
             schedule_day_to_buffer(
                 date_str="2027-09-01",
-                channels=["x", "bluesky"],
+                channels=["x", "threads"],
                 db_path=self.tmp_db,
                 client=c_dup,
                 png_renderer=lambda _t: b"PNG",
@@ -231,11 +230,11 @@ class TestSocialCalendarAndBuffer(unittest.TestCase):
         self.assertIn("already has", str(ctx_dup.exception))
 
         # 10-post Free queue cap enforcement on single day
-        c_full = BufferClient(api_key="test_key", http_fn=_make_mock_buffer_http(x_queued=10, bsky_queued=3))
+        c_full = BufferClient(api_key="test_key", http_fn=_make_mock_buffer_http(x_queued=10, threads_queued=3))
         with self.assertRaises(BufferAPIError) as ctx_full:
             schedule_day_to_buffer(
                 date_str="2027-09-02",
-                channels=["x", "bluesky"],
+                channels=["x", "threads"],
                 db_path=self.tmp_db,
                 client=c_full,
                 png_renderer=lambda _t: b"PNG",
@@ -243,10 +242,10 @@ class TestSocialCalendarAndBuffer(unittest.TestCase):
         self.assertIn("10/10", str(ctx_full.exception))
 
         # Batch scheduling auto-caps to remaining Free tier slots (10 - 8 = 2)
-        c_cap = BufferClient(api_key="test_key", http_fn=_make_mock_buffer_http(x_queued=8, bsky_queued=5))
+        c_cap = BufferClient(api_key="test_key", http_fn=_make_mock_buffer_http(x_queued=8, threads_queued=5))
         batch_res = schedule_batch_to_buffer(
             count=7,
-            channels=["x", "bluesky"],
+            channels=["x", "threads"],
             db_path=self.tmp_db,
             client=c_cap,
             png_renderer=lambda _t: b"PNG",
@@ -259,7 +258,7 @@ class TestSocialCalendarAndBuffer(unittest.TestCase):
         dry = run_auto_refill(
             horizon_days=7,
             publish_time_pt="23:55",
-            channels=["twitter", "bluesky", "threads"],
+            channels=["twitter", "threads"],
             dry_run=True,
             db_path=self.tmp_db,
             client=BufferClient(api_key=""),
@@ -282,7 +281,7 @@ class TestSocialCalendarAndBuffer(unittest.TestCase):
             live = run_auto_refill(
                 horizon_days=5,
                 publish_time_pt="23:55",
-                channels=["twitter", "bluesky", "threads"],
+                channels=["twitter", "threads"],
                 dry_run=False,
                 db_path=self.tmp_db,
                 client=c_live,
@@ -310,7 +309,7 @@ class TestSocialCalendarAndBuffer(unittest.TestCase):
         # 1. Dry-run must NOT insert draft rows into social_post_queue
         dry_batch = schedule_batch_to_buffer(
             count=7,
-            channels=["x", "bluesky", "threads"],
+            channels=["x", "threads"],
             publish_time_pt="09:00",
             dry_run=True,
             db_path=self.tmp_db,
@@ -331,12 +330,12 @@ class TestSocialCalendarAndBuffer(unittest.TestCase):
         )
         future_days = [d for d in cal["days"] if d["calendar_date"] > cal["days"][0]["calendar_date"]][:7]
         for d in future_days[:3]:
-            save_social_draft(d["calendar_date"], d["trade_id"], d["x_text"], d["bsky_text"], d["threads_text"], db_path=self.tmp_db)
+            save_social_draft(d["calendar_date"], d["trade_id"], d["x_text"], "", d["threads_text"], db_path=self.tmp_db)
 
-        c_ok = BufferClient(api_key="test_key", http_fn=_make_mock_buffer_http(x_queued=0, bsky_queued=0, threads_queued=0))
+        c_ok = BufferClient(api_key="test_key", http_fn=_make_mock_buffer_http(x_queued=0, threads_queued=0))
         res = schedule_batch_to_buffer(
             count=7,
-            channels=["x", "bluesky", "threads"],
+            channels=["x", "threads"],
             publish_time_pt="09:00",
             dry_run=False,
             db_path=self.tmp_db,

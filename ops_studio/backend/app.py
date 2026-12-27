@@ -97,24 +97,22 @@ class PinTradeRequest(BaseModel):
 class SaveSocialDraftRequest(BaseModel):
     trade_id: int
     x_text: str
-    bsky_text: str
     threads_text: Optional[str] = None
 
 
 class ScheduleBufferRequest(BaseModel):
     date: str
-    channels: List[str] = ["x", "bluesky", "threads"]
+    channels: List[str] = ["x", "threads"]
     publish_time_pt: str = "09:00"
     save_to_draft: bool = False
     x_text: Optional[str] = None
-    bsky_text: Optional[str] = None
     threads_text: Optional[str] = None
     dry_run: bool = False
 
 
 class ScheduleBufferBatchRequest(BaseModel):
     count: int = 7
-    channels: List[str] = ["x", "bluesky", "threads"]
+    channels: List[str] = ["x", "threads"]
     publish_time_pt: str = "09:00"
     save_to_draft: bool = False
     dry_run: bool = False
@@ -301,7 +299,7 @@ async def api_unpin_featured_trade(date_str: str):
 @app.put("/api/ops/social/draft/{date_str}")
 async def api_save_social_draft(date_str: str, req: SaveSocialDraftRequest):
     return await asyncio.to_thread(
-        save_social_draft, date_str, req.trade_id, req.x_text, req.bsky_text, req.threads_text
+        save_social_draft, date_str, req.trade_id, req.x_text, "", req.threads_text
     )
 
 
@@ -337,7 +335,6 @@ async def api_buffer_schedule(req: ScheduleBufferRequest):
             publish_time_pt=req.publish_time_pt,
             save_to_draft=req.save_to_draft,
             x_text=req.x_text,
-            bsky_text=req.bsky_text,
             threads_text=req.threads_text,
             dry_run=req.dry_run,
         )

@@ -53,13 +53,13 @@ def _pacific_to_utc_iso(date_str: str, time_hhmm: str = "09:00") -> str:
 
 
 def normalize_channels(channels: List[str]) -> List[str]:
-    """Normalize channel aliases (`twitter`/`x` -> `x`, `bluesky` -> `bluesky`, `threads` -> `threads`)."""
+    """Normalize channel aliases (`twitter`/`x` -> `x`, `threads` -> `threads`)."""
     out: List[str] = []
     for raw in channels:
         c = (raw or "").strip().lower()
         if c in ("twitter", "x"):
             c = "x"
-        if c in ("x", "bluesky", "threads") and c not in out:
+        if c in ("x", "threads") and c not in out:
             out.append(c)
     return out
 
@@ -150,7 +150,7 @@ def get_featured_calendar(
                 "connected": False,
                 "reason": str(exc),
                 "organization_id": None,
-                "channels": {"x": None, "bluesky": None},
+                "channels": {"x": None, "threads": None},
                 "scheduled_by_date": {},
                 "free_limit": FREE_QUEUE_LIMIT,
             }
@@ -159,7 +159,7 @@ def get_featured_calendar(
             "connected": False,
             "reason": "Skipped",
             "organization_id": None,
-            "channels": {"x": None, "bluesky": None},
+            "channels": {"x": None, "threads": None},
             "scheduled_by_date": {},
             "free_limit": FREE_QUEUE_LIMIT,
         }
@@ -181,11 +181,10 @@ def get_featured_calendar(
 
             buf_day = sched_map.get(d_str) or {}
             buf_x = buf_day.get("x")
-            buf_bsky = buf_day.get("bluesky")
             buf_threads = buf_day.get("threads")
 
-            if buf_x or buf_bsky or buf_threads:
-                st_set = {x.get("status") for x in (buf_x, buf_bsky, buf_threads) if x}
+            if buf_x or buf_threads:
+                st_set = {x.get("status") for x in (buf_x, buf_threads) if x}
                 if st_set == {"sent"}:
                     eff_status = "sent"
                 else:
@@ -215,17 +214,14 @@ def get_featured_calendar(
                 "cash_transfers": trade.get("cash_transfers") or [],
                 "sides": trade["sides"],
                 "x_text": (saved["x_text"] if use_saved and saved.get("x_text") else defaults["x_text"]),
-                "bsky_text": (saved["bsky_text"] if use_saved and saved.get("bsky_text") else defaults["bsky_text"]),
                 "threads_text": (saved["threads_text"] if use_saved and saved.get("threads_text") else defaults["threads_text"]),
                 "default_x_text": defaults["x_text"],
-                "default_bsky_text": defaults["bsky_text"],
                 "default_threads_text": defaults["threads_text"],
                 "queue_status": eff_status,
                 "buffer_x": buf_x,
-                "buffer_bsky": buf_bsky,
                 "buffer_threads": buf_threads,
                 "scheduled_at_utc": saved.get("scheduled_at_utc") if use_saved else (
-                    (buf_x or buf_bsky or buf_threads or {}).get("due_at")
+                    (buf_x or buf_threads or {}).get("due_at")
                 ),
             })
         return {"days": items, "buffer": buffer_status}
@@ -420,13 +416,13 @@ def schedule_day_to_buffer(
 ) -> Dict[str, Any]:
     """
     Render the 1200x675 trade card, upload once via TUS, and schedule (or draft)
-    posts on the requested channels (`x`, `bluesky`, `threads`), enforcing duplicate-date
+    posts on the requested channels (`x`, `threads`), enforcing duplicate-date
     protection and Buffer Free's 10-post/channel queue cap.
     """
     ensure_social_tables(db_path)
     wanted = normalize_channels(channels)
     if not wanted:
-        raise ValueError("Select at least one channel (x, bluesky, or threads).")
+        raise ValueError("Select at least one channel (x or threads).")
 
     session, eng, _, resolve_fn, _ = _open_backend_session(db_path)
     try:
@@ -437,7 +433,6 @@ def schedule_day_to_buffer(
 
     defaults = generate_social_copy(trade)
     final_x = (x_text or "").strip() or defaults["x_text"]
-    final_bsky = (bsky_text or "").strip() or defaults["bsky_text"]
     final_threads = (threads_text or "").strip() or defaults["threads_text"]
     due_at_utc = _pacific_to_utc_iso(date_str, publish_time_pt)
 
@@ -451,7 +446,6 @@ def schedule_day_to_buffer(
             "channels": wanted,
             "save_to_draft": save_to_draft,
             "x_text": final_x,
-            "bsky_text": final_bsky,
             "threads_text": final_threads,
             "message": "Dry-run preview (BUFFER_API_KEY not configured)." if not bc.is_configured else "Dry-run preview.",
         }
@@ -487,7 +481,7 @@ def schedule_day_to_buffer(
         organization_id=org_id,
     )
 
-    text_by_svc = {"x": final_x, "bluesky": final_bsky, "threads": final_threads}
+    text_by_svc = {"x": final_x, "threads": final_threads}
     created: Dict[str, Any] = {}
     for svc, ch_id in target_channels.items():
         created[svc] = bc.create_post(
@@ -525,12 +519,12 @@ def schedule_day_to_buffer(
                 date_str,
                 int(trade["trade_id"]),
                 final_x,
-                final_bsky,
+                None,
                 final_threads,
                 new_status,
                 due_at_utc,
                 (created.get("x") or {}).get("id"),
-                (created.get("bluesky") or {}).get("id"),
+                None,
                 (created.get("threads") or {}).get("id"),
                 now_iso,
             ),
@@ -564,7 +558,7 @@ def schedule_batch_to_buffer(
     """Schedule the next `count` unqueued days, capped to Buffer Free's 10-post/channel limit."""
     wanted = normalize_channels(channels)
     if not wanted:
-        raise ValueError("Select at least one channel (x, bluesky, or threads).")
+        raise ValueError("Select at least one channel (x or threads).")
 
     bc = client or BufferClient()
     cal = get_featured_calendar(days=30, include_buffer=bc.is_configured and not dry_run, db_path=db_path, client=bc)
@@ -584,7 +578,7 @@ def schedule_batch_to_buffer(
                 raise BufferAPIError("Buffer Free queue is full (10/10) on one or more selected channels.")
             max_slots = min(max_slots, cap)
 
-    _buf_key = {"x": "buffer_x", "bluesky": "buffer_bsky", "threads": "buffer_threads"}
+    _buf_key = {"x": "buffer_x", "threads": "buffer_threads"}
     now_utc_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     candidates = [
         d for d in cal["days"]
@@ -602,7 +596,6 @@ def schedule_batch_to_buffer(
             publish_time_pt=publish_time_pt,
             save_to_draft=save_to_draft,
             x_text=day["x_text"],
-            bsky_text=day["bsky_text"],
             threads_text=day.get("threads_text"),
             dry_run=dry_run,
             db_path=db_path,
