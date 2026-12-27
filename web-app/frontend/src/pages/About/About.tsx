@@ -126,9 +126,10 @@ const SECTIONS = [
   { id: 'market-value', label: 'Market Value' },
   { id: 'monte-carlo', label: 'Contracts & Risk' },
   { id: 'prospects', label: 'Prospects' },
+  { id: 'simulator', label: 'Trade Simulator' },
+  { id: 'past-trades', label: 'Past Trades' },
   { id: 'accuracy', label: 'Accuracy' },
-  { id: 'context', label: 'Context' },
-  { id: 'remember', label: 'Things to Remember' },
+  { id: 'sources', label: 'Sources & Limits' },
   { id: 'contact', label: 'Contact' },
 ];
 
@@ -170,14 +171,14 @@ const About = () => {
             Trade Value &amp; Projections
           </h1>
           <p className="text-xs text-slate-500">
-            BaseballValues Library &middot; Open Source at{' '}
+            BaseballValues Methodology &middot; Last Updated: December 2026 (2026 ROS Cutoff) &middot;{' '}
             <a
-              href="https://github.com/nielsjsc/LSTMLB"
+              href="https://github.com/nielsjsc/LSTMLB/blob/main/docs/methodology.md"
               target="_blank"
               rel="noopener noreferrer"
               className="text-navy-700 hover:underline"
             >
-              github.com/nielsjsc/LSTMLB
+              Technical Reference (GitHub)
             </a>
           </p>
         </header>
@@ -219,10 +220,10 @@ const About = () => {
             <strong>2. Handling rookies and breakouts carefully.</strong> Every player initializes from a scouting prior based on their peak Future Value (FV) grade and age. When a player has only one MLB season on record, we apply a 1.55&times; measurement-noise floor so a single hot or cold rookie year does not get locked in as their permanent baseline. At the same time, if a pitcher switches roles (starter to reliever or vice versa) or adds at least 1.5 mph of velocity, the filter resets its uncertainty so genuine physical breakouts are not held back by old data. For hitters under 600 MLB PA and pitchers under 150 MLB IP, projections blend smoothly with a causal Minor League translation model trained on 2014&ndash;2025 upper-MiLB (AAA, AA, A+) transitions.
           </p>
           <p>
-            <strong>3. Defense, baserunning, and injury-aware positions.</strong> Fielding projections use Statcast run values (OAA, framing, arm, and blocking) with empirically tuned reliability shrinkage, plus an extra 0.65&times; shrinkage multiplier for one-season rookies so 120 games of defense do not project as an elite glove for the next eight years. Multi-position profiles blend a player&apos;s last two seasons using games fielded (G) rather than games started (GS) so defensive replacements are not mislabeled as DHs. If a young defender (age 26 or younger, non-C/1B/DH) logs a spike in DH games during an injury-shortened season, that temporary DH share regresses back toward a healthy defensive baseline rather than penalizing them for the rest of their career.
+            <strong>3. Defense, baserunning, and injury-aware positions.</strong> Fielding projections use Statcast run values (OAA, framing, arm, and blocking) with empirically tuned reliability shrinkage, plus an extra 0.65&times; shrinkage multiplier for one-season rookies so 120 games of defense do not project as an elite glove for the next eight years. Baserunning (BsR) regresses toward a causal Statcast sprint-speed prior rather than a flat zero. Multi-position profiles blend a player&apos;s last two seasons using games fielded (G) rather than games started (GS) so defensive replacements are not mislabeled as DHs. If a young defender (age 26 or younger, non-C/1B/DH) logs a spike in DH games during an injury-shortened season, that temporary DH share regresses back toward a healthy defensive baseline rather than penalizing them for the rest of their career.
           </p>
           <p>
-            <strong>4. Individualized playing time.</strong> Projected PA and IP combine three-year playing-time history with skill-earned usage, injury-recovery protection, and catcher workload rules. One-season rookies are capped at 635 PA (515 PA for unranked or FV &le; 45 rookies) until they prove everyday durability in year two.
+            <strong>4. Individualized playing time.</strong> Projected PA and IP combine three-year playing-time history with skill-earned usage (incorporating a 0.50&times; run-equivalent glove and baserunning adjustment, clamped to &plusmn;15 wRC+ points), injury-recovery protection, post-debut Triple-A demotion guards, and catcher workload rules. One-season rookies are capped at 635 PA (515 PA for unranked or FV &le; 45 rookies) until they prove everyday durability in year two.
           </p>
         </section>
 
@@ -238,14 +239,16 @@ const About = () => {
             A major league roster only has 26 active spots. Five 1-WAR players do not equal one 5-WAR superstar, because you cannot put five people in the same spot in the batting order. In real MLB free agency, teams pay a steep scarcity premium for stars who pack four, five, or seven wins into a single roster spot, while paying very little for replacement-adjacent depth.
           </p>
           <p>
-            To reflect how clubs actually spend, BaseballValues prices batters, starting pitchers, and relievers using a smooth, revenue-neutral <strong>analytical <code>softplus</code> Contender S-Curve</strong> (with 4.0% annual salary inflation). Replacement-adjacent depth earns a modest floor ($1.2M&ndash;$1.5M/WAR), marginal value ramps steeply across the playoff-leverage zone, and top-end marginal rates taper smoothly so elite seasons stay grounded in MLB free-agent reality:
+            To reflect how clubs actually spend, BaseballValues prices batters, starting pitchers, and relievers using a smooth, revenue-neutral <strong>analytical <code>softplus</code> Contender S-Curve</strong> (with 4.0% annual salary inflation). Replacement-adjacent depth earns a modest floor ($1.4M&ndash;$3.8M/WAR), marginal value ramps steeply across the playoff-leverage zone, and top-end marginal rates taper smoothly so elite seasons stay grounded in MLB free-agent reality:
           </p>
           <pre className="bg-slate-50 border border-slate-200 rounded px-4 py-3 font-mono text-xs sm:text-sm text-slate-900 overflow-x-auto">
 {`Batters:   m0 = $1.5M/WAR | ramp c1 = 2.50 (2.15 C), m_peak = $25.2M | taper c2 = 5.60, m_cap = $14.5M
-Starters:  m0 = $1.4M/WAR | ramp c1 = 2.74, m_peak = $25.8M | taper c2 = 5.25, m_cap = $13.2M
-           + Ace FIP kicker ($1.45M per run below 4.05 FIP above 2.00 WAR)
-Relievers: m0 = $1.2M/WAR | ramp c1 = 0.58, m_peak = $18.5M | taper c2 = 1.45, m_cap = $12.5M
-           + Leverage FIP kicker ($4.0M per run below 3.75 FIP, gated 0.30-0.75 WAR)
+Starters:  m0 = $3.8M/WAR | ramp c1 = 2.72, m_peak = $21.0M | taper c2 = 5.05, m_cap = $12.2M
+           + Ace FIP kicker ($1.20M per run below 4.05 FIP above 2.00 WAR)
+           + Swingman role blend (GS >= 10 -> SP; 4-9 GS blended by GS/10)
+Relievers: Rate-weighted w_eff = max(WAR, 0) * (60 / clip(IP, 30, 95))^0.70
+           m0 = $1.4M/WAR | ramp c1 = 0.58, m_peak = $20.0M | taper c2 = 1.45, m_cap = $11.5M
+           + Leverage FIP kicker ($5.50M per run below 3.82 FIP, gated 0.48-0.73 w_eff)
            + Zero-mean Split-Normal Stuff upside (vFA, SwStr%, K%) for real-option closer ceiling
 Two-Way:   Higher of Batter/SP S-Curve + smooth 0.75 WAR midpoint shift (pitching-only FIP kicker)`}
           </pre>
@@ -269,13 +272,16 @@ Two-Way:   Higher of Batter/SP S-Curve + smooth 0.75 WAR midpoint shift (pitchin
             Once we know what a season of production is worth, we still have to price the contract attached to it. You cannot do that accurately with a single straight-line projection, because MLB contracts are full of one-sided options: arbitration raises scale with performance, teams can non-tender struggling players, clubs only exercise team options when they are profitable, and players only exercise opt-outs when they can beat their remaining guarantee on the open market.
           </p>
           <p>
-            Take <strong>Bobby Witt Jr.</strong> as an example. He is projected for 8.16 WAR in 2027, 7.95 in 2028, 7.63 in 2029, and 7.24 in 2030, followed by four consecutive player opt-outs starting in 2031. In roughly 98% of simulated careers, Witt stays elite and opts out after 2030, capping Kansas City&apos;s upside at four seasons. In the small downside tail where injury or decline makes his remaining guarantee worth more than his market value, he opts <em>in</em>, leaving the club holding the salary. Simulating 1,000 paths captures that asymmetry directly: Witt&apos;s present-value production is $426.2M against $110.5M in salary, giving him a Trade Value of <strong>+$315.6M</strong> (P10: +$130.2M, P50: +$305.7M, P90: +$534.7M).
+            Take <strong>Bobby Witt Jr.</strong> as an example. He is projected for 7.93 WAR in 2027, 7.75 in 2028, 7.48 in 2029, and 7.14 in 2030 (30.3 controlled WAR), followed by four consecutive player opt-outs starting in 2031. In nearly every simulated career where Witt stays elite, he opts out after 2030, capping Kansas City&apos;s upside at four seasons; in the downside tail where injury or decline makes his remaining guarantee worth more than his open-market value, he opts <em>in</em>, leaving the club holding the salary. Simulating 1,000 paths captures that asymmetry directly: Witt&apos;s present-value production is $392.8M against $106.2M in salary, giving him a Trade Value of <strong>+$286.6M</strong> (P10: +$191.5M, P50: +$292.6M, P90: +$385.5M).
           </p>
           <p>
-            Or take a young extended star like <strong>Konnor Griffin</strong> (age 20, FV 65, eight years of control). Our empirical study of 2015&ndash;2026 MLB outcomes showed that roughly half of annual WAR variance is permanent true-talent uncertainty (54% for batters, 50% for starters), not just one-year luck. For batters, projected means come directly from our injury-weighted Causal Kalman + MiLB engine, while Monte Carlo draws zero-mean permanent offensive spread around that Kalman mean from a strictly causal quantile ensemble (<code>QuantileRegressor + HistGradientBoosting</code> over park-neutral wRC+, keeping every simulated mean anchored to the displayed WAR projection via exact Newton-Raphson Martingale calibration).
+            Or take a young extended star like <strong>Konnor Griffin</strong> (age 20, FV 70, eight years of control, projected 3.50 &rarr; 3.97 WAR). Our empirical study of 2015&ndash;2026 MLB outcomes showed that roughly half of annual WAR variance is permanent true-talent uncertainty (54% for batters, 50% for starters), not just one-year luck. For batters, projected means come directly from our injury-weighted Causal Kalman + MiLB engine, while Monte Carlo draws zero-mean permanent offensive spread around that Kalman mean from a strictly causal quantile ensemble (<code>QuantileRegressor + HistGradientBoosting</code> over park-neutral wRC+, keeping every simulated mean anchored to the displayed WAR projection via exact Newton-Raphson Martingale calibration). Because Griffin still has under 600 MLB PA, his gross production value blends smoothly with his prospect prior (&minus;$38.3M blend), giving him a Trade Value of <strong>+$121.6M</strong> (P10: &minus;$55.8M, P50: +$102.0M, P90: +$351.2M).
           </p>
           <p>
-            Three other contract rules matter in the simulation:
+            Four other contract rules matter in the simulation:
+          </p>
+          <p>
+            <strong>Arbitration, Super Two &amp; CBA anchoring.</strong> Pre-arb salaries track MLB minimum inflation (4.0%/yr). Arbitration salaries scale dynamically with simulated performance across Arb-1 through Arb-3 (and Arb-4 for Super Two qualifiers), anchored to each player&apos;s prior-year salary with MLB&apos;s 20% maximum-cut floor and monotonic tier progression.
           </p>
           <p>
             <strong>Washout paths.</strong> Non-guaranteed pre-arb or unproven players who post two consecutive below-threshold seasons (&lt; 1.15 WAR for batters/SPs, &lt; 0.40 WAR for RPs) wash out to zero playing time, reflecting real-world demotions and DFAs.
@@ -284,7 +290,7 @@ Two-Way:   Higher of Batter/SP S-Curve + smooth 0.75 WAR midpoint shift (pitchin
             <strong>Risk-matched discounting.</strong> Uncertain on-field production and non-tenderable arbitration salaries are discounted at 8.5% per year (4.33% real vs. 4.0% salary inflation), while guaranteed contract obligations are discounted at 7.0% (a clean 1.5% risk spread reflecting that a team owes the money whether the player stays healthy or not), paired with downside-only semi-deviation risk aversion so high-upside P90 tails are never penalized. Heavily deferred contracts are valued at their CBA Article XVI luxury-tax escrow obligation rather than nominal cash payout dates.
           </p>
           <p>
-            <strong>Smooth rookie blending.</strong> A prospect who has 40 MLB plate appearances should not suddenly jump $20 million in value overnight. As un-extended rookies accumulate MLB volume, their valuation blends linearly from their prospect list value (or an FV 42.5 baseline for unranked batters) into pure MLB Monte Carlo over 600 PA for batters, 90 IP for starters, and 40 IP for relievers.
+            <strong>Smooth rookie blending.</strong> A prospect who has 40 MLB plate appearances should not suddenly jump $20 million in value overnight. As rookies accumulate MLB volume, their valuation blends linearly from their prospect list value (or an FV 42.5 baseline for unranked batters) into pure MLB Monte Carlo over 600 PA for batters, 90 IP for starters, and 40 IP for relievers — including horizon-scaled gross production blending for signed rookies under 600 PA.
           </p>
         </section>
 
@@ -297,8 +303,85 @@ Two-Way:   Higher of Batter/SP S-Curve + smooth 0.75 WAR midpoint shift (pitchin
             Players who have not yet debuted in MLB are valued using a closed-form model that combines consensus Future Value (35&ndash;70 FV), Top-100 rank, hitter vs. pitcher attrition, ETA discounting, and age-relative Minor League performance from Complex ball through Triple-A.
           </p>
           <p>
-            Because prospect outcomes are heavily right-skewed with a real chance of never contributing in the majors, we generate each prospect&apos;s P10, P50, and P90 from an exact mean-preserving zero-inflated lognormal distribution calibrated to historical bust rates by FV tier. For example, #1 overall prospect <strong>Jes&uacute;s Made</strong> (FV 65, age 19.1 in AA, 1.113&times; MiLB performance modifier) carries an Expected Trade Value of <strong>+$78.6M</strong>, with a P10 of $0.0M, a P50 of +$62.5M, and a P90 of +$166.5M.
+            Because prospect outcomes are heavily right-skewed with a real chance of never contributing in the majors, we generate each prospect&apos;s P10, P50, and P90 from an exact mean-preserving zero-inflated lognormal distribution calibrated to historical bust rates by FV tier. For example, #1 overall prospect <strong>Jes&uacute;s Made</strong> (FV 65, age 19.1 in AA) carries an Expected Trade Value of <strong>+$77.6M</strong>, with a P10 of $0.0M, a P50 of +$61.6M, and a P90 of +$164.2M.
           </p>
+        </section>
+
+        {/* Trade Simulator */}
+        <section id="simulator" className="scroll-mt-20 space-y-4">
+          <h2 className="font-display text-xl font-bold text-slate-900 border-b border-slate-200 pb-1.5">
+            Trade Simulator &amp; Value Tiers
+          </h2>
+          <p>
+            The Trade Simulator supports both <strong>2-team</strong> and <strong>3-team</strong> deals across MLB players and pre-debut prospects. Because four quarters do not equal a dollar on a 40-man roster, bundling multiple positive assets for a single headliner applies a superadditive package consolidation curve (<code>Package Gamma = 1.18</code>) plus a <code>$0.5M</code> roster-slot shadow cost for each additional MLB roster spot beyond one. Cash considerations and salary retention move net value 1:1 between clubs.
+          </p>
+          <div className="overflow-x-auto">
+            <table className="w-full max-w-xl text-left border-collapse text-sm border border-slate-200">
+              <thead>
+                <tr className="bg-slate-50 border-b border-slate-200 text-xs uppercase tracking-wide text-slate-600">
+                  <th className="py-2 px-3.5 font-semibold">Tier</th>
+                  <th className="py-2 px-3.5 font-semibold">Trade Value</th>
+                  <th className="py-2 px-3.5 font-semibold">Typical Profile</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-200 text-slate-800">
+                <tr>
+                  <td className="py-2 px-3.5 font-semibold">Untouchable Franchise Cornerstone</td>
+                  <td className="py-2 px-3.5 font-mono">+$200M+</td>
+                  <td className="py-2 px-3.5 text-slate-600">MVP-caliber star on team-friendly control (Witt, PCA, Ohtani)</td>
+                </tr>
+                <tr>
+                  <td className="py-2 px-3.5 font-semibold">All-Star Core Asset</td>
+                  <td className="py-2 px-3.5 font-mono">+$100M &ndash; $200M</td>
+                  <td className="py-2 px-3.5 text-slate-600">Frontline ace or 4+ WAR regular with 4&ndash;8 years left</td>
+                </tr>
+                <tr>
+                  <td className="py-2 px-3.5 font-semibold">High-Impact Headliner</td>
+                  <td className="py-2 px-3.5 font-mono">+$50M &ndash; $100M</td>
+                  <td className="py-2 px-3.5 text-slate-600">Top-25 prospect, #2 starter, or multi-year above-average regular</td>
+                </tr>
+                <tr>
+                  <td className="py-2 px-3.5 font-semibold">Solid Regular / Strong Rental</td>
+                  <td className="py-2 px-3.5 font-mono">+$15M &ndash; $50M</td>
+                  <td className="py-2 px-3.5 text-slate-600">2&ndash;3 WAR starter in Arb, high-leverage RP, or top-100 prospect</td>
+                </tr>
+                <tr>
+                  <td className="py-2 px-3.5 font-semibold">Depth / Fair-Market Deal</td>
+                  <td className="py-2 px-3.5 font-mono">&minus;$5M &ndash; +$15M</td>
+                  <td className="py-2 px-3.5 text-slate-600">Bench/platoon piece, depth arm, or fairly paid veteran</td>
+                </tr>
+                <tr>
+                  <td className="py-2 px-3.5 font-semibold">Underwater Contract</td>
+                  <td className="py-2 px-3.5 font-mono">Below &minus;$15M</td>
+                  <td className="py-2 px-3.5 text-slate-600">Guaranteed salary exceeds projected remaining market value</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        {/* Past Trades Grading */}
+        <section id="past-trades" className="scroll-mt-20 space-y-4">
+          <h2 className="font-display text-xl font-bold text-slate-900 border-b border-slate-200 pb-1.5">
+            Past Trades Grading (2014&ndash;2026)
+          </h2>
+          <p>
+            Our Past Trades ledger grades <strong>2,676 MLB trades</strong> from 2014 through 2026 on a single cumulative scale:
+          </p>
+          <pre className="bg-slate-50 border border-slate-200 rounded px-4 py-3 font-mono text-xs sm:text-sm text-slate-900 overflow-x-auto">
+            Cumulative Value = Realized Surplus (while on acquiring club) + Forward Trade Value (if still on club)
+          </pre>
+          <ul className="list-disc pl-5 space-y-2 text-sm text-slate-700">
+            <li>
+              <strong>Strict acquiring-club tenure:</strong> Realized WAR value (floored at $0 per season) and salary are counted only while the player remains with the acquiring club. Pre-free-agency extensions signed under exclusive club control (e.g., Matt Olson, Mookie Betts, Fernando Tatis Jr.) continue the stint, while Free Agency departures — including same-team FA re-signings after an opt-out or contract expiry — close the stint immediately so open-market contracts never bleed into an earlier trade.
+            </li>
+            <li>
+              <strong>Salary proration:</strong> Mid-season acquisitions prorate the trade-year salary by the remaining fraction of the regular season, and all 2020 MLB salaries are prorated by <code>60/162</code> to match the 60-game schedule.
+            </li>
+            <li>
+              <strong>Cash considerations &amp; PTBNLs:</strong> Major publicly reported salary-retention offsets (11 curated blockbuster trades such as Zack Greinke, Nolan Arenado, and Max Scherzer) are credited 1:1 to the receiving club and debited from the sending club. Trades with undisclosed cash considerations carry an explicit footnote and are excluded from net surplus. One-sided PTBNL completion records are clearly flagged as part of a prior deal rather than graded as a giveaway.
+            </li>
+          </ul>
         </section>
 
         {/* Backtest & Multi-Year Accuracy */}
@@ -435,76 +518,23 @@ Two-Way:   Higher of Batter/SP S-Curve + smooth 0.75 WAR midpoint shift (pitchin
           </ul>
         </section>
 
-        {/* Context & Rules of Thumb */}
-        <section id="context" className="scroll-mt-20 space-y-4">
+        {/* Data Sources, Limitations & Key Reminders */}
+        <section id="sources" className="scroll-mt-20 space-y-3">
           <h2 className="font-display text-xl font-bold text-slate-900 border-b border-slate-200 pb-1.5">
-            Context: Trade Value Rules of Thumb
-          </h2>
-          <p>
-            Just like wOBA or WAR, it helps to have a rough sense of what different Trade Value tiers mean in practice. These ranges shift slightly with inflation each year, but they are a useful guide when browsing the leaderboards or building deals in the Trade Simulator:
-          </p>
-          <div className="overflow-x-auto">
-            <table className="w-full max-w-xl text-left border-collapse text-sm border border-slate-200">
-              <thead>
-                <tr className="bg-slate-50 border-b border-slate-200 text-xs uppercase tracking-wide text-slate-600">
-                  <th className="py-2 px-3.5 font-semibold">Tier</th>
-                  <th className="py-2 px-3.5 font-semibold">Trade Value</th>
-                  <th className="py-2 px-3.5 font-semibold">Typical Profile</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-200 text-slate-800">
-                <tr>
-                  <td className="py-2 px-3.5 font-semibold">Untouchable Franchise Cornerstone</td>
-                  <td className="py-2 px-3.5 font-mono">+$200M+</td>
-                  <td className="py-2 px-3.5 text-slate-600">MVP-caliber star on team-friendly control (Witt, PCA, Ohtani)</td>
-                </tr>
-                <tr>
-                  <td className="py-2 px-3.5 font-semibold">All-Star Core Asset</td>
-                  <td className="py-2 px-3.5 font-mono">+$100M &ndash; $200M</td>
-                  <td className="py-2 px-3.5 text-slate-600">Frontline ace or 4+ WAR regular with 4&ndash;8 years left</td>
-                </tr>
-                <tr>
-                  <td className="py-2 px-3.5 font-semibold">High-Impact Headliner</td>
-                  <td className="py-2 px-3.5 font-mono">+$50M &ndash; $100M</td>
-                  <td className="py-2 px-3.5 text-slate-600">Top-25 prospect, #2 starter, or multi-year above-average regular</td>
-                </tr>
-                <tr>
-                  <td className="py-2 px-3.5 font-semibold">Solid Regular / Strong Rental</td>
-                  <td className="py-2 px-3.5 font-mono">+$15M &ndash; $50M</td>
-                  <td className="py-2 px-3.5 text-slate-600">2&ndash;3 WAR starter in Arb, high-leverage RP, or top-100 prospect</td>
-                </tr>
-                <tr>
-                  <td className="py-2 px-3.5 font-semibold">Depth / Fair-Market Deal</td>
-                  <td className="py-2 px-3.5 font-mono">&minus;$5M &ndash; +$15M</td>
-                  <td className="py-2 px-3.5 text-slate-600">Bench/platoon piece, depth arm, or fairly paid veteran</td>
-                </tr>
-                <tr>
-                  <td className="py-2 px-3.5 font-semibold">Underwater Contract</td>
-                  <td className="py-2 px-3.5 font-mono">Below &minus;$15M</td>
-                  <td className="py-2 px-3.5 text-slate-600">Guaranteed salary exceeds projected remaining market value</td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-        </section>
-
-        {/* Things to Remember */}
-        <section id="remember" className="scroll-mt-20 space-y-3">
-          <h2 className="font-display text-xl font-bold text-slate-900 border-b border-slate-200 pb-1.5">
-            Things to Remember
+            Data Sources &amp; Things to Remember
           </h2>
           <ul className="list-disc pl-5 space-y-2.5 text-slate-700">
+            <li>
+              <strong>Data sources:</strong> MLB &amp; MiLB stats, rosters, and transaction logs come from the <strong>MLB Stats API</strong>; batted-ball, sprint-speed, pitch-tracking, and fielding run values come from <strong>Baseball Savant</strong>; active contracts and historical salaries come from <strong>Spotrac</strong>, <strong>Cot&apos;s Baseball Contracts</strong>, and Lahman; and prospect grades combine <strong>MLB Pipeline</strong> and <strong>FanGraphs</strong>.
+            </li>
             <li>
               <strong>Surplus is not talent.</strong> A negative Trade Value does not mean a player is bad — it means their remaining guaranteed salary is higher than what their projected future production would cost on the open market.
             </li>
             <li>
-              <strong>Displayed WAR and simulated WAR always match.</strong> There are no hidden mean adjustments inside the Monte Carlo engine. Differences between WAR rank and Trade Value rank come from years of control, salary/arbitration cost, asymmetric <code>W_econ</code>, and Sattinger-Rosen convexity.
+              <strong>Displayed WAR and simulated WAR always match.</strong> There are no hidden mean adjustments inside the Monte Carlo engine. Differences between WAR rank and Trade Value rank come from years of control, salary/arbitration cost, asymmetric <code>W_econ</code>, and <code>softplus</code> S-Curve convexity.
             </li>
             <li>
-              <strong>Four quarters do not equal a dollar in a trade.</strong> In the Trade Simulator, bundling multiple mid-tier assets for one star applies a 40-man roster consolidation adjustment (<code>Package Gamma = 1.45</code>) to account for the roster spots the acquiring team has to clear. Cash considerations and salary retention move net value 1:1.
-            </li>
-            <li>
-              <strong>Everything is built from public MLB data.</strong> Stats, rosters, and trades come directly from the MLB Stats API and Baseball Savant (keyed natively on MLBAM IDs), paired with 30-club Spotrac contract matrices. Every formula and parameter is open source in{' '}
+              <strong>Full math specification:</strong> Complete equations, parameters, and six end-to-end worked examples are documented in{' '}
               <a
                 href="https://github.com/nielsjsc/LSTMLB/blob/main/docs/methodology.md"
                 target="_blank"

@@ -47,9 +47,9 @@ flowchart TD
   - Pitchers: $\kappa = 0.850 + 0.135 \cdot \text{clip}(\text{c\_ip} / V_{\text{stab}}, 0, 1)$ with $V_{\text{stab}} = 350\text{ IP}$ (SP) / $140\text{ IP}$ (RP).
 
 ### 2.4 Fielding, Baserunning, Position Profiles & Playing Time
-- **Marcel Fielding (`projection_engine.py`):** 5/4/3 season weighting with Statcast reliability shrinkage (`OAA`, framing, arm, blocking) plus an additional **`0.65x`** reliability multiplier when `len(seasons_data) == 1` so single-season rookies do not lock in extreme `Fld` runs for 6–8 years.
+- **Marcel Fielding & Sprint-Speed Baserunning (`projection_engine.py`):** Fielding uses 5/4/3 season weighting with Statcast reliability shrinkage (`OAA`, framing, arm, blocking) plus an additional **`0.65x`** reliability multiplier when `len(seasons_data) == 1`. Baserunning (`BsR`) regresses toward a causal Statcast sprint-speed prior (`-0.265 + 1.391 * (sprint_speed - 27.0)` per `150G`, falling back to `0.0` if missing).
 - **`G`-Based Injury-Aware Position Profiles (`position_profiles.py`):** Trailing 1–2 qualifying seasons blended `0.65 / 0.35`, with duplicate `(mlbam_id, Season, Pos)` rows deduplicated. DH games are inferred via fielding **games played (`G`)** (`dh_games = max(0, total_games - total_field_g)`) while field splits weight by `GS`. For young primary defenders (`Age <= 26.5`, primary pos not in `{C, 1B, DH}`, defensive share `>= 45%`, `DH > 12%`) with `il_days >= 20` or `total_games <= 105`, temporary injury-DH inflation regresses toward `10%`: `new_dh = 0.10 + 0.15 * (dh - 0.10)`.
-- **Individualized Playing Time (`playing_time.py`):** Combines 3-year revealed usage, durability recovery, catcher workload rules, and 1-season rookie caps (`515 PA` for `FV <= 45` / unranked; `635 PA` general) with no league-wide conservation distortion.
+- **Individualized Playing Time (`playing_time.py`):** Combines 3-year revealed usage, durability recovery, a symmetric **`0.50x` run-equivalent glove & baserunning adjustment** (`clip(0.50 * 1.38 * (Fld/150 + BsR/150), -15, +15)` wRC+ pts), post-debut Triple-A demotion guards, catcher workload rules, and 1-season rookie caps (`515 PA` for `FV <= 45` / unranked; `635 PA` general) with no league-wide conservation distortion.
 
 ---
 
@@ -62,15 +62,15 @@ $$W_{\text{econ}} = \text{Off\_WAR} + w_{\text{pos}} \cdot \max(\text{Pos\_WAR},
 For Batters and Starting Pitchers, single-season production value (`BASE_YEAR = 2026`, `4.0%/yr` inflation) is the exact closed-form integral of a $C^\infty$-smooth two-sigmoid marginal `$/WAR` schedule anchored at $V(0) = 0$:
 $$F(w) = m_0 w + \frac{m_{\text{peak}} - m_0}{k_1}\operatorname{softplus}\!\big(k_1(w - c_1)\big) - \frac{m_{\text{peak}} - m_{\text{cap}}}{k_2}\operatorname{softplus}\!\big(k_2(w - c_2)\big), \qquad V(w) = \big(F(\max(w, 0)) - F(0)\big)\cdot\text{inflation}$$
 
-This pays a modest depth floor (`m0`) below `2.0 WAR`, ramps steeply through the `2.0 -> 4.0 WAR` playoff-leverage zone (`m_peak`), and tapers smoothly above `c2` (`m_cap`) so elite seasons stay grounded in MLB free-agent reality. Roster washout thresholds (`1.35 WAR` Batters / `1.15 WAR` SPs) remain strictly decoupled from economic pricing.
+This pays a modest depth floor (`m0`) below `2.0 WAR`, ramps steeply through the `2.0 -> 4.0 WAR` playoff-leverage zone (`m_peak`), and tapers smoothly above `c2` (`m_cap`) so elite seasons stay grounded in MLB free-agent reality. Roster washout thresholds (`1.35 WAR` Batters / `0.95 WAR` SPs / `0.60 WAR` RPs) remain strictly decoupled from economic pricing. Swingmen with `GS >= 10` (or `GS/G >= 0.40`) are priced as SPs; multi-inning swingmen with `4 <= GS < 10` blend SP and RP pricing smoothly by `GS / 10`.
 
-| Parameter | Batter | SP | RP (Unchanged) |
+| Parameter | Batter | SP | RP (Rate-Weighted) |
 | :--- | :---: | :---: | :---: |
-| Curve Form | `softplus` S-Curve on `W_econ` | `softplus` S-Curve on `WAR` | Leverage-Adjusted `softplus` S-Curve on `WAR` |
-| Depth Floor (`m0`) | `\$1.5M/WAR` | `\$1.4M/WAR` | `\$1.2M/WAR` |
-| Contender Ramp (`c1`, `k1`, `m_peak`) | `c1 = 2.50` (`2.15` `C`), `k1 = 2.55`, `\$25.2M` | `c1 = 2.74`, `k1 = 2.70`, `\$25.8M` | `c1 = 0.58`, `k1 = 6.50`, `\$18.5M` |
-| Upper Taper (`c2`, `k2`, `m_cap`) | `c2 = 5.60`, `k2 = 1.90`, `\$14.5M` | `c2 = 5.25`, `k2 = 1.95`, `\$13.2M` | `c2 = 1.45`, `k2 = 3.50`, `\$12.5M` |
-| FIP / Dominance Kicker | — | `+\$1.45M` per run below `4.05 FIP` above `2.00 WAR` | `+\$4.0M` per run below `3.75 FIP` (gated `0.30 -> 0.75 WAR`) |
+| Curve Form | `softplus` S-Curve on `W_econ` | `softplus` S-Curve on `WAR` | `softplus` S-Curve on `w_eff = max(WAR,0)·(60/clip(IP,30,95))^0.70` |
+| Depth Floor (`m0`) | `\$1.5M/WAR` | `\$3.8M/WAR` | `\$1.4M/WAR` |
+| Contender Ramp (`c1`, `k1`, `m_peak`) | `c1 = 2.50` (`2.15` `C`), `k1 = 2.55`, `\$25.2M` | `c1 = 2.72`, `k1 = 2.45`, `\$21.0M` | `c1 = 0.58`, `k1 = 6.50`, `\$20.0M` |
+| Upper Taper (`c2`, `k2`, `m_cap`) | `c2 = 5.60`, `k2 = 1.90`, `\$14.5M` | `c2 = 5.05`, `k2 = 1.95`, `\$12.2M` | `c2 = 1.45`, `k2 = 3.20`, `\$11.5M` |
+| FIP / Dominance Kicker | — | `+\$1.20M` per run below `4.05 FIP` above `2.00 WAR` | `+\$5.50M` per run below `3.82 FIP` (gated `0.48 -> 0.73 w_eff`) |
 | Two-Way (`SP/DH`) | Priced on `max(Batter, SP)` with smooth `c1` shift `0.75 * clip(min(WAR_bat, WAR_pit) / 1.5, 0, 1)` and pitching-only `FIP` kicker | | |
 
 ### 3.2 1,000-Path Vectorized Monte Carlo (`monte_carlo.py`, `SEED = 42`)
@@ -91,58 +91,62 @@ This pays a modest depth floor (`m0`) below `2.0 WAR`, ramps steeply through the
   - **Kalman Means + Zero-Mean V3 Uncertainty Spread:** Projected batter means (`K%`, `BB%`, `ISO`, `BABIP`, `HR/FB`, `wOBA`, `wRC+`) come directly from the injury-weighted Causal Kalman + Joint Ridge DAG + MiLB ensemble (`ν = 15`, `q² ∈ [0.06, 0.12]`, `φ = 0.5`). Strictly for Monte Carlo uncertainty spread, a causal 50/50 `QuantileRegressor(α=0.008)` + `HistGradientBoostingRegressor(depth=4, leaf=22)` residual ensemble predicts monotone non-crossing park-neutral `wRC+` quantiles (`q05..q95`; `79.8%` overall / `78.9%` young-prospect `[q10, q90]` coverage), centered strictly to zero mean (`F_i^{-1}(u) - mean_v3_i`) around each batter's Kalman mean.
   - Inside Monte Carlo, each batter path draws `u ~ Uniform(0.01, 0.99)` through the PCHIP `[0.05, 0.95]` + monotone linear-tail inverse CDF (`delta_bat_war = (delta_wrc / 100) * 0.117 * PA / 9.774`) plus zero-mean permanent defensive uncertainty (`0.35 * pt_full`) and transitory `AR(1)` (`ρ = 0.75`), completely replacing legacy batter `upside_calibration.json` and 3-regime Boom/Bust heuristics (with exact Newton-Raphson Martingale calibration).
 - **Dynamic Contracts, Discounting, Risk Aversion & Debut Blending:**
-  - Non-anticipative Arb scaling, non-tenders, club options (`10%` buyout default), player opt-outs (compare remaining open-market PV vs. remaining salary PV), and CBA Article XVI escrow accounting for deferrals.
+  - Non-anticipative Arb scaling with Super Two 4-year monotonicity and CBA prior-salary anchoring (`20%` max-cut floor), non-tenders, club options (`10%` buyout default), player opt-outs (compare remaining open-market PV vs. remaining salary PV), and CBA Article XVI escrow accounting for deferrals.
   - Discount rates: `r_prod = 8.5%` (production & non-tenderable Arb; `4.33%` real vs. `4.0%` inflation), `r_sal = 7.0%` (guaranteed obligations; `1.5%` risk spread), `EPISTEMIC_RATE_SPREAD = 0.0%`.
   - Downside-only certainty-equivalent penalty: `λ = 0.04 + 0.10 * unproven_w ∈ [0.04, 0.14]` applied strictly to downside semi-deviation (`sqrt(E[max(E[NPV] - NPV, 0)^2])`) so high-upside `P90` tails are never penalized.
-  - Debut prospect blend: linear `w_MLB = clip(c_vol / V_blend, 0, 1)` over `600 PA` (un-extended Batters, with an `FV 42.5` baseline anchor for unranked rookies), `90 IP` (SP), `40 IP` (RP) — zero cliff; signed extensions are exempt.
+  - Debut prospect blend: linear `w_MLB = clip(c_vol / V_blend, 0, 1)` over `600 PA` (Batters, with an `FV 42.5` baseline anchor for unranked rookies), `90 IP` (SP), `40 IP` (RP) — zero cliff; signed rookies with `< 600 PA` blend horizon-scaled gross production value against their gross prospect prior so early extensions do not overshoot on small-sample convexity.
 - **Exact `$1` Bridge:** Every controlled player satisfies `|control_production_value - control_salary_cost + tv_prospect_adj - trade_value| <= $1.00`.
 
 ### 3.3 Pre-Debut Prospects (`prospect_valuation.py`)
 Closed-form `FV × Rank × Role × ETA × MiLB Age-Perf` expected value paired with an exact mean-preserving **zero-inflated lognormal** distribution (`P10`, `P50`, `P90`).
 
+### 3.4 Trade Simulator & Past Trades Grading (`web-app/backend/app/routes/trades.py`)
+- **Trade Simulator (2- and 3-Team Deals):** Package consolidation uses `PACKAGE_GAMMA = 1.18` plus a `ROSTER_SLOT_SHADOW_COST = \$0.5M` per additional MLB roster spot beyond 1. Cash considerations and salary retention adjust net value 1:1.
+- **Past Trades Grading (`2,676` trades, `2014–2026`):** `Cumulative Value = Realized Surplus + Forward Trade Value (if still on acquiring club)`. Realized WAR value floors at `\$0` per season. Mid-season trade-year salaries are prorated by remaining regular-season days; `2020` salaries are prorated by `60/162`. Pre-FA extensions continue the acquiring-club stint while post-trade Free Agency breaks close it. `11` curated blockbuster cash-retention overrides (`data/past_trades/trade_cash_overrides.json`) are applied 1:1; undisclosed cash trades carry an explicit footnote.
+
 ---
 
-## 4. Six Complete End-to-End Player Walkthroughs (Live Round-5 Outputs)
+## 4. Six Complete End-to-End Player Walkthroughs (Live 2026 ROS Outputs)
 
-Every figure below is pulled directly from live Round-5 `player_values_complete.csv` and `prospect_values.csv` (2026 ROS cutoff) and reconciles to within `\$1`.
+Every figure below is pulled directly from live `baseballvalues.db` (`2026` ROS cutoff, December 2026) and reconciles to within `\$1`.
 
-### 1. Elite Batter + Asymmetric Player Opt-Out: Bobby Witt Jr. (`#1`, KC, SS, Age 26)
-- **Control Window:** 4 effective years (`2027–2030`, plus 2031–2034 Player Opt-Outs with `1.7%–1.8%` opt-in probability)
-- **Projected 2027–2030 Line:** `8.16 -> 7.95 -> 7.63 -> 7.24 WAR` (`146.1 -> 137.1 wRC+`, `673–677 PA/yr`; `31.0 Ctrl WAR`)
+### 1. Elite Batter + Asymmetric Player Opt-Out: Bobby Witt Jr. (`#2`, KC, SS, Age 26)
+- **Control Window:** 4 effective years (`2027–2030`, plus 2031–2034 Player Opt-Outs)
+- **Projected 2027–2030 Line:** `7.93 -> 7.75 -> 7.48 -> 7.14 WAR` (`142.1 -> 134.9 wRC+`; `30.3 Ctrl WAR`)
 - **Bridge Reconciliation:**
-  - `PV Production:` `\$426.18M` (`2027: \$118.8M`, `2028: \$111.9M`, `2029: \$102.8M`, `2030: \$92.7M`, `2031–34 opt-in tail: \$0.12M`)
-  - `PV Salary:` `-\$110.53M` (`2027: \$19.0M`, `2028: \$28.4M`, `2029: \$31.4M`, `2030: \$29.8M`, `2031–34 opt-in tail: \$1.80M`)
-  - **Trade Value:** **`+\$315.65M`** (`P10: +\$130.2M` · `P50: +\$305.7M` · `P90: +\$534.7M`)
+  - `PV Production:` `\$392.81M` (`2027: \$109.73M`, `2028: \$102.55M`, `2029: \$94.53M`, `2030: \$86.01M`)
+  - `PV Salary:` `-\$106.18M` (`2027: \$19.00M`, `2028: \$28.04M`, `2029: \$30.57M`, `2030: \$28.57M`)
+  - **Trade Value:** **`+\$286.63M`** (`P10: +\$191.5M` · `P50: +\$292.6M` · `P90: +\$385.5M`)
 
-### 2. Extended Young `FV 65` Star (3-Regime Boom/Bust): Konnor Griffin (`#9`, PIT, SS, Age 20)
+### 2. Extended Young `FV 70` Star (Signed-Rookie Blend): Konnor Griffin (`#15`, PIT, SS, Age 20)
 - **Control Window:** 8 years (`2027–2034` extension, `100%` alive)
-- **Projected Trajectory:** `3.35 (2027) -> 3.62 -> 3.86 -> 4.02 -> 4.05 (2031 peak) -> 3.83 (2034)` (`108.1 -> 113.9 wRC+`, `30.7 Ctrl WAR`)
-- **Mechanics Highlighted:** `FV 65` activates the probabilistic 3-regime Boom/Regular/Bust mixture (`boom_scale ≈ 0.74` at `3.35 WAR`), giving a realistic `P90 = +\$498.6M` perennial-MVP ceiling while preserving `-\$32.9M` `P10` extension downside.
-- **Bridge Reconciliation:** `PV Prod \$285.24M − PV Sal \$104.72M =` **`+\$180.51M`** (`P10: -\$32.9M` · `P50: +\$146.7M` · `P90: +\$498.6M`)
+- **Projected Trajectory:** `3.50 (2027) -> 3.70 -> 3.88 -> 3.97 -> 3.97 (2031 peak) -> 3.70 (2034)` (`106.9 -> 110.3 wRC+`, `30.5 Ctrl WAR`)
+- **Mechanics Highlighted:** With `< 600` career MLB PA, his 8-year gross production value blends smoothly with his `FV 70` prospect prior (`tv_prospect_adj = -\$38.30M`), preserving a `+\$351.2M` `P90` ceiling while preventing small-sample extension overshoot.
+- **Bridge Reconciliation:** `PV Prod \$260.94M − PV Sal \$101.05M + Prospect Blend (-\$38.30M) =` **`+\$121.59M`** (`P10: -\$55.8M` · `P50: +\$102.0M` · `P90: +\$351.2M`)
 
-### 3. Frontline Starting Pitcher (FIP Ace Kicker + Dynamic Arb): Paul Skenes (`#23`, PIT, SP, Age 24)
-- **Control Window:** 3 Arb years (`2027–2029`, `99.1% -> 96.1%` alive)
-- **Projected Trajectory:** `175.2 IP, 3.21 FIP, 4.55 WAR (2027)` · `175.0 IP, 3.25 FIP, 4.47 WAR (2028)` · `174.2 IP, 3.30 FIP, 4.32 WAR (2029)` (`13.4 Ctrl WAR`)
-- **Mechanics Highlighted:** Priced on the SP Sattinger-Rosen curve (`\$10.5M / γ = 1.13`) plus `+\$1.55M` per run below `4.05 FIP`, with dynamic Arb scaling (`\$8.2M -> \$12.3M -> \$17.0M` PV).
-- **Bridge Reconciliation:** `PV Prod \$127.83M − PV Sal \$37.62M =` **`+\$90.21M`** (`P10: +\$11.6M` · `P50: +\$79.5M` · `P90: +\$190.5M`)
+### 3. Frontline Starting Pitcher (FIP Ace Kicker + Dynamic Arb): Paul Skenes (`#25`, PIT, SP, Age 24)
+- **Control Window:** 3 Arb years (`2027–2029`, `100.0% -> 98.0%` alive)
+- **Projected Trajectory:** `175.2 IP, 3.23 FIP, 4.52 WAR (2027)` · `175.0 IP, 3.26 FIP, 4.44 WAR (2028)` · `174.2 IP, 3.31 FIP, 4.29 WAR (2029)` (`13.2 Ctrl WAR`)
+- **Mechanics Highlighted:** Priced on `SCURVE_SP` (`m0 = \$3.8M`, `m_peak = \$21.0M`, `m_cap = \$12.2M`) plus `+\$1.20M` per run below `4.05 FIP` above `2.00 WAR`, with dynamic Arb scaling (`\$8.38M -> \$12.97M -> \$18.43M` PV).
+- **Bridge Reconciliation:** `PV Prod \$129.31M − PV Sal \$39.78M =` **`+\$89.53M`** (`P10: +\$19.0M` · `P50: +\$82.7M` · `P90: +\$173.7M`)
 
-### 4. High-Leverage Relief Pitcher: Louis Varland (`#118`, TOR, RP, Age 28)
-- **Control Window:** 4 years (`2027 Pre-Arb`, `2028–2030 Arb-1..3`; `98.0% -> 61.7%` alive due to non-tender protection)
-- **Projected Trajectory:** `83.0 IP, 3.25 FIP, 1.49 WAR (2027)` tapering to `78.2 IP, 3.56 FIP, 1.04 WAR (2030)` (`5.0 Ctrl WAR`)
-- **Mechanics Highlighted:** Priced on the RP leverage curve (`W_slot = 0.60`, sub-`3.68 FIP` bonus, closer convexity above `0.85 WAR`) with Spotrac RP arbitration tiers.
-- **Bridge Reconciliation:** `PV Prod \$32.50M − PV Sal \$7.75M =` **`+\$24.75M`** (`P10: +\$2.7M` · `P50: +\$23.2M` · `P90: +\$50.8M`)
+### 4. High-Leverage Relief Pitcher (Rate-Weighted `w_eff` + Super Two): Louis Varland (`#140`, TOR, RP, Age 28)
+- **Control Window:** 4 years (`2027 Arb-1 (Super 2)`, `2028–2030 Arb-2..4`; `99.4% -> 72.5%` alive due to non-tender protection)
+- **Projected Trajectory:** `83.0 IP, 3.26 FIP, 1.47 WAR (2027)` tapering to `78.1 IP, 3.57 FIP, 1.02 WAR (2030)` (`5.0 Ctrl WAR`)
+- **Mechanics Highlighted:** Priced on rate-weighted `w_eff` + `SCURVE_RP` (`m_peak = \$20.0M`, `+\$5.50M` FIP kicker below `3.82 FIP`) with 4-year Super Two arbitration progression.
+- **Bridge Reconciliation:** `PV Prod \$45.40M − PV Sal \$21.22M =` **`+\$24.18M`** (`P10: -\$0.1M` · `P50: +\$21.6M` · `P90: +\$55.3M`)
 
-### 5. MiLB-Blended MLB Debutant: Michael Arroyo (`#123`, SEA, 2B, Age 21)
-- **Control Window:** 6 years (`2027–2029 Pre-Arb`, `2030–2032 Arb-1..3`; `84.7% -> 51.7%` alive reflecting `0.0x` pre-arb washout and non-tenders)
-- **Projected Trajectory:** `515 PA, 104.0 wRC+, 1.71 WAR (2027)` ramping to `602 PA, 2.06 WAR (2030)` (`11.7 Ctrl WAR`)
-- **Mechanics Highlighted:** Combines MiLB-to-MLB GBDT/Ridge translation with linear `375 PA` debut blending (`tv_prospect_adj = -\$21.79M`), smoothly anchoring his pure MC value (`\$45.91M`) toward his prospect list value.
-- **Bridge Reconciliation:** `PV Prod \$57.10M − PV Sal \$11.19M + Prospect Blend (-\$21.79M) =` **`+\$24.12M`** (`P10: +\$0.0M` · `P50: +\$19.6M` · `P90: +\$56.0M`)
+### 5. MiLB-Blended MLB Debutant: Michael Arroyo (`#146`, SEA, 2B, Age 21)
+- **Control Window:** 5 years (`2027–2028 Pre-Arb`, `2029–2031 Arb-1..3`; `91.0% -> 57.7%` alive reflecting `0.0x` pre-arb washout and non-tenders)
+- **Projected Trajectory:** `105.4 wRC+, 1.91 WAR (2027)` ramping to `107.0 wRC+, 2.33 WAR (2030)` (`11.0 Ctrl WAR`)
+- **Mechanics Highlighted:** Combines MiLB-to-MLB GBDT/Ridge translation with linear `600 PA` debut blending (`tv_prospect_adj = -\$26.63M`), smoothly anchoring his pure MC value (`\$50.03M`) toward his prospect list value.
+- **Bridge Reconciliation:** `PV Prod \$63.53M − PV Sal \$13.50M + Prospect Blend (-\$26.63M) =` **`+\$23.40M`** (`P10: +\$0.0M` · `P50: +\$18.7M` · `P90: +\$54.5M`)
 
 ### 6. Full Pre-Debut Prospect: Jesús Made (MIL, SS, Age 19.1, AA)
-- **Scouting Profile:** `FV 65`, `#1` Overall (`Top 100 #1`, Org `#1`), ETA `2027`, Tools: `Hit 60 / Game 60 / Raw 60 / Speed 60 / Arm 60 / Field 55`, MiLB age-relative performance modifier `1.113x`.
+- **Scouting Profile:** `FV 65`, `#1` Overall (`Top 100 #1`, Org `#1`), ETA `2027`.
 - **Zero-Inflated Lognormal Valuation:**
-  - **Expected Trade Value:** **`+\$78.64M`**
-  - **Quantiles:** `P10: \$0.0M` (non-zero bust mass) · `P50: +\$62.48M` · `P90: +\$166.54M`
+  - **Expected Trade Value:** **`+\$77.55M`**
+  - **Quantiles:** `P10: \$0.0M` (non-zero bust mass) · `P50: +\$61.62M` · `P90: +\$164.23M`
 
 ---
 
