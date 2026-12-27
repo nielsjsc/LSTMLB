@@ -55,7 +55,6 @@ const MobilePlayerRow: React.FC<MobilePlayerRowProps> = ({ player, variant = 'de
   if (player.position) metaParts.push(player.position);
   if (player.age != null) metaParts.push(`Age ${Math.floor(player.age)}`);
   if (isPros) {
-    if (player.fv) metaParts.push(`FV ${player.fv}`);
     if (player.eta) metaParts.push(`ETA ${player.eta}`);
   } else {
     if (player.yearsControl != null) metaParts.push(`${player.yearsControl}y ctrl`);
@@ -100,7 +99,7 @@ const MobilePlayerRow: React.FC<MobilePlayerRowProps> = ({ player, variant = 'de
   return (
     <Link
       to={player.href}
-      className="flex items-center gap-2.5 py-2.5 px-3 sm:px-4 min-h-[54px] hover:bg-slate-50 active:bg-slate-100/80 transition-colors"
+      className="flex items-center gap-2.5 py-3 px-3 sm:px-4 min-h-[56px] hover:bg-slate-50 active:bg-slate-100/80 transition-colors"
     >
       <div className="flex items-center gap-2 shrink-0">
         <span className="text-xs font-mono text-slate-400 tabular-nums w-6 text-right">

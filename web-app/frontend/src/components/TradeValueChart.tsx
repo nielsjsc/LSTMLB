@@ -753,7 +753,8 @@ const TradeValueChart: React.FC<Props> = ({ data }) => {
         ) : (
           <div className="flex flex-wrap items-center justify-between w-full gap-2">
             <span className="text-[10.5px] font-sans text-slate-400">
-              Hover or click any point or event marker to inspect valuations &amp; transactions
+              <span className="sm:hidden">Tap any point or marker to inspect valuations</span>
+              <span className="hidden sm:inline">Hover or click any point or event marker to inspect valuations &amp; transactions</span>
             </span>
             {eventKnots.length > 0 && (
               <div className="hidden sm:flex items-center gap-3 text-[10px] font-sans text-slate-400">
@@ -1007,10 +1008,11 @@ const TradeValueChart: React.FC<Props> = ({ data }) => {
 
         {/* X-Axis Year Labels */}
         {(() => {
-          const maxLabels = isMobile ? Math.floor(plotW / 34) : Math.floor(plotW / 54);
+          const maxLabels = isMobile ? Math.max(3, Math.floor(plotW / 58)) : Math.floor(plotW / 54);
           const step = Math.max(1, Math.ceil(uniqueYears.length / Math.max(maxLabels, 1)));
+          const lastIdx = uniqueYears.length - 1;
           return uniqueYears
-            .filter((_, i) => i % step === 0 || i === uniqueYears.length - 1)
+            .filter((_, i) => i === lastIdx || (i % step === 0 && (lastIdx - i) >= Math.ceil(step * 0.6)))
             .map((yr) => (
               <text
                 key={yr}

@@ -238,7 +238,7 @@ const ProjectionsTable: React.FC<ProjectionsTableProps> = ({
             <button
               type="button"
               onClick={() => setMobileView('key')}
-              className={`px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+              className={`min-h-[34px] px-3 py-1.5 text-xs font-semibold transition-colors ${
                 mobileView === 'key'
                   ? 'bg-navy-700 text-white'
                   : 'text-slate-600 hover:text-slate-900'
@@ -249,7 +249,7 @@ const ProjectionsTable: React.FC<ProjectionsTableProps> = ({
             <button
               type="button"
               onClick={() => setMobileView('all')}
-              className={`px-2.5 py-1 text-[11px] font-semibold border-l border-slate-300 transition-colors ${
+              className={`min-h-[34px] px-3 py-1.5 text-xs font-semibold border-l border-slate-300 transition-colors ${
                 mobileView === 'all'
                   ? 'bg-navy-700 text-white'
                   : 'text-slate-600 hover:text-slate-900'
@@ -268,9 +268,9 @@ const ProjectionsTable: React.FC<ProjectionsTableProps> = ({
                   const active = sortBy === h.key;
                   const widthCls =
                     h.key === 'name'
-                      ? 'w-[42%] pl-3 pr-1.5'
+                      ? 'w-[40%] pl-3 pr-1.5'
                       : h.key === 'position'
-                      ? 'w-[11%] px-1'
+                      ? 'w-[13%] px-1'
                       : h.key === 'annual_surplus'
                       ? 'w-[19%] pl-1 pr-3'
                       : 'w-[14%] px-1';
@@ -305,30 +305,30 @@ const ProjectionsTable: React.FC<ProjectionsTableProps> = ({
                     key={row.fg_id || i}
                     className={`text-xs ${isOdd ? 'bg-paper/60' : 'bg-white'}`}
                   >
-                    <td className="pl-3 pr-1.5 py-2 min-w-0">
+                    <td className="pl-3 pr-1.5 py-3 min-w-0 align-middle">
                       <Link
                         to={`/players/${row.linkId}`}
-                        className="block truncate font-semibold text-slate-900 hover:text-accent-blue leading-tight"
+                        className="block truncate font-semibold text-slate-900 hover:text-accent-blue leading-snug"
                       >
                         <span className="text-[10px] font-mono text-slate-400 mr-1 tabular-nums">
                           {rank}
                         </span>
                         {row.name}
                       </Link>
-                      <div className="text-[10px] text-slate-500 truncate mt-0.5 leading-none">
+                      <div className="text-[11px] text-slate-500 truncate mt-0.5 leading-snug">
                         {row.team || 'FA'} &middot; Age {Math.round(row.age ?? 0)}
                       </div>
                     </td>
-                    <td className="px-1 py-2 text-left text-[11px] font-medium text-slate-600 truncate">
+                    <td className="px-1 py-3 text-left text-[11px] font-medium text-slate-600 whitespace-nowrap align-middle">
                       {row.position || '—'}
                     </td>
-                    <td className="px-1 py-2 text-right tabular-nums text-slate-900">
+                    <td className="px-1 py-3 text-right tabular-nums whitespace-nowrap text-slate-900 align-middle">
                       {renderValue(playerType === 'hitter' ? 'war_bat' : 'war_pit', row)}
                     </td>
-                    <td className="px-1 py-2 text-right tabular-nums text-slate-700">
+                    <td className="px-1 py-3 text-right tabular-nums whitespace-nowrap text-slate-700 align-middle">
                       {renderValue(playerType === 'hitter' ? 'wrc_plus' : 'fip', row)}
                     </td>
-                    <td className="pl-1 pr-3 py-2 text-right tabular-nums">
+                    <td className="pl-1 pr-3 py-3 text-right tabular-nums whitespace-nowrap align-middle">
                       {renderValue('annual_surplus', row)}
                     </td>
                   </tr>

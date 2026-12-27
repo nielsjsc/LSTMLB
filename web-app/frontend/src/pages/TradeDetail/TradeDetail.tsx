@@ -216,7 +216,8 @@ function CumulativeWarChart({ sides }: { sides: TradeSideDetail[] }) {
             </>
           ) : (
             <span className="text-[10.5px] font-sans text-slate-400">
-              Hover chart to inspect annual WAR
+              <span className="sm:hidden">Tap chart to inspect annual WAR</span>
+              <span className="hidden sm:inline">Hover chart to inspect annual WAR</span>
             </span>
           )}
         </div>
@@ -1085,9 +1086,11 @@ export default function TradeDetail() {
                       onClick={() => setShowFormulaTip((v) => !v)}
                       onBlur={() => setShowFormulaTip(false)}
                       aria-label="How Cumulative Value is calculated"
-                      className="inline-flex items-center justify-center w-3.5 h-3.5 rounded-full border border-slate-300 text-[9px] font-mono text-slate-400 hover:text-navy-700 hover:border-navy-700 transition-colors leading-none"
+                      className="inline-flex items-center justify-center p-1.5 -m-1.5 text-slate-400 hover:text-navy-700 transition-colors"
                     >
-                      i
+                      <span className="inline-flex items-center justify-center w-4 h-4 rounded-full border border-slate-300 text-[9px] font-mono leading-none">
+                        i
+                      </span>
                     </button>
                   </div>
                   {showFormulaTip && (

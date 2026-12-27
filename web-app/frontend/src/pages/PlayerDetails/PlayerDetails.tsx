@@ -484,10 +484,10 @@ const ContractValuationSection: React.FC<{
               <table className="min-w-full border-collapse text-xs">
                 <thead>
                   <tr className="bg-slate-50 border-b border-slate-200 text-[10px] uppercase tracking-wider text-slate-500">
-                    <th className="px-2.5 py-2 text-left font-semibold">Year</th>
-                    <th className="px-2.5 py-2 text-right font-semibold">Age</th>
-                    <th className="px-2.5 py-2 text-left font-semibold">Status</th>
-                    <th className="px-2.5 py-2 text-right font-semibold">WAR</th>
+                    <th className="sticky left-0 z-10 bg-slate-50 px-2.5 py-2 text-left font-semibold whitespace-nowrap">Year</th>
+                    <th className="px-2.5 py-2 text-right font-semibold whitespace-nowrap">Age</th>
+                    <th className="px-2.5 py-2 text-left font-semibold whitespace-nowrap">Status</th>
+                    <th className="px-2.5 py-2 text-right font-semibold whitespace-nowrap">WAR</th>
                     {totals.hasBreakdown && (
                       <>
                         <th className="px-2.5 py-2 text-right font-semibold">
@@ -1452,6 +1452,12 @@ const PlayerDetails: React.FC = () => {
                     </span>
                   </>
                 )}
+                {!isHistorical && !player.isProspectOnly && v?.years_control != null && v.years_control > 0 && (
+                  <>
+                    <span className="text-slate-300">&middot;</span>
+                    <span className="tabular-nums">{v.years_control}y ctrl</span>
+                  </>
+                )}
               </div>
               {player.trade_value_rank != null && (
                 <div className="mt-1 flex items-center gap-1.5 text-[11px] font-mono font-semibold text-navy-700 tabular-nums">
@@ -1477,16 +1483,16 @@ const PlayerDetails: React.FC = () => {
             </div>
           </div>
 
-          {/* 2x2 KPI Strip */}
+          {/* Tight 3-Column KPI Strip */}
           {!isHistorical ? (
             !player.isProspectOnly ? (
-              <div className="grid grid-cols-2 gap-px bg-slate-200 border border-slate-200 rounded-sm overflow-hidden mt-3 tabular-nums">
-                <div className="bg-white px-3 py-2">
-                  <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                    Trade Surplus
+              <div className="grid grid-cols-3 gap-px bg-slate-200 border border-slate-200 rounded-sm overflow-hidden mt-3 tabular-nums">
+                <div className="bg-white px-2.5 py-2 min-w-0">
+                  <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 truncate">
+                    Trade Value
                   </div>
                   <div
-                    className={`text-lg font-extrabold leading-tight mt-0.5 ${
+                    className={`text-base font-extrabold leading-tight mt-0.5 whitespace-nowrap ${
                       isFreeAgent
                         ? 'text-slate-500'
                         : displayTradeValue == null
@@ -1499,30 +1505,19 @@ const PlayerDetails: React.FC = () => {
                     {isFreeAgent ? 'FA' : fmt.dollar(displayTradeValue, true)}
                   </div>
                 </div>
-                <div className="bg-white px-3 py-2">
-                  <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                    Control WAR
+                <div className="bg-white px-2.5 py-2 min-w-0">
+                  <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 truncate">
+                    Proj. WAR
                   </div>
-                  <div className="text-lg font-extrabold text-slate-900 leading-tight mt-0.5">
-                    {fmt.war(projWar)}{' '}
-                    <span className="text-xs font-semibold text-slate-400">
-                      ({v?.years_control ?? 0}y)
-                    </span>
+                  <div className="text-base font-extrabold text-slate-900 leading-tight mt-0.5 whitespace-nowrap">
+                    {fmt.war(projWar)}
                   </div>
                 </div>
-                <div className="bg-white px-3 py-2">
-                  <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                    Projected Prod
+                <div className="bg-white px-2.5 py-2 min-w-0">
+                  <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 truncate">
+                    Rem. Salary
                   </div>
-                  <div className="text-sm font-bold text-slate-900 leading-tight mt-0.5">
-                    {fmt.dollar(v?.control_production_value)}
-                  </div>
-                </div>
-                <div className="bg-white px-3 py-2">
-                  <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                    Remaining Cost
-                  </div>
-                  <div className="text-sm font-bold text-slate-900 leading-tight mt-0.5">
+                  <div className="text-base font-extrabold text-slate-900 leading-tight mt-0.5 whitespace-nowrap">
                     {fmt.dollar(v?.control_salary_cost)}
                   </div>
                 </div>

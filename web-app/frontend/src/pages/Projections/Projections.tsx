@@ -156,7 +156,7 @@ const ProjectionsPage = () => {
             <div className="inline-flex rounded-sm border border-slate-300 bg-white p-0.5">
               <button
                 onClick={() => handleTypeSwitch('hitter')}
-                className={`px-3 py-1 rounded-sm text-xs font-semibold transition-colors ${
+                className={`min-h-[34px] px-3 py-1.5 rounded-sm text-xs font-semibold transition-colors ${
                   playerType === 'hitter'
                     ? 'bg-navy-700 text-white'
                     : 'text-slate-600 hover:text-slate-900'
@@ -166,7 +166,7 @@ const ProjectionsPage = () => {
               </button>
               <button
                 onClick={() => handleTypeSwitch('pitcher')}
-                className={`px-3 py-1 rounded-sm text-xs font-semibold transition-colors ${
+                className={`min-h-[34px] px-3 py-1.5 rounded-sm text-xs font-semibold transition-colors ${
                   playerType === 'pitcher'
                     ? 'bg-navy-700 text-white'
                     : 'text-slate-600 hover:text-slate-900'

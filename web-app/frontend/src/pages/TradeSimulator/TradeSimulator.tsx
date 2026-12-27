@@ -106,6 +106,12 @@ const TradeAnalyzer = () => {
   const [mobileAddSide, setMobileAddSide] = useState<SideKey | null>(null);
   const [mobileAddQuery, setMobileAddQuery] = useState('');
   const [mobileVerdictOpen, setMobileVerdictOpen] = useState(false);
+  const [mobileDealDetailsOpen, setMobileDealDetailsOpen] = useState(false);
+  const [mobileCashOpen, setMobileCashOpen] = useState<Record<SideKey, boolean>>({
+    A: false,
+    B: false,
+    C: false,
+  });
   const mobileSearchInputRef = useRef<HTMLInputElement | null>(null);
 
   // Lock body scroll when mobile search overlay or verdict breakdown sheet is open
@@ -808,6 +814,41 @@ const TradeAnalyzer = () => {
     const netVal = getMobileTeamNet(side);
     const label = side === 'A' ? 'Team 1' : side === 'B' ? 'Team 2' : 'Team 3';
 
+    // Cash sources flowing INTO this team (in $M)
+    const cashSources: Array<{
+      fromTeam: string;
+      amountM: number;
+      onChange: (nextM: number) => void;
+    }> = [];
+    if (!isThreeTeam) {
+      if (side === 'A' && teamB) {
+        cashSources.push({
+          fromTeam: teamB,
+          amountM: aCashM,
+          onChange: (nextM) => writeTradeToUrl({ aCash: nextM }),
+        });
+      } else if (side === 'B' && teamA) {
+        cashSources.push({
+          fromTeam: teamA,
+          amountM: bCashM,
+          onChange: (nextM) => writeTradeToUrl({ bCash: nextM }),
+        });
+      }
+    } else {
+      if (side === 'A') {
+        if (teamB) cashSources.push({ fromTeam: teamB, amountM: cashBA, onChange: (v) => writeTradeToUrl({ cBA: v }) });
+        if (teamC) cashSources.push({ fromTeam: teamC, amountM: cashCA, onChange: (v) => writeTradeToUrl({ cCA: v }) });
+      } else if (side === 'B') {
+        if (teamA) cashSources.push({ fromTeam: teamA, amountM: cashAB, onChange: (v) => writeTradeToUrl({ cAB: v }) });
+        if (teamC) cashSources.push({ fromTeam: teamC, amountM: cashCB, onChange: (v) => writeTradeToUrl({ cCB: v }) });
+      } else if (side === 'C') {
+        if (teamA) cashSources.push({ fromTeam: teamA, amountM: cashAC, onChange: (v) => writeTradeToUrl({ cAC: v }) });
+        if (teamB) cashSources.push({ fromTeam: teamB, amountM: cashBC, onChange: (v) => writeTradeToUrl({ cBC: v }) });
+      }
+    }
+    const activeCashSources = cashSources.filter((c) => c.amountM > 0);
+    const isCashPanelOpen = mobileCashOpen[side];
+
     return (
       <div key={side} className="border border-slate-200 rounded-sm bg-white overflow-hidden">
         {/* Card Header: Team Selector + Net Surplus Pill */}
@@ -818,7 +859,7 @@ const TradeAnalyzer = () => {
               aria-label={`Select ${label}`}
               value={team || ''}
               onChange={(e) => handleTeamChange(side, e.target.value || null)}
-              className="w-full bg-transparent font-bold text-slate-900 focus:outline-none truncate cursor-pointer"
+              className="w-full bg-transparent text-[16px] font-bold text-slate-900 focus:outline-none truncate cursor-pointer"
             >
               <option value="">Select {label}...</option>
               {DIVISIONS.map((div) => (
@@ -837,7 +878,7 @@ const TradeAnalyzer = () => {
           </div>
           {netVal != null && (
             <span
-              className={`shrink-0 px-2 py-0.5 rounded-sm text-[11px] font-bold font-mono tabular-nums ${
+              className={`shrink-0 px-2 py-0.5 rounded-sm text-[11px] font-bold font-mono tabular-nums whitespace-nowrap ${
                 netVal >= 0
                   ? 'bg-emerald-50 text-gain border border-emerald-200'
                   : 'bg-red-50 text-loss border border-red-200'
@@ -848,7 +889,7 @@ const TradeAnalyzer = () => {
           )}
         </div>
 
-        {/* Receiving Assets List */}
+        {/* Receiving Assets + Cash Controls */}
         {team && (
           <div className="p-3 space-y-2">
             <div className="flex items-center justify-between text-[11px] text-slate-500">
@@ -857,30 +898,36 @@ const TradeAnalyzer = () => {
               </span>
               <span className="tabular-nums">
                 {receiving.length} {receiving.length === 1 ? 'asset' : 'assets'}
+                {activeCashSources.length > 0 ? ' + cash' : ''}
               </span>
             </div>
 
-            {receiving.length > 0 && (
+            {(receiving.length > 0 || activeCashSources.length > 0) && (
               <div className="divide-y divide-slate-100 border border-slate-200 rounded-sm">
                 {receiving.map((item) => {
                   const tok = encodeAssetToken(item.asset, item.isProspect);
                   const origTeam = getAssetOwnerTeam(item.asset, item.isProspect).toUpperCase();
+                  const ctrlYrs = !item.isProspect ? (item.asset as Player).years_control : null;
                   return (
                     <div
                       key={tok}
-                      className="flex items-center justify-between gap-2 pl-2.5 pr-1 py-1.5"
+                      className="flex items-center justify-between gap-2 pl-2.5 pr-1 py-2"
                     >
                       <div className="min-w-0 flex-1">
-                        <div className="text-xs font-semibold text-slate-900 truncate leading-tight">
+                        <div className="text-[13px] font-semibold text-slate-900 truncate leading-snug">
                           {item.asset.name}
                         </div>
-                        <div className="text-[11px] text-slate-500 truncate mt-0.5 leading-none">
+                        <div className="text-[11px] text-slate-500 truncate leading-snug">
                           {item.asset.position} &middot; from {origTeam}
-                          {item.isProspect ? ` · FV ${(item.asset as Prospect).fv}` : ''}
+                          {item.isProspect
+                            ? ` · FV ${(item.asset as Prospect).fv}`
+                            : ctrlYrs != null
+                            ? ` · ${ctrlYrs}y ctrl`
+                            : ''}
                         </div>
                       </div>
                       <span
-                        className={`text-xs font-bold font-mono tabular-nums shrink-0 ${
+                        className={`text-xs font-bold font-mono tabular-nums whitespace-nowrap shrink-0 ${
                           (item.asset.trade_value ?? 0) >= 0 ? 'text-gain' : 'text-loss'
                         }`}
                       >
@@ -897,19 +944,93 @@ const TradeAnalyzer = () => {
                     </div>
                   );
                 })}
+                {activeCashSources.map((cs) => (
+                  <div
+                    key={`cash-pill-${side}-${cs.fromTeam}`}
+                    className="flex items-center justify-between gap-2 pl-2.5 pr-1 py-1.5 bg-emerald-50/40"
+                  >
+                    <div className="min-w-0 flex-1 text-xs font-medium text-slate-700 truncate">
+                      Cash from <span className="font-semibold">{cs.fromTeam.toUpperCase()}</span>
+                    </div>
+                    <span className="text-xs font-bold font-mono tabular-nums text-gain whitespace-nowrap shrink-0">
+                      +${cs.amountM.toFixed(1)}M
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => cs.onChange(0)}
+                      aria-label={`Clear cash from ${cs.fromTeam.toUpperCase()}`}
+                      className="w-10 h-10 flex items-center justify-center rounded-sm text-slate-400 hover:text-loss hover:bg-red-50 transition-colors shrink-0 text-base leading-none"
+                    >
+                      &times;
+                    </button>
+                  </div>
+                ))}
               </div>
             )}
 
-            <button
-              type="button"
-              disabled={!canAdd}
-              onClick={() => setMobileAddSide(side)}
-              className="w-full h-[40px] rounded-sm border border-dashed border-slate-300 bg-slate-50/70 hover:bg-slate-100 disabled:opacity-45 text-xs font-semibold text-navy-700 transition-colors"
-            >
-              {canAdd
-                ? `+ Add Player to ${team.toUpperCase()}`
-                : 'Select another team to add players'}
-            </button>
+            {/* Inline Cash Retention Editor */}
+            {isCashPanelOpen && cashSources.length > 0 && (
+              <div className="p-2.5 rounded-sm bg-slate-50 border border-slate-200 space-y-2">
+                {cashSources.map((cs) => (
+                  <div key={`cash-in-${side}-${cs.fromTeam}`} className="flex items-center justify-between gap-2">
+                    <label
+                      htmlFor={`mobile-cash-${side}-${cs.fromTeam}`}
+                      className="text-xs font-medium text-slate-700 shrink-0"
+                    >
+                      From {cs.fromTeam.toUpperCase()}
+                    </label>
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-xs font-mono text-slate-500">$</span>
+                      <input
+                        id={`mobile-cash-${side}-${cs.fromTeam}`}
+                        type="number"
+                        inputMode="decimal"
+                        min={0}
+                        step={0.5}
+                        value={cs.amountM === 0 ? '' : cs.amountM}
+                        placeholder="0.0"
+                        onChange={(e) => {
+                          const raw = e.target.value;
+                          const parsed = raw === '' ? 0 : Math.max(0, Number(raw) || 0);
+                          cs.onChange(parsed);
+                        }}
+                        className="w-24 h-10 px-2.5 rounded-sm border border-slate-300 bg-white text-[16px] font-mono text-right text-slate-900 tabular-nums focus:outline-none focus:border-navy-600"
+                      />
+                      <span className="text-xs font-mono text-slate-500">M</span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {/* Action Buttons: + Add Player & + Cash */}
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={!canAdd}
+                onClick={() => setMobileAddSide(side)}
+                className="flex-1 h-[40px] rounded-sm border border-dashed border-slate-300 bg-slate-50/70 hover:bg-slate-100 disabled:opacity-45 text-xs font-semibold text-navy-700 transition-colors"
+              >
+                {canAdd
+                  ? `+ Add Player to ${team.toUpperCase()}`
+                  : 'Select another team'}
+              </button>
+              {cashSources.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setMobileCashOpen((prev) => ({ ...prev, [side]: !prev[side] }))
+                  }
+                  className={`h-[40px] px-3 rounded-sm border text-xs font-semibold shrink-0 transition-colors ${
+                    isCashPanelOpen || activeCashSources.length > 0
+                      ? 'border-emerald-300 bg-emerald-50 text-gain'
+                      : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+                  }`}
+                >
+                  {isCashPanelOpen ? 'Done' : '+ Cash'}
+                </button>
+              )}
+            </div>
           </div>
         )}
       </div>
@@ -930,7 +1051,7 @@ const TradeAnalyzer = () => {
               <button
                 type="button"
                 onClick={() => handleModeSwitch(false)}
-                className={`px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                className={`h-9 px-3 text-xs font-semibold transition-colors ${
                   !isThreeTeam ? 'bg-navy-700 text-white' : 'text-slate-600'
                 }`}
               >
@@ -939,7 +1060,7 @@ const TradeAnalyzer = () => {
               <button
                 type="button"
                 onClick={() => handleModeSwitch(true)}
-                className={`px-2.5 py-1 text-[11px] font-semibold border-l border-slate-300 transition-colors ${
+                className={`h-9 px-3 text-xs font-semibold border-l border-slate-300 transition-colors ${
                   isThreeTeam ? 'bg-navy-700 text-white' : 'text-slate-600'
                 }`}
               >
@@ -950,7 +1071,7 @@ const TradeAnalyzer = () => {
               <button
                 type="button"
                 onClick={handleResetTrade}
-                className="px-2 py-1 rounded-sm border border-slate-300 bg-white text-[11px] font-medium text-slate-600"
+                className="h-9 px-2.5 rounded-sm border border-slate-300 bg-white text-xs font-medium text-slate-600"
               >
                 Clear
               </button>
@@ -1251,22 +1372,94 @@ const TradeAnalyzer = () => {
               </button>
             </div>
             <div className="overflow-y-auto p-4 space-y-3">
+              {/* Concise Per-Club Mobile Summary */}
               {!isThreeTeam && analysis && teamA && teamB && (
-                <ValueDisplay
-                  analysis={analysis}
-                  team1Name={teamA.toUpperCase()}
-                  team2Name={teamB.toUpperCase()}
-                />
+                <div className="border border-slate-200 rounded-sm divide-y divide-slate-100">
+                  {[
+                    { code: teamA.toUpperCase(), side: analysis.side_a },
+                    { code: teamB.toUpperCase(), side: analysis.side_b },
+                  ].map(({ code, side }) => (
+                    <div key={code} className="px-3 py-2.5 flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <TeamLogo team={code} size={18} />
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold text-slate-900 truncate">
+                            {code} Receives
+                          </div>
+                          <div className="text-[11px] text-slate-500 tabular-nums">
+                            {side.assets.length} {side.assets.length === 1 ? 'asset' : 'assets'}
+                            {(side.cash_received ?? 0) > 0 ? ` · +${fmtCompactM(side.cash_received ?? 0)} cash` : ''}
+                          </div>
+                        </div>
+                      </div>
+                      <span
+                        className={`text-sm font-bold font-mono tabular-nums whitespace-nowrap shrink-0 ${
+                          side.consolidated_surplus >= 0 ? 'text-gain' : 'text-loss'
+                        }`}
+                      >
+                        {formatCurrency(side.consolidated_surplus)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
               )}
+
               {isThreeTeam && multiAnalysis && (
-                <MultiTeamValueDisplay analysis={multiAnalysis} />
+                <div className="border border-slate-200 rounded-sm divide-y divide-slate-100">
+                  {multiAnalysis.sides.map((s) => (
+                    <div key={s.team} className="px-3 py-2.5 flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <TeamLogo team={s.team} size={18} />
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold text-slate-900 truncate">{s.team}</div>
+                          <div className="text-[11px] text-slate-500 tabular-nums">
+                            In {formatCurrency(s.receiving.consolidated_surplus)} &middot; Out {formatCurrency(s.sending.consolidated_surplus)}
+                          </div>
+                        </div>
+                      </div>
+                      <span
+                        className={`text-sm font-bold font-mono tabular-nums whitespace-nowrap shrink-0 ${
+                          s.net_surplus >= 0 ? 'text-gain' : 'text-loss'
+                        }`}
+                      >
+                        {fmtCompactM(s.net_surplus)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
               )}
+
+              {/* Collapsible Deal Details (Consolidation Math & Multi-Year Breakdown) */}
+              <button
+                type="button"
+                onClick={() => setMobileDealDetailsOpen((v) => !v)}
+                className="w-full h-10 px-3 rounded-sm border border-slate-200 bg-slate-50 hover:bg-slate-100 flex items-center justify-between text-xs font-semibold text-navy-700 transition-colors"
+              >
+                <span>{mobileDealDetailsOpen ? 'Hide Deal Details' : 'Deal Details (Consolidation & Breakdown)'}</span>
+                <span>{mobileDealDetailsOpen ? '▲' : '▼'}</span>
+              </button>
+
+              {mobileDealDetailsOpen && (
+                <div className="space-y-3">
+                  {!isThreeTeam && analysis && teamA && teamB && (
+                    <ValueDisplay
+                      analysis={analysis}
+                      team1Name={teamA.toUpperCase()}
+                      team2Name={teamB.toUpperCase()}
+                    />
+                  )}
+                  {isThreeTeam && multiAnalysis && (
+                    <MultiTeamValueDisplay analysis={multiAnalysis} />
+                  )}
+                </div>
+              )}
+
               <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-400">
                 <span>baseballvalues.com</span>
                 <button
                   type="button"
                   onClick={handleCopyLink}
-                  className="font-semibold text-navy-700 hover:underline"
+                  className="font-semibold text-navy-700 hover:underline py-1"
                 >
                   {copied ? 'Link Copied!' : 'Copy Share Link'}
                 </button>

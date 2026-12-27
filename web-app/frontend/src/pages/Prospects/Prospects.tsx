@@ -155,7 +155,7 @@ const ProspectsPage = () => {
                   onClick={() =>
                     updateParams({ type: undefined, pos: undefined, view: undefined, minPa: undefined, minIp: undefined, page: undefined })
                   }
-                  className={`px-3 py-1 rounded-sm text-xs font-semibold transition-colors ${
+                  className={`min-h-[34px] px-3 py-1.5 rounded-sm text-xs font-semibold transition-colors ${
                     playerType === 'all'
                       ? 'bg-navy-700 text-white'
                       : 'text-slate-600 hover:text-slate-900'
@@ -167,7 +167,7 @@ const ProspectsPage = () => {
                   onClick={() =>
                     updateParams({ type: 'hitter', pos: undefined, minIp: undefined, page: undefined })
                   }
-                  className={`px-3 py-1 rounded-sm text-xs font-semibold transition-colors ${
+                  className={`min-h-[34px] px-3 py-1.5 rounded-sm text-xs font-semibold transition-colors ${
                     playerType === 'hitter'
                       ? 'bg-navy-700 text-white'
                       : 'text-slate-600 hover:text-slate-900'
@@ -179,7 +179,7 @@ const ProspectsPage = () => {
                   onClick={() =>
                     updateParams({ type: 'pitcher', pos: undefined, minPa: undefined, page: undefined })
                   }
-                  className={`px-3 py-1 rounded-sm text-xs font-semibold transition-colors ${
+                  className={`min-h-[34px] px-3 py-1.5 rounded-sm text-xs font-semibold transition-colors ${
                     playerType === 'pitcher'
                       ? 'bg-navy-700 text-white'
                       : 'text-slate-600 hover:text-slate-900'

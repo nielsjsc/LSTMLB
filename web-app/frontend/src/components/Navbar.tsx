@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import PlayerSearch from './Search/PlayerSearch';
 import { FaBars, FaTimes } from 'react-icons/fa';
@@ -41,6 +41,11 @@ const Navbar = () => {
   const location = useLocation();
   const [mobileOpen, setMobileOpen] = useState(false);
 
+  // Auto-close mobile drawer on any route or query navigation
+  useEffect(() => {
+    setMobileOpen(false);
+  }, [location.pathname, location.search]);
+
   const checkActive = (to: string, prefix: string) => {
     if (to === '/trades') {
       return location.pathname === '/trades' || location.pathname.startsWith('/trades/');
@@ -53,7 +58,7 @@ const Navbar = () => {
       <div className="max-w-7xl mx-auto px-4 sm:px-6">
         <div className="flex items-center justify-between h-[54px]">
           {/* Brand Mark */}
-          <Link to="/" className="flex items-center gap-2 shrink-0 group">
+          <Link to="/" onClick={() => setMobileOpen(false)} className="flex items-center gap-2 shrink-0 group">
             <BrandMark />
             <span className="font-display text-[17px] font-extrabold tracking-tight text-white group-hover:opacity-90 transition-opacity">
               BaseballValues
