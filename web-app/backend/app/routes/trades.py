@@ -1521,6 +1521,107 @@ def _load_fa_stint_breaks() -> Tuple[Dict[int, List[Tuple[str, int, str]]], Dict
     return dict(by_id), dict(by_name)
 
 
+def _load_extension_stint_data() -> Tuple[
+    Dict[int, List[Tuple[str, str]]],
+    Dict[str, List[Tuple[str, str]]],
+    Dict[int, Dict[int, List[Tuple[str, float]]]],
+]:
+    """Load pre-FA extension events + full MLB season WAR by (mlbam_id, year) so Option A
+    (trade stints run continuously through pre-FA extensions, stopping only on departure
+    or Free Agency) restores extensions prematurely cut off by pre-extension control_through
+    (e.g., Mookie Betts, Fernando Tatis Jr., Yordan Alvarez, Ketel Marte, Chris Sale).
+    """
+    from collections import defaultdict as _dd
+    from pathlib import Path as _Path
+    from app.database import SessionLocal
+    from app.models.historical import HistoricalPlayer
+    from app.models.mlb_team_split import MlbTeamSplit as MLBTeamSplit
+
+    root = _Path(__file__).resolve().parents[4]
+    st_csv = root / "data" / "salary" / "spotrac_transactions.csv"
+    tvh_csv = root / "data" / "generated" / "value_by_year" / "trade_value_history.csv"
+
+    ext_by_id: Dict[int, List[Tuple[str, str]]] = _dd(list)
+    ext_by_name: Dict[str, List[Tuple[str, str]]] = _dd(list)
+
+    if st_csv.exists():
+        try:
+            with open(st_csv, "r", encoding="utf-8") as f:
+                for r in csv.DictReader(f):
+                    tt = (r.get("transaction_type") or "").strip().lower()
+                    desc = str(r.get("description") or "")
+                    if tt == "extension" or (tt == "signing" and "extension" in desc.lower()):
+                        nm = (r.get("player_name") or "").strip().lower()
+                        dt = str(r.get("date") or "").strip()
+                        tm = _norm_team_code(r.get("team"))
+                        if nm and len(dt) >= 7:
+                            ext_by_name[nm].append((dt, tm))
+        except Exception as exc:
+            logger.warning(f"Failed to read spotrac_transactions.csv for extensions: {exc}")
+
+    if tvh_csv.exists():
+        try:
+            with open(tvh_csv, "r", encoding="utf-8") as f:
+                for r in csv.DictReader(f):
+                    if (r.get("transaction_type") or "").strip().lower() != "extension":
+                        continue
+                    dt = str(r.get("date") or "").strip()
+                    if len(dt) < 7:
+                        continue
+                    mid_raw = r.get("mlbam_id")
+                    nm = (r.get("player_name") or "").strip().lower()
+                    if mid_raw and str(mid_raw).strip().isdigit():
+                        ext_by_id[int(mid_raw)].append((dt, ""))
+                    if nm:
+                        ext_by_name[nm].append((dt, ""))
+        except Exception as exc:
+            logger.warning(f"Failed to read trade_value_history.csv for extensions: {exc}")
+
+    # Load season-by-season (team, war) from HistoricalPlayer + MLBTeamSplit
+    war_by_id_yr: Dict[int, Dict[int, List[Tuple[str, float]]]] = _dd(lambda: _dd(list))
+    splits_by_id_yr: Dict[Tuple[int, int], Dict[str, float]] = _dd(dict)
+
+    db = SessionLocal()
+    try:
+        for mid, season, tm, war in db.query(
+            MLBTeamSplit.mlbam_id, MLBTeamSplit.season, MLBTeamSplit.team, MLBTeamSplit.war
+        ).filter(MLBTeamSplit.mlbam_id.isnot(None)).all():
+            tcode = _norm_team_code(tm)
+            if tcode:
+                splits_by_id_yr[(int(mid), int(season))][tcode] = (
+                    splits_by_id_yr[(int(mid), int(season))].get(tcode, 0.0) + float(war or 0.0)
+                )
+
+        for mid, bat_list, pit_list in db.query(
+            HistoricalPlayer.mlbam, HistoricalPlayer.batting, HistoricalPlayer.pitching
+        ).filter(HistoricalPlayer.mlbam.isnot(None)).all():
+            mid_i = int(mid)
+            yr_team_war: Dict[Tuple[int, str], float] = _dd(float)
+            for blob in (bat_list, pit_list):
+                if not blob:
+                    continue
+                for row in blob:
+                    yr_v = row.get("year") or row.get("season")
+                    tm_raw = str(row.get("team") or "").strip()
+                    if not yr_v or not tm_raw:
+                        continue
+                    yr_i = int(yr_v)
+                    if "/" in tm_raw or tm_raw.upper() in ("2TM", "3TM", "4TM", "TOT"):
+                        sp = splits_by_id_yr.get((mid_i, yr_i), {})
+                        for st_tm, st_w in sp.items():
+                            yr_team_war[(yr_i, st_tm)] = st_w
+                    else:
+                        yr_team_war[(yr_i, _norm_team_code(tm_raw))] += float(row.get("war") or 0.0)
+            for (yr_i, tcode), w_sum in yr_team_war.items():
+                war_by_id_yr[mid_i][yr_i].append((tcode, round(w_sum, 2)))
+    except Exception as exc:
+        logger.warning(f"Failed to load historical season WAR for extension restore: {exc}")
+    finally:
+        db.close()
+
+    return dict(ext_by_id), dict(ext_by_name), dict(war_by_id_yr)
+
+
 def _finalize_cumulative_and_stints(trades: List[Dict[str, Any]]) -> None:
     """
     1. Enforce strict acquiring-team stint boundaries across ALL trades, including
@@ -1542,6 +1643,8 @@ def _finalize_cumulative_and_stints(trades: List[Dict[str, Any]]) -> None:
     univ_sal = _load_universal_salary() or {}
     cash_overrides = _load_trade_cash_overrides()
     fa_breaks_by_id, fa_breaks_by_name = _load_fa_stint_breaks()
+    ext_by_id, ext_by_name, hist_war_by_id_yr = _load_extension_stint_data()
+    ext_restored_count = 0
     fa_trimmed_count = 0
     recomputed_sal_count = 0
     cash_applied_count = 0
@@ -1574,7 +1677,76 @@ def _finalize_cumulative_and_stints(trades: List[Dict[str, Any]]) -> None:
                 seasons_wt = int(player.get("seasons_with_team") or 0)
                 yearly_war = player.get("yearly_war") or []
 
-                # 0. Enforce post-trade Free Agency stint boundary (prevents same-team FA
+                # 0a. Option A: Restore continuous acquiring-club seasons under pre-FA extensions
+                #     that were prematurely truncated at the player's pre-extension control_through
+                #     (e.g., Mookie Betts 2021–2026+, Fernando Tatis Jr. 2025–2026+, Yordan Alvarez).
+                if mlb_int and to_tm and t_date_str and yearly_war and not player.get("still_on_team"):
+                    pname_lc_ext = (player.get("name") or "").strip().lower()
+                    max_cred_yr = max((int(yw.get("year") or 0) for yw in yearly_war), default=0)
+                    cand_exts = []
+                    if mlb_int in ext_by_id:
+                        cand_exts.extend(ext_by_id[mlb_int])
+                    if pname_lc_ext and pname_lc_ext in ext_by_name:
+                        cand_exts.extend(ext_by_name[pname_lc_ext])
+                    valid_exts = [
+                        e for e in cand_exts
+                        if e[0] >= t_date_str
+                        and int(e[0][:4]) <= max_cred_yr + 1
+                        and (not e[1] or e[1] == to_tm)
+                    ]
+                    if valid_exts and max_cred_yr > 0:
+                        id_hist = hist_war_by_id_yr.get(mlb_int, {})
+                        added_any = False
+                        y_cursor = max_cred_yr + 1
+                        while y_cursor <= CURRENT_YEAR:
+                            yr_entries = id_hist.get(y_cursor, [])
+                            tm_matches = [w for tm_c, w in yr_entries if tm_c == to_tm]
+                            if not tm_matches:
+                                # Allow a single full-season injury gap (0 MLB games anywhere) if
+                                # player returned to the exact same club the following year.
+                                if not yr_entries and (y_cursor + 1) <= CURRENT_YEAR and any(
+                                    tm_c == to_tm for tm_c, _ in id_hist.get(y_cursor + 1, [])
+                                ):
+                                    y_cursor += 1
+                                    continue
+                                break
+                            yearly_war = list(yearly_war) + [{"year": y_cursor, "war": round(sum(tm_matches), 1)}]
+                            added_any = True
+                            # Stop if player was traded away mid-season (played for another club in y_cursor)
+                            if any(tm_c != to_tm for tm_c, _ in yr_entries):
+                                break
+                            y_cursor += 1
+                        if added_any:
+                            player["yearly_war"] = yearly_war
+                            seasons_wt = len(yearly_war)
+                            player["seasons_with_team"] = seasons_wt
+                            player["war_with_team"] = round(
+                                sum(float(yw.get("war") or 0.0) for yw in yearly_war), 1
+                            )
+                            last_yr = max(int(yw["year"]) for yw in yearly_war if yw.get("year"))
+                            cur_tm_ext = _norm_team_code(proj.get("current_team")) if proj else ""
+                            if last_yr >= CURRENT_YEAR and cur_tm_ext == to_tm:
+                                player["still_on_team"] = True
+                                player["departure_year"] = None
+                                player["control_expired"] = False
+                                ctrl_thru = proj.get("control_through") if proj else None
+                                if ctrl_thru:
+                                    player["control_through"] = int(ctrl_thru)
+                                    player["years_control"] = proj.get("years_control")
+                                    actual_yrs_set = {int(yw["year"]) for yw in yearly_war if yw.get("year")}
+                                    fut = [
+                                        yw for yw in (proj.get("projected_yearly_war") or [])
+                                        if yw["year"] not in actual_yrs_set and yw["year"] <= int(ctrl_thru)
+                                    ]
+                                    if fut:
+                                        player["projected_yearly_war"] = fut
+                                        player["has_projection"] = True
+                            else:
+                                player["departure_year"] = last_yr
+                                player["control_through"] = last_yr
+                            ext_restored_count += 1
+
+                # 0b. Enforce post-trade Free Agency stint boundary (prevents same-team FA
                 #    re-signings like Cody Bellinger 2026–2030 from bleeding into a prior trade).
                 if t_date_str and (yearly_war or player.get("still_on_team")):
                     pname_lc = (player.get("name") or "").strip().lower()
@@ -1785,7 +1957,7 @@ def _finalize_cumulative_and_stints(trades: List[Dict[str, Any]]) -> None:
 
     logger.info(
         f"Finalized cumulative trade values for {cum_count:,} players "
-        f"({fa_trimmed_count:,} post-FA stints closed; "
+        f"({ext_restored_count:,} extended stints restored; {fa_trimmed_count:,} post-FA stints closed; "
         f"{recomputed_sal_count:,} trade salaries recomputed from universal_salary; "
         f"{cash_applied_count} curated cash overrides applied)"
     )
