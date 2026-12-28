@@ -569,6 +569,14 @@ class DataLoader:
                 return
 
             from app.routes.historical import _load_universal_salary, _salary_name_variants
+            import sys as _sys
+            _repo_root_str = str(Path(__file__).resolve().parents[4])
+            if _repo_root_str not in _sys.path:
+                _sys.path.insert(0, _repo_root_str)
+            from engine.valuation.realized_valuation import (
+                calculate_realized_production_value,
+                classify_pitcher_role,
+            )
 
             with open(json_path, "r") as f:
                 data = _json.load(f)
@@ -586,15 +594,34 @@ class DataLoader:
                 mlbam_int = int(mlbam_raw) if (mlbam_raw is not None and str(mlbam_raw).isdigit()) else None
                 career_salary_add = 0
 
+                bat_pa_by_yr = {
+                    int(b.get("year") or 0): float(b.get("pa") or 0.0)
+                    for b in pl.get("batting", [])
+                    if b.get("year")
+                }
+
                 for section in ("batting", "pitching"):
                     for s in pl.get(section, []):
-                        # Production value floors at $0 (negative WAR = $0 production, never negative $)
-                        if s.get("war_value") is not None and float(s.get("war_value") or 0) < 0:
-                            s["war_value"] = 0
+                        yr = int(s.get("year") or 0)
+                        w_val_f = float(s.get("war") or 0.0)
+                        if section == "batting":
+                            s["war_value"] = calculate_realized_production_value(
+                                war=w_val_f, year=yr, role="Batter"
+                            )
+                        else:
+                            ip_v = float(s.get("ip") or 0.0)
+                            is_mopup_pos = bat_pa_by_yr.get(yr, 0.0) >= 50.0 and ip_v < 15.0
+                            p_role = "Batter" if is_mopup_pos else classify_pitcher_role(s.get("gs"), s.get("g"))
+                            s["war_value"] = calculate_realized_production_value(
+                                war=w_val_f,
+                                year=yr,
+                                role=p_role,
+                                ip=None if is_mopup_pos else ip_v,
+                                fip=None if is_mopup_pos else s.get("fip"),
+                            )
                         if s.get("salary") and float(s.get("salary") or 0) > 0:
                             s["surplus"] = (s.get("war_value") or 0) - s["salary"]
                             continue
-                        yr = s.get("year", 0)
                         team = s.get("team", "")
                         sal = salary.get(("__mlbam__", mlbam_int, yr)) if mlbam_int else None
                         if sal is None:
@@ -783,9 +810,17 @@ class DataLoader:
             return
 
         from app.routes.historical import _load_universal_salary, _salary_name_variants
+        import sys as _sys
+        _repo_root_str = str(Path(__file__).resolve().parents[4])
+        if _repo_root_str not in _sys.path:
+            _sys.path.insert(0, _repo_root_str)
+        from engine.valuation.realized_valuation import (
+            calculate_realized_production_value,
+            classify_pitcher_role,
+        )
+
         salary_lookup = _load_universal_salary() or {}
         cur_min_salary = 780_000 if CURRENT_YEAR >= 2026 else 760_000
-        dollar_per_war = 8_500_000
 
         def _enrich_cur_entry(entry: dict, mlbam_id: int, player_name: str) -> None:
             team = str(entry.get("team") or "").strip()
@@ -803,7 +838,23 @@ class DataLoader:
             if sal is None or sal <= 0:
                 sal = cur_min_salary
             war_v = float(entry.get("war") or 0.0)
-            war_val = int(round(max(0.0, war_v) * dollar_per_war))
+            is_pit_row = "ip" in entry and entry.get("ip") is not None
+            if is_pit_row:
+                ip_v = float(entry.get("ip") or 0.0)
+                bat_pa_cur = float((bat_by_idfg.get(mlbam_id) or {}).get("pa") or 0.0)
+                is_mopup = bat_pa_cur >= 50.0 and ip_v < 15.0
+                p_role = "Batter" if is_mopup else classify_pitcher_role(entry.get("gs"), entry.get("g"))
+                war_val = calculate_realized_production_value(
+                    war=war_v,
+                    year=CURRENT_YEAR,
+                    role=p_role,
+                    ip=None if is_mopup else ip_v,
+                    fip=None if is_mopup else entry.get("fip"),
+                )
+            else:
+                war_val = calculate_realized_production_value(
+                    war=war_v, year=CURRENT_YEAR, role="Batter"
+                )
             entry["salary"] = int(sal)
             entry["war_value"] = war_val
             entry["surplus"] = int(war_val - int(sal))

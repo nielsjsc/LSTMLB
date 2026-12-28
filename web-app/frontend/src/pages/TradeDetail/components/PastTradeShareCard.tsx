@@ -107,8 +107,6 @@ function getPlayerSubline(p: TradePlayerDetail, isProjectedTrade: boolean): stri
   return parts.join(' · ');
 }
 
-const MAX_ROWS_PER_SIDE = 6;
-
 const PastTradeShareCard = forwardRef<HTMLDivElement, PastTradeShareCardProps>(
   ({ trade, sortedSides, cashReceiver }, ref) => {
     const isProjected = trade.evaluation_type === 'projected';
@@ -128,6 +126,7 @@ const PastTradeShareCard = forwardRef<HTMLDivElement, PastTradeShareCardProps>(
       1
     );
     const isCompactDeal = maxPlayersAnySide <= 3 && sortedSides.length <= 2;
+    const isLargeDeal = maxPlayersAnySide >= 6;
 
     const gridColsClass =
       sortedSides.length === 3
@@ -212,18 +211,6 @@ const PastTradeShareCard = forwardRef<HTMLDivElement, PastTradeShareCardProps>(
                 const bv = getPlayerDisplaySurplus(b, isProjected);
                 return bv - av || (b.war_with_team ?? 0) - (a.war_with_team ?? 0);
               });
-
-              const showRollup = sortedPlayers.length > MAX_ROWS_PER_SIDE;
-              const visiblePlayers = showRollup
-                ? sortedPlayers.slice(0, MAX_ROWS_PER_SIDE - 1)
-                : sortedPlayers;
-              const hiddenPlayers = showRollup
-                ? sortedPlayers.slice(MAX_ROWS_PER_SIDE - 1)
-                : [];
-              const hiddenSum = hiddenPlayers.reduce(
-                (acc, p) => acc + getPlayerDisplaySurplus(p, isProjected),
-                0
-              );
 
               const cashTransfers: Array<{
                 from_team: string;
@@ -313,26 +300,41 @@ const PastTradeShareCard = forwardRef<HTMLDivElement, PastTradeShareCardProps>(
 
                   {/* Player & Cash Rows (No Redundant Footer Row) */}
                   <div className="divide-y flex-1" style={{ borderColor: '#E2E8F0' }}>
-                    {visiblePlayers.map((p, idx) => {
+                    {sortedPlayers.map((p, idx) => {
                       const val = getPlayerDisplaySurplus(p, isProjected);
                       const valColor =
                         val > 50_000 ? '#0F172A' : val < -50_000 ? '#B91C1C' : '#64748B';
+                      const rowPad = isCompactDeal
+                        ? 'px-6 py-4'
+                        : isLargeDeal
+                        ? 'px-5 py-2.5'
+                        : 'px-5 py-3';
+                      const nameSize = isCompactDeal
+                        ? 'text-[19px]'
+                        : isLargeDeal
+                        ? 'text-[15.5px]'
+                        : 'text-[17px]';
+                      const subSize = isCompactDeal
+                        ? 'text-[13.5px]'
+                        : isLargeDeal
+                        ? 'text-[12px]'
+                        : 'text-[12.5px]';
                       return (
                         <div
                           key={`${p.mlb_id ?? idx}-${p.name}`}
-                          className={`${isCompactDeal ? 'px-6 py-4' : 'px-5 py-3'} flex items-center justify-between gap-4`}
+                          className={`${rowPad} flex items-center justify-between gap-4`}
                           style={{ backgroundColor: '#FFFFFF' }}
                         >
                           <div className="min-w-0">
                             <div
                               style={{ color: '#0F172A' }}
-                              className={`${isCompactDeal ? 'text-[19px]' : 'text-[17px]'} font-semibold leading-snug truncate`}
+                              className={`${nameSize} font-semibold leading-snug truncate`}
                             >
                               {p.name}
                             </div>
                             <div
                               style={{ color: '#64748B' }}
-                              className={`${isCompactDeal ? 'text-[13.5px]' : 'text-[12.5px]'} leading-snug mt-0.5 truncate`}
+                              className={`${subSize} leading-snug mt-0.5 truncate`}
                             >
                               {getPlayerSubline(p, isProjected)}
                             </div>
@@ -343,35 +345,13 @@ const PastTradeShareCard = forwardRef<HTMLDivElement, PastTradeShareCardProps>(
                               fontFamily: "'IBM Plex Mono', monospace",
                               fontVariantNumeric: 'tabular-nums',
                             }}
-                            className={`${isCompactDeal ? 'text-[19px]' : 'text-[17px]'} font-bold whitespace-nowrap shrink-0`}
+                            className={`${nameSize} font-bold whitespace-nowrap shrink-0`}
                           >
                             {fmtSignedDollars(val)}
                           </span>
                         </div>
                       );
                     })}
-
-                    {showRollup && hiddenPlayers.length > 0 && (
-                      <div
-                        className="px-5 py-2.5 flex items-center justify-between gap-3 text-[13px]"
-                        style={{ backgroundColor: '#F8FAFC', color: '#64748B' }}
-                      >
-                        <span className="font-medium">
-                          + {hiddenPlayers.length} additional{' '}
-                          {hiddenPlayers.length === 1 ? 'player' : 'players'}
-                        </span>
-                        <span
-                          style={{
-                            fontFamily: "'IBM Plex Mono', monospace",
-                            fontVariantNumeric: 'tabular-nums',
-                            color: '#475569',
-                          }}
-                          className="font-semibold whitespace-nowrap"
-                        >
-                          {fmtSignedDollars(hiddenSum)}
-                        </span>
-                      </div>
-                    )}
 
                     {cashTransfers.map((tr, i) => {
                       const isRec = tr.direction === 'received';

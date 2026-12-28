@@ -154,7 +154,12 @@ class TestSocialCalendarAndBuffer(unittest.TestCase):
             self.assertNotIn("https://", x_t)
             self.assertNotIn("?", x_t)
             self.assertNotIn("#", x_t)
-            self.assertTrue(x_t.endswith("."), f"X copy must end in period: {x_t!r}")
+            self.assertNotIn(" other", x_t.lower(), f"Must never emit 'and X others': {x_t!r}")
+            self.assertNotIn(" other", th_t.lower(), f"Must never emit 'and X others': {th_t!r}")
+            self.assertTrue(
+                "net surplus" in x_t or "Even trade" in x_t,
+                f"X copy must use roster verdict format: {x_t!r}",
+            )
             for bad in banned_phrases:
                 self.assertNotIn(bad, x_t.lower())
                 self.assertNotIn(bad, b_t.lower())
@@ -165,6 +170,61 @@ class TestSocialCalendarAndBuffer(unittest.TestCase):
             self.assertNotIn("?", th_t)
             self.assertNotIn("#", th_t)
             self.assertIn(f"https://baseballvalues.com/trades/{day['trade_id']}", th_t)
+
+        # Verify large 6-player side lists EVERY player in full on copy + card HTML (zero "+N" or "others")
+        from ops_studio.social.card_renderer import build_trade_card_html
+        big_trade = {
+            "trade_id": 642337,
+            "date": "2022-08-02",
+            "winner": "WSH",
+            "winner_name": "Washington Nationals",
+            "surplus_diff": 82_400_000,
+            "total_trade_war": 24.5,
+            "match_type": "featured",
+            "sides": [
+                {
+                    "team": "WSH",
+                    "team_name": "Washington Nationals",
+                    "total_surplus": 95_200_000,
+                    "total_war": 15.2,
+                    "n_players": 6,
+                    "headline_players": [
+                        {"name": "CJ Abrams"},
+                        {"name": "MacKenzie Gore"},
+                        {"name": "James Wood"},
+                        {"name": "Robert Hassell III"},
+                        {"name": "Jarlin Susana"},
+                        {"name": "Luke Voit"},
+                    ],
+                },
+                {
+                    "team": "SD",
+                    "team_name": "San Diego Padres",
+                    "total_surplus": 12_800_000,
+                    "total_war": 9.3,
+                    "n_players": 2,
+                    "headline_players": [
+                        {"name": "Juan Soto"},
+                        {"name": "Josh Bell"},
+                    ],
+                },
+            ],
+        }
+        big_copy = generate_social_copy(big_trade)
+        self.assertLessEqual(len(big_copy["x_text"]), 280)
+        self.assertLessEqual(len(big_copy["threads_text"]), 500)
+        for last in ("Abrams", "Gore", "Wood", "Hassell", "Susana", "Voit", "Soto", "Bell"):
+            self.assertIn(last, big_copy["x_text"])
+            self.assertIn(last, big_copy["threads_text"])
+        self.assertNotIn("other", big_copy["x_text"].lower())
+        big_html = build_trade_card_html(big_trade)
+        for full_name in (
+            "CJ Abrams", "MacKenzie Gore", "James Wood",
+            "Robert Hassell III", "Jarlin Susana", "Luke Voit",
+            "Juan Soto", "Josh Bell",
+        ):
+            self.assertIn(full_name, big_html)
+        self.assertNotIn("+3", big_html)
 
     def test_03_card_renderer_exact_1200x675_png_and_3team_alvarado(self):
         from ops_studio.social.card_renderer import build_trade_card_html

@@ -1636,9 +1636,18 @@ def _finalize_cumulative_and_stints(trades: List[Dict[str, Any]]) -> None:
        so PastTrades and TradeDetail display identical totals.
     """
     from datetime import date as _date
+    import sys as _sys
     from app.routes.historical import _load_universal_salary, _salary_name_variants
+    _repo_root_str = str(Path(__file__).resolve().parents[4])
+    if _repo_root_str not in _sys.path:
+        _sys.path.insert(0, _repo_root_str)
+    from engine.valuation.realized_valuation import (
+        calculate_trade_season_value,
+        load_historical_role_lookup,
+    )
 
     COVID_2020_FRAC = 60.0 / 162.0
+    role_lookup = load_historical_role_lookup()
     projections = _load_surplus_projections()
     univ_sal = _load_universal_salary() or {}
     cash_overrides = _load_trade_cash_overrides()
@@ -1795,13 +1804,26 @@ def _finalize_cumulative_and_stints(trades: List[Dict[str, Any]]) -> None:
                             player["forward_trade_value"] = 0
                             fa_trimmed_count += 1
 
-                # 1. Recompute realized WAR value with a strict $0 per-season floor
+                # 1. Recompute realized WAR value with historical-inflation-adjusted S-curve
+                #    (2020 60/162 schedule scaling + mid-season acquisition post_frac scaling, $0 floor)
                 if yearly_war:
-                    war_val = int(round(sum(
-                        max(0.0, float(yw.get("war") or 0.0)) * _DOLLAR_PER_WAR.get(int(yw.get("year") or CURRENT_YEAR), 8_500_000)
-                        for yw in yearly_war
-                        if yw.get("year")
-                    )))
+                    war_val = 0
+                    for yw in yearly_war:
+                        yr_v = yw.get("year")
+                        if not yr_v:
+                            continue
+                        yr_i = int(yr_v)
+                        w_i = float(yw.get("war") or 0.0)
+                        sf_i = float(post_frac) if (yr_i == trade_yr and post_frac is not None) else 1.0
+                        yv = calculate_trade_season_value(
+                            mlbam_id=mlb_int,
+                            year=yr_i,
+                            war=w_i,
+                            sched_frac=sf_i,
+                            role_lookup=role_lookup,
+                        )
+                        yw["war_value"] = yv
+                        war_val += yv
                 else:
                     war_val = max(0, int(round(player.get("war_value") or 0)))
                 player["war_value"] = war_val
@@ -2520,7 +2542,7 @@ def _format_featured_trade_payload(
             w = float((p.get("projected_war") if is_proj else p.get("war_with_team")) or 0.0)
             return (abs(surp), abs(w))
 
-        top_players = sorted(plist, key=_player_score, reverse=True)[:3]
+        top_players = sorted(plist, key=_player_score, reverse=True)
         headline_players = []
         for p in top_players:
             surp_v = p.get("projected_surplus") if is_proj else (p.get("surplus") if p.get("surplus") is not None else p.get("prospect_value"))

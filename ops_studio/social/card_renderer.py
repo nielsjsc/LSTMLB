@@ -78,15 +78,35 @@ def build_trade_card_html(trade: Dict[str, Any]) -> str:
         team_names = [s.get("team_name") or s.get("team") or "" for s in sides]
         headline = f"{team_names[0]} – {team_names[1]}" if len(team_names) == 2 else (team_names[0] if team_names else "MLB Trade Breakdown")
 
-    # Dynamic typography & spacing so 3-team and 4-team trades fit cleanly with zero clipping
-    canvas_pad = "38px 64px 34px 64px" if is_four else ("44px 68px 38px 68px" if is_multi else "52px 68px 44px 68px")
+    max_players = max(
+        (len(s.get("headline_players") or s.get("players_received") or []) for s in sides),
+        default=0,
+    )
+    # Dynamic typography & spacing so 3-team, 4-team, and 6+ player trades fit cleanly with zero clipping
+    canvas_pad = "38px 64px 34px 64px" if is_four else ("44px 68px 38px 68px" if is_multi else "48px 68px 42px 68px")
     headline_fs = 34 if is_four else (38 if is_multi else 42)
-    headline_pb = 14 if is_four else (18 if is_multi else 22)
-    row_pad_y = 14 if is_four else (19 if is_multi else 28)
-    logo_box = 42 if is_four else (46 if is_multi else 58)
-    logo_img = 38 if is_four else (42 if is_multi else 54)
+    headline_pb = 14 if is_four else (18 if is_multi else 20)
+    row_pad_y = (
+        12 if is_four else (
+            14 if (is_multi and max_players >= 4) else (
+                19 if is_multi else (20 if max_players >= 5 else 26)
+            )
+        )
+    )
+    logo_box = 42 if is_four else (46 if is_multi else 56)
+    logo_img = 38 if is_four else (42 if is_multi else 52)
     team_fs = 20 if is_four else (23 if is_multi else 26)
-    players_fs = 17 if is_four else (19 if is_multi else 22)
+    players_fs = (
+        15 if (is_four and max_players >= 4) else (
+            17 if is_four else (
+                16 if (is_multi and max_players >= 4) else (
+                    19 if is_multi else (
+                        18 if max_players >= 5 else (20 if max_players >= 4 else 22)
+                    )
+                )
+            )
+        )
+    )
     surp_fs = 24 if is_four else (27 if is_multi else 32)
     war_fs = 15 if is_four else (17 if is_multi else 19)
 
@@ -105,11 +125,9 @@ def build_trade_card_html(trade: Dict[str, Any]) -> str:
         else:
             logo_html = f'<div class="logo-fb">{html.escape(code[:3])}</div>'
 
-        plist = [p.get("name") for p in (side.get("headline_players") or [])[:3] if p.get("name")]
-        extra = int(side.get("n_players") or 0) - len(plist)
+        raw_plist = side.get("headline_players") or side.get("players_received") or []
+        plist = [p.get("name") for p in raw_plist if p.get("name")]
         players_text = ", ".join(plist) if plist else "—"
-        if extra > 0:
-            players_text = f"{players_text} +{extra}"
 
         cash_rec = float(side.get("cash_received") or 0.0)
         cash_sent = float(side.get("cash_sent") or 0.0)
@@ -277,10 +295,10 @@ def build_trade_card_html(trade: Dict[str, Any]) -> str:
   .players-line {{
     margin-top: 4px;
     font-size: {players_fs}px;
+    line-height: 1.32;
     color: #475569;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    white-space: normal;
+    overflow-wrap: break-word;
   }}
   .row-right {{
     text-align: right;
