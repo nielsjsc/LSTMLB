@@ -16,7 +16,11 @@ import { trackEvent } from '../../utils/analytics';
 import TeamPlayerList from './components/PlayerSelector/TeamPlayerList';
 import ValueDisplay from './components/TradeBreakdown/ValueDisplay';
 import MultiTeamValueDisplay from './components/TradeBreakdown/MultiTeamValueDisplay';
-import { domToBlob } from 'modern-screenshot';
+import {
+  copyShareCardOrDownload,
+  downloadShareCard,
+  shareOrDownloadMobileCard,
+} from '../../utils/shareCardExport';
 import TeamLogo from '../../components/TeamLogo';
 import TradeShareCard, { ShareCardColumnData } from './components/TradeShareCard';
 
@@ -736,72 +740,27 @@ const TradeAnalyzer = () => {
     return `baseballvalues-${codes.join('-') || 'trade'}.png`;
   };
 
-  const captureShareCardBlob = async (): Promise<Blob> => {
-    const node = shareCardRef.current;
-    if (!node) throw new Error('Share card is not mounted');
-    if (document.fonts?.ready) {
-      await document.fonts.ready;
-    }
-    const blob = await domToBlob(node, {
-      scale: 2,
-      backgroundColor: '#FFFFFF',
-    });
-    if (!blob) throw new Error('Failed to rasterize trade card');
-    return blob;
-  };
-
-  const triggerPngDownload = (blob: Blob) => {
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = getExportFilename();
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-  };
-
   const handleCopyCard = async () => {
-    if (!canExportCard || cardExportStatus === 'busy') return;
+    if (!canExportCard || cardExportStatus === 'busy' || !shareCardRef.current) return;
     setCardExportStatus('busy');
     try {
-      const canClipboardWrite =
-        typeof navigator !== 'undefined' &&
-        Boolean(navigator.clipboard?.write) &&
-        typeof ClipboardItem !== 'undefined';
-
-      if (canClipboardWrite) {
-        try {
-          // Pass Promise<Blob> directly to ClipboardItem so Safari preserves user-gesture context
-          const item = new ClipboardItem({
-            'image/png': captureShareCardBlob(),
-          });
-          await navigator.clipboard.write([item]);
-          trackEvent('share_or_export', { feature: 'trade_card_copy', page: 'trade_simulator' });
-          setCardExportStatus('copied');
-          setTimeout(() => setCardExportStatus('idle'), 2000);
-          return;
-        } catch {
-          // Fall through to PNG download if clipboard image write is blocked/unsupported
-        }
-      }
-
-      const blob = await captureShareCardBlob();
-      triggerPngDownload(blob);
-      trackEvent('share_or_export', { feature: 'trade_card_download', page: 'trade_simulator' });
-      setCardExportStatus('downloaded');
-      setTimeout(() => setCardExportStatus('idle'), 2200);
+      const outcome = await copyShareCardOrDownload(shareCardRef.current, getExportFilename());
+      trackEvent('share_or_export', {
+        feature: outcome === 'copied' ? 'trade_card_copy' : 'trade_card_download',
+        page: 'trade_simulator',
+      });
+      setCardExportStatus(outcome);
+      setTimeout(() => setCardExportStatus('idle'), 2000);
     } catch {
       setCardExportStatus('idle');
     }
   };
 
   const handleDownloadCard = async () => {
-    if (!canExportCard || cardExportStatus === 'busy') return;
+    if (!canExportCard || cardExportStatus === 'busy' || !shareCardRef.current) return;
     setCardExportStatus('busy');
     try {
-      const blob = await captureShareCardBlob();
-      triggerPngDownload(blob);
+      await downloadShareCard(shareCardRef.current, getExportFilename());
       trackEvent('share_or_export', { feature: 'trade_card_download', page: 'trade_simulator' });
       setCardExportStatus('downloaded');
       setTimeout(() => setCardExportStatus('idle'), 2000);
@@ -811,28 +770,22 @@ const TradeAnalyzer = () => {
   };
 
   const handleMobileShareCard = async () => {
-    if (!canExportCard || cardExportStatus === 'busy') return;
+    if (!canExportCard || cardExportStatus === 'busy' || !shareCardRef.current) return;
     setCardExportStatus('busy');
     try {
-      const blob = await captureShareCardBlob();
-      const pngFile = new File([blob], getExportFilename(), { type: 'image/png' });
-      if (
-        typeof navigator !== 'undefined' &&
-        typeof navigator.share === 'function' &&
-        navigator.canShare?.({ files: [pngFile] })
-      ) {
-        await navigator.share({
-          files: [pngFile],
-          title: 'BaseballValues Trade',
-        });
-        trackEvent('share_or_export', { feature: 'trade_card_share', page: 'trade_simulator' });
-        setCardExportStatus('idle');
-        return;
+      const outcome = await shareOrDownloadMobileCard(
+        shareCardRef.current,
+        getExportFilename(),
+        'BaseballValues Trade'
+      );
+      trackEvent('share_or_export', {
+        feature: outcome === 'shared' ? 'trade_card_share' : 'trade_card_download',
+        page: 'trade_simulator',
+      });
+      setCardExportStatus(outcome === 'downloaded' ? 'downloaded' : 'idle');
+      if (outcome === 'downloaded') {
+        setTimeout(() => setCardExportStatus('idle'), 2000);
       }
-      triggerPngDownload(blob);
-      trackEvent('share_or_export', { feature: 'trade_card_download', page: 'trade_simulator' });
-      setCardExportStatus('downloaded');
-      setTimeout(() => setCardExportStatus('idle'), 2000);
     } catch {
       setCardExportStatus('idle');
     }

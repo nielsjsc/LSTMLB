@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import {
   getPastTradeDetail,
@@ -7,6 +7,13 @@ import {
   TradePlayerDetail,
 } from '../../services/api';
 import TeamLogo from '../../components/TeamLogo';
+import { trackEvent } from '../../utils/analytics';
+import {
+  copyShareCardOrDownload,
+  downloadShareCard,
+  shareOrDownloadMobileCard,
+} from '../../utils/shareCardExport';
+import PastTradeShareCard from './components/PastTradeShareCard';
 
 const fmtDate = (d: string) => {
   const dt = new Date(d + 'T12:00:00');
@@ -952,6 +959,8 @@ export default function TradeDetail() {
   const [error, setError] = useState('');
   const [showAllBreakdowns, setShowAllBreakdowns] = useState(false);
   const [showFormulaTip, setShowFormulaTip] = useState(false);
+  const [cardExportStatus, setCardExportStatus] = useState<'idle' | 'busy' | 'copied' | 'downloaded'>('idle');
+  const shareCardRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (!tradeId) return;
@@ -1021,14 +1030,133 @@ export default function TradeDetail() {
     }
   }
 
+  const getExportFilename = () => {
+    const yr = trade.year || (trade.date ? trade.date.slice(0, 4) : 'trade');
+    const teamPart = sortedSides.map((s) => s.team.toUpperCase()).join('-') || String(trade.trade_id);
+    return `baseballvalues-trade-${yr}-${teamPart}.png`;
+  };
+
+  const handleCopyCard = async () => {
+    if (cardExportStatus === 'busy' || !shareCardRef.current) return;
+    setCardExportStatus('busy');
+    try {
+      const outcome = await copyShareCardOrDownload(shareCardRef.current, getExportFilename());
+      trackEvent('share_or_export', {
+        feature: outcome === 'copied' ? 'past_trade_card_copy' : 'past_trade_card_download',
+        page: 'past_trade_detail',
+        trade_id: trade.trade_id,
+      });
+      setCardExportStatus(outcome);
+      setTimeout(() => setCardExportStatus('idle'), 2000);
+    } catch {
+      setCardExportStatus('idle');
+    }
+  };
+
+  const handleDownloadCard = async () => {
+    if (cardExportStatus === 'busy' || !shareCardRef.current) return;
+    setCardExportStatus('busy');
+    try {
+      await downloadShareCard(shareCardRef.current, getExportFilename());
+      trackEvent('share_or_export', {
+        feature: 'past_trade_card_download',
+        page: 'past_trade_detail',
+        trade_id: trade.trade_id,
+      });
+      setCardExportStatus('downloaded');
+      setTimeout(() => setCardExportStatus('idle'), 2000);
+    } catch {
+      setCardExportStatus('idle');
+    }
+  };
+
+  const handleMobileShareCard = async () => {
+    if (cardExportStatus === 'busy' || !shareCardRef.current) return;
+    setCardExportStatus('busy');
+    try {
+      const outcome = await shareOrDownloadMobileCard(
+        shareCardRef.current,
+        getExportFilename(),
+        `${sortedSides.map((s) => s.team).join(' / ')} Trade (${trade.year})`
+      );
+      trackEvent('share_or_export', {
+        feature: outcome === 'shared' ? 'past_trade_card_share' : 'past_trade_card_download',
+        page: 'past_trade_detail',
+        trade_id: trade.trade_id,
+      });
+      setCardExportStatus(outcome === 'downloaded' ? 'downloaded' : 'idle');
+      if (outcome === 'downloaded') {
+        setTimeout(() => setCardExportStatus('idle'), 2000);
+      }
+    } catch {
+      setCardExportStatus('idle');
+    }
+  };
+
   return (
     <div className="max-w-6xl mx-auto px-4 sm:px-6 py-7">
-      <button
-        onClick={() => (window.history.length > 1 ? navigate(-1) : navigate('/trades'))}
-        className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 hover:text-ink mb-4 transition-colors"
-      >
-        <span>&larr;</span> Past Trades
-      </button>
+      <div className="flex items-center justify-between gap-3 mb-4">
+        <button
+          onClick={() => (window.history.length > 1 ? navigate(-1) : navigate('/trades'))}
+          className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 hover:text-ink transition-colors"
+        >
+          <span>&larr;</span> Past Trades
+        </button>
+
+        {/* Desktop Share Card Actions */}
+        <div className="hidden md:inline-flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={handleCopyCard}
+            disabled={cardExportStatus === 'busy'}
+            data-testid="past-trade-copy-card-btn"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-sm bg-navy-700 hover:bg-navy-800 disabled:opacity-60 text-xs font-semibold text-white transition-colors"
+          >
+            <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
+            </svg>
+            {cardExportStatus === 'busy'
+              ? 'Rendering…'
+              : cardExportStatus === 'copied'
+              ? 'Copied!'
+              : cardExportStatus === 'downloaded'
+              ? 'Downloaded PNG'
+              : 'Copy Card'}
+          </button>
+          <button
+            type="button"
+            onClick={handleDownloadCard}
+            disabled={cardExportStatus === 'busy'}
+            data-testid="past-trade-download-card-btn"
+            title="Download PNG Share Card"
+            aria-label="Download PNG Share Card"
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-sm border border-slate-300 bg-white hover:bg-slate-100 disabled:opacity-60 text-xs font-semibold text-slate-800 transition-colors"
+          >
+            <svg className="w-3.5 h-3.5 text-slate-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5 5m0 0l5-5m-5 5V3" />
+            </svg>
+            PNG
+          </button>
+        </div>
+
+        {/* Mobile Share Card Action */}
+        <button
+          type="button"
+          onClick={handleMobileShareCard}
+          disabled={cardExportStatus === 'busy'}
+          data-testid="past-trade-mobile-share-card-btn"
+          className="md:hidden inline-flex items-center gap-1.5 min-h-[38px] px-3 rounded-sm bg-navy-700 hover:bg-navy-800 disabled:opacity-60 text-xs font-semibold text-white transition-colors shrink-0"
+        >
+          <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+            <path strokeLinecap="round" strokeLinejoin="round" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
+          </svg>
+          {cardExportStatus === 'busy'
+            ? 'Rendering…'
+            : cardExportStatus === 'downloaded'
+            ? 'Saved PNG'
+            : 'Share Card'}
+        </button>
+      </div>
 
       {/* Editorial Ledger Header */}
       <div className="border-t-2 border-navy-700 pt-4 pb-5">
@@ -1181,6 +1309,19 @@ export default function TradeDetail() {
           Includes undisclosed cash considerations (excluded from net surplus).
         </p>
       )}
+
+      {/* OFF-SCREEN PRESENTATION-ONLY PAST TRADE SHARE CARD */}
+      <div
+        className="fixed -left-[9999px] top-0 pointer-events-none"
+        aria-hidden="true"
+      >
+        <PastTradeShareCard
+          ref={shareCardRef}
+          trade={trade}
+          sortedSides={sortedSides}
+          cashReceiver={cashReceiver}
+        />
+      </div>
     </div>
   );
 }

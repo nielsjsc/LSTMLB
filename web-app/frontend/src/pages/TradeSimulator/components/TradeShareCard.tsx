@@ -82,7 +82,7 @@ const TradeShareCard = forwardRef<HTMLDivElement, TradeShareCardProps>(
 
     // Compute verdict headline & fairness
     let verdictHeadline = 'Trade Summary';
-    let fairnessLabel = 'Fair';
+    let fairnessLabel = 'EVEN';
     let fairnessColor = '#047857';
     let fairnessBg = '#ECFDF5';
     let fairnessBorder = '#A7F3D0';
@@ -94,7 +94,7 @@ const TradeShareCard = forwardRef<HTMLDivElement, TradeShareCardProps>(
       const diff = aVal - bVal;
       const absDiff = Math.abs(diff);
 
-      if (absDiff < 1_500_000) {
+      if (absDiff <= 2_000_000) {
         verdictHeadline =
           absDiff < 100_000 ? 'Even Trade' : `Even Trade (±${formatCurrency(absDiff)})`;
       } else {
@@ -102,21 +102,31 @@ const TradeShareCard = forwardRef<HTMLDivElement, TradeShareCardProps>(
         verdictHeadline = `${getTeamShortName(winner.teamCode)} +${formatCurrency(absDiff)} Surplus Advantage`;
       }
 
-      if (absDiff < 5_000_000) {
-        fairnessLabel = 'Fair Deal';
+      const hi = Math.max(aVal, bVal);
+      const lo = Math.min(aVal, bVal);
+      const valRatio =
+        lo > 0 ? hi / lo : hi > 5_000_000 ? 3.0 : hi > 2_000_000 ? 1.8 : 1.0;
+
+      if (absDiff <= 2_000_000) {
+        fairnessLabel = 'EVEN';
         fairnessColor = '#047857';
         fairnessBg = '#ECFDF5';
         fairnessBorder = '#A7F3D0';
-      } else if (absDiff < 15_000_000) {
-        fairnessLabel = 'Slight Edge';
+      } else if (absDiff > 20_000_000 || valRatio >= 2.5) {
+        fairnessLabel = 'LOPSIDED';
+        fairnessColor = '#B91C1C';
+        fairnessBg = '#FEF2F2';
+        fairnessBorder = '#FECACA';
+      } else if (absDiff <= 8_000_000 && valRatio < 1.5) {
+        fairnessLabel = 'SLIGHT EDGE';
         fairnessColor = '#B45309';
         fairnessBg = '#FFFBEB';
         fairnessBorder = '#FDE68A';
       } else {
-        fairnessLabel = 'Uneven';
-        fairnessColor = '#B91C1C';
-        fairnessBg = '#FEF2F2';
-        fairnessBorder = '#FECACA';
+        fairnessLabel = 'CLEAR ADVANTAGE';
+        fairnessColor = '#C2410C';
+        fairnessBg = '#FFF7ED';
+        fairnessBorder = '#FED7AA';
       }
 
       const span = Math.max(Math.abs(aVal) + Math.abs(bVal), 1);
@@ -127,27 +137,32 @@ const TradeShareCard = forwardRef<HTMLDivElement, TradeShareCardProps>(
       const top = sorted[0];
       const maxSpread = Math.max(...columns.map((c) => Math.abs(c.netSurplus)));
 
-      if (maxSpread < 1_500_000) {
+      if (maxSpread <= 2_000_000) {
         verdictHeadline = 'Even 3-Team Trade';
       } else {
         verdictHeadline = `${getTeamShortName(top.teamCode)} ${formatSignedCurrency(top.netSurplus)} Net Surplus Leader`;
       }
 
-      if (maxSpread < 5_000_000) {
-        fairnessLabel = 'Fair Deal';
+      if (maxSpread <= 2_000_000) {
+        fairnessLabel = 'EVEN';
         fairnessColor = '#047857';
         fairnessBg = '#ECFDF5';
         fairnessBorder = '#A7F3D0';
-      } else if (maxSpread < 15_000_000) {
-        fairnessLabel = 'Slight Edge';
+      } else if (maxSpread > 20_000_000) {
+        fairnessLabel = 'LOPSIDED';
+        fairnessColor = '#B91C1C';
+        fairnessBg = '#FEF2F2';
+        fairnessBorder = '#FECACA';
+      } else if (maxSpread <= 8_000_000) {
+        fairnessLabel = 'SLIGHT EDGE';
         fairnessColor = '#B45309';
         fairnessBg = '#FFFBEB';
         fairnessBorder = '#FDE68A';
       } else {
-        fairnessLabel = 'Uneven';
-        fairnessColor = '#B91C1C';
-        fairnessBg = '#FEF2F2';
-        fairnessBorder = '#FECACA';
+        fairnessLabel = 'CLEAR ADVANTAGE';
+        fairnessColor = '#C2410C';
+        fairnessBg = '#FFF7ED';
+        fairnessBorder = '#FED7AA';
       }
     }
 
@@ -236,7 +251,7 @@ const TradeShareCard = forwardRef<HTMLDivElement, TradeShareCardProps>(
               )}
             </div>
 
-            <div className="flex flex-col items-end gap-2 shrink-0">
+            <div className="flex flex-col items-end gap-2.5 shrink-0">
               <span
                 style={{
                   color: fairnessColor,
@@ -244,7 +259,7 @@ const TradeShareCard = forwardRef<HTMLDivElement, TradeShareCardProps>(
                   border: `1px solid ${fairnessBorder}`,
                   letterSpacing: '0.06em',
                 }}
-                className="px-3 py-1 rounded text-[12px] font-bold uppercase"
+                className="px-3 py-1 rounded text-[12px] font-bold uppercase whitespace-nowrap shrink-0 leading-none"
               >
                 {fairnessLabel}
               </span>
@@ -252,13 +267,15 @@ const TradeShareCard = forwardRef<HTMLDivElement, TradeShareCardProps>(
               {!isThreeTeam && columns.length === 2 && (
                 <div className="w-[220px]">
                   <div
-                    className="h-2 w-full rounded-full overflow-hidden flex"
+                    className="h-2.5 w-full rounded-full overflow-hidden flex"
                     style={{ backgroundColor: '#E2E8F0' }}
                   >
                     <div
                       style={{
                         width: `${barLeftPct}%`,
                         backgroundColor: leftColor,
+                        borderRight: '2px solid #FFFFFF',
+                        boxSizing: 'border-box',
                       }}
                     />
                     <div
@@ -453,31 +470,56 @@ const TradeShareCard = forwardRef<HTMLDivElement, TradeShareCardProps>(
                     </div>
                   </div>
 
-                  {/* Column Footer Totals */}
-                  <div
-                    className="px-5 py-3 flex items-center justify-between gap-2 text-[12px]"
-                    style={{
-                      backgroundColor: '#F1F5F9',
-                      borderTop: '1px solid #E2E8F0',
-                    }}
-                  >
-                    <span style={{ color: '#475569' }} className="font-semibold">
-                      Total Value Received
-                    </span>
+                  {/* Explicit Package Consolidation Row + Column Footer Totals */}
+                  <div>
+                    {Math.abs(col.consolidationPenalty) >= 100_000 && (
+                      <div
+                        className="px-5 py-2 flex items-center justify-between gap-2 text-[12px]"
+                        style={{
+                          backgroundColor: '#F8FAFC',
+                          borderTop: '1px solid #E2E8F0',
+                        }}
+                      >
+                        <span style={{ color: '#64748B' }} className="font-medium">
+                          Package Consolidation
+                        </span>
+                        <span
+                          style={{
+                            color: '#92400E',
+                            fontFamily: "'IBM Plex Mono', monospace",
+                            fontVariantNumeric: 'tabular-nums',
+                          }}
+                          className="font-semibold whitespace-nowrap"
+                        >
+                          {formatSignedCurrency(col.consolidationPenalty)}
+                        </span>
+                      </div>
+                    )}
                     <div
-                      className="flex items-center gap-3 whitespace-nowrap"
+                      className="px-5 py-3 flex items-center justify-between gap-2 text-[12px]"
                       style={{
-                        fontFamily: "'IBM Plex Mono', monospace",
-                        fontVariantNumeric: 'tabular-nums',
+                        backgroundColor: '#F1F5F9',
+                        borderTop: '1px solid #E2E8F0',
                       }}
                     >
-                      <span style={{ color: '#0E1F3D' }} className="font-bold text-[13px]">
-                        {formatCurrency(col.totalReceived)}
+                      <span style={{ color: '#475569' }} className="font-semibold">
+                        Total Value Received
                       </span>
-                      <span style={{ color: '#94A3B8' }}>&middot;</span>
-                      <span style={{ color: netColor }} className="font-bold text-[13px]">
-                        Net {formatSignedCurrency(col.netSurplus)}
-                      </span>
+                      <div
+                        className="flex items-center gap-3 whitespace-nowrap"
+                        style={{
+                          fontFamily: "'IBM Plex Mono', monospace",
+                          fontVariantNumeric: 'tabular-nums',
+                        }}
+                      >
+                        <span style={{ color: '#0E1F3D' }} className="font-bold text-[13px]">
+                          {formatCurrency(col.totalReceived)}
+                        </span>
+                        <span style={{ color: '#94A3B8' }}>&middot;</span>
+                        <span style={{ color: netColor }} className="font-bold text-[13px]">
+                          Net {formatSignedCurrency(col.netSurplus)}
+                        </span>
+                      </div>
                     </div>
                   </div>
                 </div>
