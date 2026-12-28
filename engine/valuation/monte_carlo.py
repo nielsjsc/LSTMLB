@@ -1270,78 +1270,149 @@ def calculate_trade_values(
         z_perm_mix = shock_mix[:, :, None] * (ramp_vec[None, None, :] * pt_full[:, None, :])  # (N, M, T)
         z_perm = np.where(use_mix[:, :, None], z_perm_mix, z_perm_std)
 
-        # V3 Continuous Distributional Batter Permanent Offensive Talent Sampler:
-        # For Batters with V3 Model A (QR + HGBR) wRC+ distributions, completely replace
-        # legacy `upside_calibration.json` permanent dispersion AND the 3-regime FV>=55
-        # Boom/Bust mixture with exact Inverse-CDF wRC+ sampling + independent zero-mean
-        # permanent defensive uncertainty (0.35 * pt_full). SP/RP remain 100% untouched.
+        # V3 Calibrated Rate-Space Monte Carlo for Batters:
+        # Center the martingale directly on unclipped per-600-PA projected rate `mu_rate`
+        # (zero Newton-Raphson downward shift, zero `v3_viab` variance crush, unclipped realized WAR).
+        # - Pedigree-scaled right-tail rate variance keeps unranked 25-26yo AAAA depth bats
+        #   bounded (SD <= 0.90) while young former Top-100 / 45-50+ FV bats retain realistic upside.
+        # - Endogenous `pt_path(rate_sim)` anchors established regulars (`pt_base >= 0.85`) to
+        #   `pt_base` (preserving full-time PA like Kwan ~597 PA and <=1% drift on Top-10 stars),
+        #   while letting low-PA / bench / AAA players (`pt_base < 0.70`) expand naturally to
+        #   550-600 PA on breakout paths as the Y1 depth-chart anchor decays over Y2-Y3.
         from engine.projections.batter_spread import load_batter_v3_distributions, sample_v3_wrc_deviations
         v3_dist_map = load_batter_v3_distributions()
         has_v3 = np.array(
             [(role_codes[i] == 0) and (player_ids[i] in v3_dist_map) for i in range(N)],
             dtype=bool,
         )
+        v3_rate_sim_war: Optional[np.ndarray] = None
+        v3_idx_saved: Optional[np.ndarray] = None
         if has_v3.any():
             v3_idx = np.where(has_v3)[0]
+            v3_idx_saved = v3_idx
             q_v3_mat = np.vstack([v3_dist_map[player_ids[i]] for i in v3_idx])  # (n_v3, 7)
             u_v3 = rng.uniform(0.01, 0.99, size=(len(v3_idx), M))
             delta_wrc = sample_v3_wrc_deviations(q_v3_mat, u_v3)               # (n_v3, M), zero-mean
             pt_v3 = pt_full[v3_idx]                                            # (n_v3, T)
             pa_v3 = np.where(pa_mat[v3_idx] > 10.0, pa_mat[v3_idx], 600.0 * pt_v3)
+            pt_base_v3 = np.maximum(pa_v3 / 600.0, 0.15)                       # unclipped > 1.0 (Witt=1.12)
+            mu_rate_v3 = ref_war[v3_idx] / pt_base_v3                          # (n_v3, T) unclipped rate/600PA
+
             eta_def = rng.standard_normal((len(v3_idx), M))
             eta_def = eta_def - eta_def.mean(axis=1, keepdims=True)
+            raw_z_perm_rate = (delta_wrc / 100.0) * 0.117 * 600.0 / rpw + 0.35 * eta_def  # (n_v3, M)
 
-            # Minimal low-PA / low-WAR option-value floor strictly for Year-1 low-WAR batters
-            # (ref_war[:, 0] < 1.20): keep viab_gate 100% identical above 0.15 and for all
-            # established regulars/stars (exact $0.0K drift on stars including outer contract years).
-            low_war_yr1 = (ref_war[v3_idx, 0] < 1.20)[:, None]                 # (n_v3, 1)
-            v3_viab = np.where(
-                low_war_yr1,
-                np.maximum(viab_gate[v3_idx], 0.15),
-                viab_gate[v3_idx],
-            )                                                                  # (n_v3, T)
+            # Pedigree + age right-tail scaling for unproven (< 300 PA) OR low-WAR (< 1.0 WAR) batters:
+            # Prevents MLB-survivor V3 quantiles from turning unpedigreed 0.3 WAR AAAA backups
+            # (Millas, Tawa, Vilade, Brannigan, Tena) into $4M-$7M call options while preserving
+            # realistic breakout width for young former Top-100 / 50+ FV bats (Alcantara, Williams).
+            c_vol_v3 = career_vol_arr[v3_idx]                                  # (n_v3,)
+            age_v3 = base_age_arr[v3_idx]                                      # (n_v3,)
+            fv_v3 = peak_fv_arr[v3_idx]                                        # (n_v3,)
+            unp_w_v3 = np.clip((300.0 - c_vol_v3) / 200.0, 0.0, 1.0)           # 1.0 at <=100 PA, 0.0 at >=300 PA
+            yr_next_idx = min(1, T - 1)
+            is_prearb_next = st_codes[v3_idx, yr_next_idx] == _ST_PREARB
+            war_ref_v3 = np.maximum(ref_war[v3_idx, yr_ref_idx], 0.0)
+            low_war_v3 = np.where(
+                is_prearb_next,
+                np.clip((1.20 - war_ref_v3) / 0.45, 0.0, 1.0),
+                np.clip((1.00 - war_ref_v3) / 0.60, 0.0, 1.0),
+            )
+            taper_gate = np.maximum(unp_w_v3, low_war_v3)                      # (n_v3,)
+            is_pedigreed_young = (age_v3 <= 24.5) & (fv_v3 >= 50.0)
+            is_mid_pedigree = (age_v3 <= 24.5) & (fv_v3 >= 45.0)
+            target_right_mult = np.where(
+                is_pedigreed_young,
+                0.68,
+                np.where(is_mid_pedigree, 0.50, 0.25),
+            )
+            eff_right_mult = (1.0 - taper_gate) + taper_gate * target_right_mult
+            z_perm_rate = np.where(
+                raw_z_perm_rate > 0.0,
+                raw_z_perm_rate * eff_right_mult[:, None],
+                raw_z_perm_rate,
+            )
+            z_perm_rate = z_perm_rate - z_perm_rate.mean(axis=1, keepdims=True)
+            # Cap extreme unproven/low-WAR permanent rate SD (e.g. 1-AB AAAA bats like Brannigan SD=1.96 -> 0.50)
+            max_sd_cap = np.where(
+                is_pedigreed_young,
+                1.05,
+                np.where(is_mid_pedigree, 0.80, 0.50),
+            )
+            cur_sd = np.maximum(np.std(z_perm_rate, axis=1), 1e-6)
+            sd_scale = np.where(
+                taper_gate > 0.0,
+                np.minimum(1.0, (1.0 - taper_gate) + taper_gate * (max_sd_cap / cur_sd)),
+                1.0,
+            )
+            z_perm_rate = z_perm_rate * sd_scale[:, None]                      # (n_v3, M), zero-mean
 
-            # Modest martingale-safe endogenous upside PA gain strictly below 300 PA
-            # (smooth ramp: 1.0 at <=276 PA tapering linearly to 0.0 at >=300 PA, eliminating
-            # any binary discontinuity at 300 PA): apply empirical unproven low-FV right-tail
-            # taper on positive wRC+ draws, expand effective PA modestly on >1.75 WAR/600
-            # breakouts (cap 0.78), and zero-center before empirical Martingale location shift.
-            # Leaves >=300 PA bats (Suwinski, Lukes, all regulars/stars) bit-for-bit untouched.
-            low_pa_w = np.clip((0.50 - pt_v3[:, 0]) / 0.04, 0.0, 1.0)          # (n_v3,)
-            low_pa_player = low_pa_w > 0.0                                     # (n_v3,)
-            fv_up_v3 = ((1.0 - unproven_w[v3_idx]) + unproven_w[v3_idx] * fv_up_mult[v3_idx])[:, None]
-            fv_up_blend = (1.0 - low_pa_w[:, None]) + low_pa_w[:, None] * fv_up_v3
-            delta_wrc_eff = np.where(
-                low_pa_player[:, None] & (delta_wrc > 0.0),
-                delta_wrc * fv_up_blend,
-                delta_wrc,
+            # Rate-space transient AR(1) (constant full-600-PA rate volatility, zero 1/sqrt(pt) blowup);
+            # apply 0.50x transient taper strictly to unpedigreed low-WAR (<1.00 WAR) Pre-Arb
+            # AAAA depth bats so single-year noise doesn't turn 0.3-0.8 WAR fringe backups into $1M+
+            # call options, while leaving Arb players (Lukes, Mauricio) and pedigreed prospects untouched.
+            trans_amp_v3 = np.sqrt(1.0 - w_perm[v3_idx])                       # (n_v3,)
+            yr_next_idx = min(1, T - 1)
+            is_aaaa_transient = (
+                (~is_mid_pedigree)
+                & (st_codes[v3_idx, yr_next_idx] == _ST_PREARB)
+                & (ref_war[v3_idx, yr_next_idx] < 1.00)
             )
-            delta_bat_war = (delta_wrc_eff[:, :, None] / 100.0) * 0.117 * pa_v3[:, None, :] / rpw
-            z_def_perm = (0.35 * pt_v3[:, None, :]) * eta_def[:, :, None]
-            base_rate_600 = ref_war[v3_idx] / np.maximum(pt_v3, 0.10)          # (n_v3, T)
-            shock_rate_600 = np.clip(
-                (delta_wrc_eff[:, :, None] / 100.0) * 0.117 * 600.0 / rpw + 0.35 * eta_def[:, :, None],
-                -3.0,
-                2.8,
+            ar_taper = np.where(is_aaaa_transient, 0.50, 1.0)
+            base_bat_sig = float(mc_cfg.SIGMA_ESTABLISHED["Batter"]) * float(mc_cfg.SIGMA_ROOKIE_MULTIPLIER)
+            sig_ar_rate = np.broadcast_to((trans_amp_v3 * ar_taper * base_bat_sig)[:, None], (len(v3_idx), T))
+            z_ar1_rate = np.zeros((len(v3_idx), M, T), dtype=float)
+            z_ar1_rate[:, :, 0] = sig_ar_rate[:, 0][:, None] * eps[v3_idx, :, 0]
+            for t in range(1, T):
+                z_ar1_rate[:, :, t] = (
+                    rho * z_ar1_rate[:, :, t - 1]
+                    + sig_ar_rate[:, t][:, None] * innov_scale * eps[v3_idx, :, t]
+                )
+
+            perm_rate = mu_rate_v3[:, None, :] + z_perm_rate[:, :, None]       # (n_v3, M, T) permanent true talent
+            rate_sim = perm_rate + z_ar1_rate                                  # (n_v3, M, T)
+
+            # Endogenous playing-time allocation pt_path driven STRICTLY by permanent true talent
+            # (`perm_rate`, NOT single-year transient noise `z_ar1_rate`):
+            # - Established regulars (pt_base >= 0.85): anchor to pt_base (no PA drop on Kwan/stars),
+            #   contracting PA only on sustained permanent slumps (perm_rate < 0.0 in t >= 2).
+            # - Low-PA / bench / AAA (pt_base < 0.70, smoothly blended across [0.70, 0.85]):
+            #   blend pt_base with pt_skill(perm_rate) with decaying depth-chart anchor w_dc,
+            #   keeping a 0.25 w_dc floor in Y3+ for older (age >= 25) sub-replacement bats.
+            is_c_v3 = is_catcher_arr[v3_idx][:, None]                          # (n_v3, 1)
+            cap_v3 = np.where(is_c_v3, np.maximum(0.82, pt_base_v3), np.maximum(1.0, pt_base_v3))
+            pt_skill_raw = 0.18 + 0.82 / (1.0 + np.exp(-1.75 * (perm_rate - 1.15)))
+            pt_skill = np.clip(pt_skill_raw * cap_v3[:, None, :], 0.15, cap_v3[:, None, :])
+
+            reg_w = np.clip((pt_base_v3 - 0.70) / 0.15, 0.0, 1.0)              # 0 at <=0.70, 1 at >=0.85
+            is_older_sub = ((age_v3 >= 24.5) & (ref_war[v3_idx, yr_ref_idx] < 0.80))[:, None]  # (n_v3, 1)
+            w_dc_mat = np.zeros((len(v3_idx), T), dtype=float)
+            if T > 0:
+                w_dc_mat[:, 0] = 0.50
+            if T > 1:
+                w_dc_mat[:, 1] = np.where(is_older_sub[:, 0], 0.65, 0.50)
+            if T > 2:
+                w_dc_mat[:, 2] = np.where(is_older_sub[:, 0], 0.40, 0.20)
+            if T > 3:
+                w_dc_mat[:, 3:] = np.where(is_older_sub, 0.25, 0.0)
+            # Low-PA / part-time endogenous path
+            pt_low_pa = w_dc_mat[:, None, :] * pt_base_v3[:, None, :] + (1.0 - w_dc_mat[:, None, :]) * pt_skill
+            # Regular path: anchored to pt_base; contract only on sustained permanent slumps (t >= 2)
+            t_idx_vec = np.arange(T)[None, None, :]
+            deep_slump = (t_idx_vec >= 2) & (perm_rate < 0.0)
+            pt_reg = np.where(
+                deep_slump,
+                np.maximum(0.45, pt_base_v3[:, None, :] * 0.70),
+                pt_base_v3[:, None, :],
             )
-            rate_600 = base_rate_600[:, None, :] + shock_rate_600              # (n_v3, M, T)
-            low_pa_w_t = np.where(
-                low_pa_player[:, None],
-                np.clip((0.50 - pt_v3) / 0.04, 0.0, 1.0),
-                0.0,
-            )                                                                  # (n_v3, T)
-            pt_eff = np.where(
-                low_pa_w_t[:, None, :] > 0.0,
-                np.minimum(0.78, pt_v3[:, None, :] + 0.16 * np.maximum(0.0, rate_600 - 1.75)),
-                pt_v3[:, None, :],
-            )
-            pa_breakout_gain = low_pa_w_t[:, None, :] * (pt_eff - pt_v3[:, None, :]) * np.maximum(rate_600, 0.0)
-            z_raw_v3 = (delta_bat_war + z_def_perm) * v3_viab[:, None, :] + pa_breakout_gain
-            z_perm[v3_idx] = np.where(
-                low_pa_player[:, None, None],
-                z_raw_v3 - z_raw_v3.mean(axis=1, keepdims=True),
-                z_raw_v3,
-            )
+            pt_path_v3 = reg_w[:, None, :] * pt_reg + (1.0 - reg_w[:, None, :]) * pt_low_pa  # (n_v3, M, T)
+
+            # Unclipped realized WAR = rate_sim * pt_path_v3 (negative rates stay negative;
+            # SCURVE + Pre-Arb AAA optioning enforce the $0 economic floor).
+            v3_rate_sim_war = rate_sim * pt_path_v3                            # (n_v3, M, T)
+
+            # Store rate-space components scaled by pt_path_v3 for downstream t >= 2 conditioning
+            z_perm[v3_idx] = z_perm_rate[:, :, None] * pt_path_v3
             mix_prob[v3_idx] = 0.0
 
         # Exact variance of split-normal permanent draw + transient AR(1) component
@@ -1366,11 +1437,13 @@ def calculate_trade_values(
         for t in range(1, T):
             z_ar1[:, :, t] = rho * z_ar1[:, :, t - 1] + sigma_it[:, t][:, None] * innov_scale * eps[:, :, t]
 
-        z = z_perm + trans_amp * z_ar1
+        z_ar1_eff = trans_amp * z_ar1
+        trans_amp_1d = trans_amp[:, 0, 0]
+        z = z_perm + z_ar1_eff
 
-        # Exact empirical Martingale location shift via vectorized Newton-Raphson for
-        # non-Gaussian players (V3 Inverse-CDF batters & SP 3-regime mixture) so E[max(m+Z, 0)] == mu_+
-        non_gauss_mask = (mix_prob > 1e-6) | has_v3
+        # Exact empirical Martingale location shift via vectorized Newton-Raphson ONLY for
+        # non-Gaussian SP 3-regime mixture players (V3 batters are already exact rate-space martingales).
+        non_gauss_mask = mix_prob > 1e-6
         if non_gauss_mask.any():
             m_loc[non_gauss_mask] = _solve_empirical_martingale_location(
                 np.maximum(ref_war[non_gauss_mask], 0.0),
@@ -1378,7 +1451,14 @@ def calculate_trade_values(
                 m_loc[non_gauss_mask],
             )
             s_var[non_gauss_mask] = np.maximum(np.var(z[non_gauss_mask], axis=1), 1e-12)
+        if v3_rate_sim_war is not None and v3_idx_saved is not None:
+            m_loc[v3_idx_saved] = ref_war[v3_idx_saved]
+            z_ar1_eff[v3_idx_saved] = z_ar1_rate * pt_path_v3
+            z[v3_idx_saved] = v3_rate_sim_war - m_loc[v3_idx_saved][:, None, :]
+            s_var[v3_idx_saved] = np.maximum(np.var(v3_rate_sim_war, axis=1), 1e-12)
     else:
+        v3_rate_sim_war = None
+        v3_idx_saved = None
         # Fallback if upside_calibration.json is not present
         s_var = np.zeros((N, T), dtype=float)
         s_var[:, 0] = sigma_it[:, 0] ** 2
@@ -1390,18 +1470,28 @@ def calculate_trade_values(
         z[:, :, 0] = sigma_it[:, 0][:, None] * eps[:, :, 0]
         for t in range(1, T):
             z[:, :, t] = rho * z[:, :, t - 1] + sigma_it[:, t][:, None] * innov_scale * eps[:, :, t]
+        z_perm = np.zeros((N, M, T), dtype=float)
+        z_ar1_eff = z
+        trans_amp_1d = np.ones(N, dtype=float)
 
     sim_war = m_loc[:, None, :] + z
+    if v3_rate_sim_war is not None and v3_idx_saved is not None:
+        sim_war[v3_idx_saved] = v3_rate_sim_war
     s_rem_0 = sigma_it[:, 0] * np.sqrt(np.clip(rem_frac_arr, 0.0, 1.0))
     m_loc_0 = _solve_martingale_location(np.maximum(mu_war[:, 0], 0.0), s_rem_0)
     z_rem_0 = s_rem_0[:, None] * eps[:, :, 0]
     sim_war[:, :, 0] = np.where(rem_frac_arr[:, None] <= 1e-6, 0.0, m_loc_0[:, None] + z_rem_0)
+    # Keep V3 batter realized WAR unclipped (negative rates shrink naturally via low pt_path);
+    # non-V3 players keep existing non-negative clipping.
     eff_war = np.maximum(sim_war, 0.0)
+    if v3_rate_sim_war is not None and v3_idx_saved is not None:
+        eff_war[v3_idx_saved] = sim_war[v3_idx_saved]
     eff_war_pre_hazard = eff_war.copy()
 
-    # Endogenous pathwise playing-time / opportunity washout on non-guaranteed years (t >= 1):
-    # sub-regular non-guaranteed paths lose playing time; after 2 consecutive sub-threshold
-    # seasons, unproven / pre-arb players suffer clean terminal DFA/washout (0.0x permanently).
+    # Endogenous pathwise playing-time / opportunity washout on non-guaranteed years:
+    # in offseason ROS (rem_frac <= 0.02), t=0 is already complete so skip t=1 washout
+    # (no phantom 2026 noise draw) and begin washout cleanly at t=2 after 2027 outcomes.
+    is_offseason_i = rem_frac_arr <= 0.02  # (N,)
     opp_mult = np.ones((N, M, T), dtype=float)
     consec_sub = np.zeros((N, M), dtype=int)
     dfa_washed = np.zeros((N, M), dtype=bool)
@@ -1420,6 +1510,8 @@ def calculate_trade_values(
             eff_war_pre_hazard[:, :, 0],
         )
         sub_reg = prev_w < pt_war_thresh[:, None]
+        if t == 1 and is_offseason_i.any():
+            sub_reg = np.where(is_offseason_i[:, None], False, sub_reg)
         consec_sub = np.where(non_guar_t & sub_reg, consec_sub + 1, np.where(sub_reg, consec_sub, 0))
         # Terminal DFA / demotion washout (0.0x) after 2 consecutive sub-threshold seasons
         dfa_washed = dfa_washed | (non_guar_t & is_prearb_or_unproven & (consec_sub >= 2))
@@ -1427,6 +1519,8 @@ def calculate_trade_values(
         # bench/demotion PA decay (down to 0.35x, never terminal 0.0x) when simulated talent
         # collapses (prev_w < 0.50 WAR) so long signed-rookie deals don't carry zero-washout asymmetry.
         guar_collapse = (~non_guar_t) & (prev_w < 0.50)
+        if t == 1 and is_offseason_i.any():
+            guar_collapse = np.where(is_offseason_i[:, None], False, guar_collapse)
         next_opp = np.where(
             non_guar_t & sub_reg,
             np.maximum(0.35, opp_mult[:, :, t - 1] * decay_step),
@@ -1440,6 +1534,8 @@ def calculate_trade_values(
         strong_yr = (~dfa_washed) & (prev_raw_w >= (1.60 * pt_war_thresh[:, None]))
         next_opp = np.where(strong_yr, np.minimum(1.0, next_opp / 0.85), next_opp)
         next_opp = np.where(dfa_washed, 0.0, next_opp)
+        if t == 1 and is_offseason_i.any():
+            next_opp = np.where(is_offseason_i[:, None], 1.0, next_opp)
         opp_mult[:, :, t] = next_opp
         eff_war[:, :, t] = eff_war[:, :, t] * opp_mult[:, :, t]
 
@@ -1450,7 +1546,7 @@ def calculate_trade_values(
     sf_mat = np.ones((N, 1, T), dtype=float)
     sf_mat[:, 0, 0] = rem_frac_arr
     prod_val_pre_hazard = _hedonic_prod_val(
-        eff_war=eff_war_pre_hazard,
+        eff_war=np.maximum(eff_war_pre_hazard, 0.0),
         ref_war=ref_war[:, None, :],
         role_code=role_codes[:, None, None],
         econ_delta=econ_delta[:, None, :],
@@ -1467,7 +1563,7 @@ def calculate_trade_values(
         rp_ip=rp_ip_mat[:, None, :],
     )  # (N, M, T)
     prod_val = _hedonic_prod_val(
-        eff_war=eff_war,
+        eff_war=np.maximum(eff_war, 0.0),
         ref_war=ref_war[:, None, :],
         role_code=role_codes[:, None, None],
         econ_delta=econ_delta[:, None, :],
@@ -1501,12 +1597,55 @@ def calculate_trade_values(
         rp_ip=rp_ip_mat[:, 0:1],
     )  # (N, M)
 
+    # In offseason (rem_frac <= 0.02), avoid using phantom t=0 draw for prev_prod_val at t=1
+    if T > 1 and is_offseason_i.any():
+        full_prod_0 = np.where(
+            is_offseason_i[:, None],
+            prod_val[:, :, 1].mean(axis=1, keepdims=True),
+            full_prod_0,
+        )
+
+    # Pre-compute unconditional remaining-horizon option value V_{2+} (for t >= 2)
+    # so t=1 offseason tender decisions evaluate true continuation value E[surplus_1 + V_{2+}] >= 0.
+    fut_opt_value = np.zeros(N, dtype=float)
+    for tau in range(2, T):
+        st_tau = st_codes[:, tau]
+        non_fa_tau = st_tau != _ST_FA
+        if not non_fa_tau.any():
+            continue
+        e_prod_tau = prod_val[:, :, tau].mean(axis=1)
+        est_sal_tau = np.zeros(N, dtype=float)
+        m_pre_tau = st_tau == _ST_PREARB
+        est_sal_tau[m_pre_tau] = prearb_min_vec[tau]
+        m_sig_tau = np.isin(st_tau, [_ST_SIGNED, _ST_TEAM_OPT, _ST_PLAYER_OPT, _ST_MUTUAL_OPT])
+        est_sal_tau[m_sig_tau] = fixed_sal[m_sig_tau, tau]
+        for _ac, _ash in _CODE_TO_ARB_SHARE.items():
+            m_ac = st_tau == _ac
+            if m_ac.any():
+                fl_ac = arb_floor_by_code[_ac][m_ac, tau].copy()
+                if _ac in (_ST_ARB1, _ST_ARB2):
+                    is_bat_ac = role_codes[m_ac] == 0
+                    w_r_ac = np.clip((ref_war[m_ac, tau] - 0.60) / 1.00, 0.0, 1.0)
+                    lm_ac = 0.65 if _ac == _ST_ARB1 else 0.70
+                    fl_ac = np.where(is_bat_ac, fl_ac * (lm_ac + (1.0 - lm_ac) * w_r_ac), fl_ac)
+                est_sal_tau[m_ac] = np.maximum(fl_ac, e_prod_tau[m_ac] * _ash)
+        # Positive option surplus across paths (discounted)
+        path_surp_tau = np.maximum(0.0, prod_val[:, :, tau] - est_sal_tau[:, None]) * discount_mat[:, tau][:, None]
+        fut_opt_value += np.where(non_fa_tau, path_surp_tau.mean(axis=1), 0.0)
+
     # ── 2. Non-anticipative pathwise contract & option valuation ─────────────
     control_alive = np.broadcast_to(st_codes[:, 0:1] != _ST_FA, (N, M)).copy()
+    prearb_opts_used = np.zeros((N, M), dtype=int)
+    waiver_rng_draws = rng.random((N, M, T))
     npv_surplus = np.zeros((N, M), dtype=float)
     prev_arb_sal = np.zeros((N, M), dtype=float)
     prev_arb_share = np.zeros((N, M), dtype=float)
     prev_prod_val = np.zeros((N, M), dtype=float)
+
+    # 5-point Gauss-Hermite nodes/weights for exact E[SCURVE(W_t) | F_{t-1}]
+    _gh_nodes_raw, _gh_weights_raw = np.polynomial.hermite.hermgauss(5)
+    _gh_nodes = _gh_nodes_raw * math.sqrt(2.0)
+    _gh_weights = _gh_weights_raw / math.sqrt(math.pi)
 
     # Per-year (N, T) decomposition accumulators for exact Trade Value reconciliation
     alive_prob = np.zeros((N, T), dtype=float)
@@ -1524,43 +1663,69 @@ def calculate_trade_values(
 
         sf_t = rem_frac_arr[:, None] if t == 0 else 1.0
 
-        # Exact conditional expectation E[eff_war_t | F_{t-1}] before year t is played
+        # Exact conditional expected dollar value E[SCURVE(eff_war_t) | F_{t-1}] before year t:
+        # - At t=1 in offseason (rem_frac <= 0.02), use unconditional E[prod_val_1] (no phantom t=0 draw).
+        # - At t>=2 (or in-season t=1), condition on permanent talent z_perm (weight 1.0!) + rho*z_ar1_prev.
         if t == 0:
             z_prev = np.zeros((N, M), dtype=float)
             exp_war_t = np.broadcast_to(np.maximum(mu_war[:, 0:1], 0.0), (N, M)).copy()
+            exp_prod_t = _hedonic_prod_val(
+                eff_war=exp_war_t,
+                ref_war=ref_war[:, t:t + 1],
+                role_code=role_codes[:, None],
+                econ_delta=econ_delta[:, t:t + 1],
+                fip_gap_0=fip_gap_0[:, t:t + 1],
+                w_slot_full=w_slot_full[:, t:t + 1],
+                s_min_full=s_min_vec[t],
+                inflation=inflation_vec[t],
+                mkt_cfg=mkt_cfg,
+                sf=sf_t,
+                pit_share=pit_war_share[:, t:t + 1],
+                def_war=def_war_mat[:, t:t + 1],
+                is_catcher=is_catcher_arr[:, None],
+                rp_sp_w=rp_sp_w_mat[:, t:t + 1],
+                rp_ip=rp_ip_mat[:, t:t + 1],
+            )
         else:
             z_prev = z[:, :, t - 1]
-            cond_pos_w = _truncated_normal_pos_mean(
-                m_loc[:, t][:, None] + rho * z_prev,
-                (sigma_it[:, t] * innov_scale)[:, None],
-            )
-            exp_war_t = opp_mult[:, :, t] * cond_pos_w
-
-        exp_prod_t = _hedonic_prod_val(
-            eff_war=exp_war_t,
-            ref_war=ref_war[:, t:t + 1],
-            role_code=role_codes[:, None],
-            econ_delta=econ_delta[:, t:t + 1],
-            fip_gap_0=fip_gap_0[:, t:t + 1],
-            w_slot_full=w_slot_full[:, t:t + 1],
-            s_min_full=s_min_vec[t],
-            inflation=inflation_vec[t],
-            mkt_cfg=mkt_cfg,
-            sf=sf_t,
-            pit_share=pit_war_share[:, t:t + 1],
-            def_war=def_war_mat[:, t:t + 1],
-            is_catcher=is_catcher_arr[:, None],
-        )
+            mu_cond = m_loc[:, t][:, None] + z_perm[:, :, t] + rho * z_ar1_eff[:, :, t - 1]
+            sig_cond = (trans_amp_1d * sigma_it[:, t] * innov_scale)[:, None]
+            exp_prod_t = np.zeros((N, M), dtype=float)
+            for _gk, _gw in zip(_gh_nodes, _gh_weights):
+                w_k = opp_mult[:, :, t] * np.maximum(0.0, mu_cond + sig_cond * _gk)
+                exp_prod_t += float(_gw) * _hedonic_prod_val(
+                    eff_war=w_k,
+                    ref_war=ref_war[:, t:t + 1],
+                    role_code=role_codes[:, None],
+                    econ_delta=econ_delta[:, t:t + 1],
+                    fip_gap_0=fip_gap_0[:, t:t + 1],
+                    w_slot_full=w_slot_full[:, t:t + 1],
+                    s_min_full=s_min_vec[t],
+                    inflation=inflation_vec[t],
+                    mkt_cfg=mkt_cfg,
+                    sf=sf_t,
+                    pit_share=pit_war_share[:, t:t + 1],
+                    def_war=def_war_mat[:, t:t + 1],
+                    is_catcher=is_catcher_arr[:, None],
+                    rp_sp_w=rp_sp_w_mat[:, t:t + 1],
+                    rp_ip=rp_ip_mat[:, t:t + 1],
+                )
+            if t == 1 and is_offseason_i.any():
+                uncond_1 = prod_val[:, :, 1].mean(axis=1, keepdims=True)
+                exp_prod_t = np.where(is_offseason_i[:, None], uncond_1, exp_prod_t)
 
         sal_t = np.zeros((N, M), dtype=float)
         buyout_cost_t = np.zeros((N, M), dtype=float)
+        optioned_t = np.zeros((N, M), dtype=bool)
 
         # (a) Guaranteed Signed years
         m_signed = st_t == _ST_SIGNED
         if m_signed.any():
             sal_t[m_signed] = fixed_sal[m_signed, t][:, None]
 
-        # (b) Pre-Arb years: club tenders for 26-man roster iff expected production >= p_min
+        # (b) Pre-Arb years: active on 26-man roster iff E[SCURVE(WAR_t)] >= p_min;
+        # otherwise club can option player to AAA ($0 surplus, retains future Pre-Arb/Arb rights)
+        # up to capped optioned years (max 2 for age<=24.5, max 1 for age>=25) with waiver hazard.
         m_prearb = st_t == _ST_PREARB
         if m_prearb.any():
             n_pre = int(m_prearb.sum())
@@ -1571,18 +1736,58 @@ def calculate_trade_values(
                     fixed_sal[m_prearb, 0][:, None],
                     p_min[:, None],
                 )
-            else:
-                keep_pre = exp_prod_t[m_prearb] >= p_min[:, None]
+            elif t == 1 and is_offseason_i.any():
+                # In offseason (post-Nov-21), t=1 is the upcoming rostered season:
+                # keep Pre-Arb paths alive for t=1 (sub-hurdle bust paths are floored
+                # at $0 via AAA-option clipping in pv_net_clipped); apply capped AAA
+                # optioning + waiver hazard starting at t >= 2.
+                keep_pre_inseason = exp_prod_t[m_prearb] >= p_min[:, None]
+                keep_pre = np.where(is_offseason_i[m_prearb][:, None], True, keep_pre_inseason)
                 control_alive[m_prearb] = control_alive[m_prearb] & keep_pre
                 sal_t[m_prearb] = p_min[:, None]
+            else:
+                keep_pre = exp_prod_t[m_prearb] >= p_min[:, None]
+                age_pre = ages[m_prearb, t][:, None]
+                max_opts = np.where(age_pre <= 24.5, 2, 1)
+                has_future_ctrl = (
+                    (st_codes[m_prearb, t + 1:] != _ST_FA).any(axis=1)[:, None]
+                    if (t + 1 < T)
+                    else np.zeros((n_pre, 1), dtype=bool)
+                )
+                cvol_pre = career_vol_arr[m_prearb][:, None]
+                role_pre = role_codes[m_prearb][:, None]
+                has_svc = np.where(role_pre == 0, cvol_pre >= 50.0, cvol_pre >= 20.0)
+                p_waiver_loss = np.where(
+                    has_svc & (age_pre >= 24.0),
+                    np.clip((age_pre - 23.0) * 0.18, 0.0, 0.65),
+                    0.0,
+                )
+                survives_waiver = waiver_rng_draws[m_prearb, :, t] >= p_waiver_loss
+                can_option = (
+                    (~keep_pre)
+                    & control_alive[m_prearb]
+                    & has_future_ctrl
+                    & (~dfa_washed[m_prearb])
+                    & (prearb_opts_used[m_prearb] < max_opts)
+                    & survives_waiver
+                )
+                prearb_opts_used[m_prearb] = np.where(can_option, prearb_opts_used[m_prearb] + 1, prearb_opts_used[m_prearb])
+                optioned_t[m_prearb] = can_option
+                control_alive[m_prearb] = control_alive[m_prearb] & (keep_pre | can_option)
+                sal_t[m_prearb] = np.where(keep_pre, p_min[:, None], 0.0)
 
-        # (c) Arbitration years (Arb-1 .. Arb-4): dynamic salary + non-tender decision
+        # (c) Arbitration years (Arb-1 .. Arb-4): dynamic salary + continuation-value tender decision
         for arb_code in (_ST_ARB1, _ST_ARB2, _ST_ARB3, _ST_ARB4):
             m_arb = st_t == arb_code
             if not m_arb.any():
                 continue
             arb_share = _CODE_TO_ARB_SHARE[arb_code]
-            floor_sal = arb_floor_by_code[arb_code][m_arb, t]  # (n_arb,)
+            floor_sal = arb_floor_by_code[arb_code][m_arb, t].copy()  # (n_arb,)
+            if arb_code in (_ST_ARB1, _ST_ARB2):
+                is_bat_arb = (role_codes[m_arb] == 0)
+                w_ramp = np.clip((ref_war[m_arb, t] - 0.60) / 1.00, 0.0, 1.0)
+                low_mult = 0.65 if arb_code == _ST_ARB1 else 0.70
+                floor_sal = np.where(is_bat_arb, floor_sal * (low_mult + (1.0 - low_mult) * w_ramp), floor_sal)
 
             if t == 0:
                 r_f = rem_frac_arr[m_arb]
@@ -1616,7 +1821,13 @@ def calculate_trade_values(
                         prev_arb_sal[m_arb] * 0.80,
                     ),
                 )
-                tender = exp_prod_t[m_arb] >= proposed_arb
+                if t == 1:
+                    # In offseason (post-Nov-21 non-tender deadline), 40-man rostered Arb players
+                    # have already been tendered for t=1 (2027); non-tender optionality starts at t=2.
+                    tender_inseason = exp_prod_t[m_arb] >= proposed_arb
+                    tender = np.where(is_offseason_i[m_arb][:, None], True, tender_inseason)
+                else:
+                    tender = exp_prod_t[m_arb] >= proposed_arb
                 control_alive[m_arb] = control_alive[m_arb] & tender
                 sal_t[m_arb] = proposed_arb
 
@@ -1698,6 +1909,7 @@ def calculate_trade_values(
         renewable_prearb = (st_t == _ST_PREARB) & (fixed_sal[:, t] <= p_min_full_t * 1.35)
         sub_hurdle_prearb = renewable_prearb & (ref_war[:, t] < w_slot_full[:, t])
 
+        active_mlb_t = control_alive & (~optioned_t)
         pv_prod_t = prod_disc_t * prod_val[:, :, t]
         pv_sal_t = sal_disc_t * sal_t
         pv_net = pv_prod_t - pv_sal_t
@@ -1707,15 +1919,15 @@ def calculate_trade_values(
             np.where(renewable_prearb[:, None], np.maximum(-0.25 * pv_sal_t, pv_net), pv_net),
         )
         floor_lift_t = pv_net_clipped - pv_net
-        npv_surplus += np.where(control_alive, pv_net_clipped, 0.0) - sal_discount_mat[:, t][:, None] * buyout_cost_t
+        npv_surplus += np.where(active_mlb_t, pv_net_clipped, 0.0) - sal_discount_mat[:, t][:, None] * buyout_cost_t
 
         # Record exact per-year expected components (reconciles 100% with raw_mean)
-        alive_prob[:, t] = control_alive.mean(axis=1)
-        e_nom_pre_haz[:, t] = np.where(control_alive, prod_val_pre_hazard[:, :, t], 0.0).mean(axis=1)
-        e_nom_prod[:, t] = np.where(control_alive, prod_val[:, :, t], 0.0).mean(axis=1)
-        e_pv_prod[:, t] = np.where(control_alive, pv_prod_t, 0.0).mean(axis=1)
+        alive_prob[:, t] = active_mlb_t.mean(axis=1)
+        e_nom_pre_haz[:, t] = np.where(active_mlb_t, prod_val_pre_hazard[:, :, t], 0.0).mean(axis=1)
+        e_nom_prod[:, t] = np.where(active_mlb_t, prod_val[:, :, t], 0.0).mean(axis=1)
+        e_pv_prod[:, t] = np.where(active_mlb_t, pv_prod_t, 0.0).mean(axis=1)
         e_pv_sal[:, t] = (
-            np.where(control_alive, pv_sal_t - floor_lift_t, 0.0)
+            np.where(active_mlb_t, pv_sal_t - floor_lift_t, 0.0)
             + sal_discount_mat[:, t][:, None] * buyout_cost_t
         ).mean(axis=1)
 
@@ -1736,6 +1948,21 @@ def calculate_trade_values(
             prev_arb_sal = np.where(control_alive, sal_t, 0.0)
             prev_arb_share = np.where(control_alive, arb_share_t[:, None], 0.0)
             prev_prod_val = prod_val[:, :, t]
+
+    # Offseason t=1 continuation-value tender decision for non-guaranteed Arb players:
+    # Since t=0 has rem_frac <= 0.02 (~$0), npv_surplus.mean(axis=1) is the exact unconditional
+    # continuation value E[surplus_1 + V_2+]. If negative for an Arb-eligible player at t=1,
+    # the club non-tenders rather than locking in negative expected surplus (e.g. Jack Suwinski).
+    if T > 1 and is_offseason_i.any():
+        is_arb_t1 = np.isin(st_codes[:, 1], [_ST_ARB1, _ST_ARB2, _ST_ARB3, _ST_ARB4])
+        nontender_t1 = is_offseason_i & is_arb_t1 & (npv_surplus.mean(axis=1) < 0.0)
+        if nontender_t1.any():
+            npv_surplus[nontender_t1] = 0.0
+            alive_prob[nontender_t1, 1:] = 0.0
+            e_nom_pre_haz[nontender_t1, 1:] = 0.0
+            e_nom_prod[nontender_t1, 1:] = 0.0
+            e_pv_prod[nontender_t1, 1:] = 0.0
+            e_pv_sal[nontender_t1, 1:] = 0.0
 
     # ── 3. Certainty-Equivalent Risk Aversion + Cup-of-Coffee Debut Smoothing ─
     raw_mean = npv_surplus.mean(axis=1)

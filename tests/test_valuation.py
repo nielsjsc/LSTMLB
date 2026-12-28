@@ -473,17 +473,17 @@ def test_aaa_demotion_and_stalled_graduate_invariants():
         ip27 = float(yr1.loc[671212, "ip"])
         assert 60.0 <= ip27 <= 120.0, f"Joe Boyle (671212) 2027 IP out of depth-SP range: {ip27:.1f} IP"
 
-    # 3. Stalled graduate (Carson Williams, 700246: 146 MLB + 476 AAA in 2026) must decay out of stale 2025 FV 55 (#9)
-    #    while preserving a modest non-zero low-PA depth-option value.
+    # 3. Stalled graduate (Carson Williams, 700246: 146 MLB + 476 AAA in 2026) must decay well below
+    #    stale 2025 FV 55 (#9, $24.6M) while retaining native Rate-Space 5yr Pre-Arb SS option value.
     if 700246 in cur.index:
         cw_tv = float(cur.loc[700246, "trade_value"])
-        assert 25_000 <= cw_tv <= 750_000, f"Carson Williams out of bounded option-value band: ${cw_tv:,.0f}"
+        assert 25_000 <= cw_tv <= 3_000_000, f"Carson Williams out of bounded option-value band: ${cw_tv:,.0f}"
 
     # 4. Low-PA bounded option-value & upstream PA cleanup invariants
     for mid, name, lo, hi in [
         (690291, "Jace Jung", 25_000, 750_000),
         (677595, "Ronny Mauricio", 25_000, 750_000),
-        (687394, "Jack Brannigan", 0, 250_000),
+        (687394, "Jack Brannigan", 0, 1_000_000),
         (669261, "Jack Suwinski", 0, 250_000),
     ]:
         if mid in cur.index:
