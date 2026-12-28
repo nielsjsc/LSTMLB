@@ -16,7 +16,9 @@ import { trackEvent } from '../../utils/analytics';
 import TeamPlayerList from './components/PlayerSelector/TeamPlayerList';
 import ValueDisplay from './components/TradeBreakdown/ValueDisplay';
 import MultiTeamValueDisplay from './components/TradeBreakdown/MultiTeamValueDisplay';
+import { domToBlob } from 'modern-screenshot';
 import TeamLogo from '../../components/TeamLogo';
+import TradeShareCard, { ShareCardColumnData } from './components/TradeShareCard';
 
 const DIVISIONS = ['AL East', 'AL Central', 'AL West', 'NL East', 'NL Central', 'NL West'];
 
@@ -102,6 +104,8 @@ const TradeAnalyzer = () => {
   const [analysis, setAnalysis] = useState<TradeAnalysis | null>(null);
   const [multiAnalysis, setMultiAnalysis] = useState<MultiTeamTradeAnalysis | null>(null);
   const [copied, setCopied] = useState(false);
+  const [cardExportStatus, setCardExportStatus] = useState<'idle' | 'busy' | 'copied' | 'downloaded'>('idle');
+  const shareCardRef = useRef<HTMLDivElement | null>(null);
   const [quickPlayerQuery, setQuickPlayerQuery] = useState('');
   const [mobileAddSide, setMobileAddSide] = useState<SideKey | null>(null);
   const [mobileAddQuery, setMobileAddQuery] = useState('');
@@ -621,6 +625,219 @@ const TradeAnalyzer = () => {
     }
   };
 
+  const teamsSelectedForCard = isThreeTeam
+    ? Boolean(teamA && teamB && teamC)
+    : Boolean(teamA && teamB);
+  const totalCashForCard = isThreeTeam
+    ? cashAB + cashAC + cashBA + cashBC + cashCA + cashCB
+    : aCashM + bCashM;
+  const hasAssetsOrCashForCard =
+    teamAReceiving.length > 0 ||
+    teamBReceiving.length > 0 ||
+    teamCReceiving.length > 0 ||
+    totalCashForCard > 0;
+  const canExportCard = Boolean(
+    teamsSelectedForCard &&
+      hasAssetsOrCashForCard &&
+      !loading &&
+      ((!isThreeTeam && analysis && teamA && teamB) ||
+        (isThreeTeam && multiAnalysis && teamA && teamB && teamC))
+  );
+
+  const shareCardColumns = useMemo<ShareCardColumnData[]>(() => {
+    if (!isThreeTeam && analysis && teamA && teamB) {
+      const aTotal = analysis.side_a.consolidated_surplus;
+      const bTotal = analysis.side_b.consolidated_surplus;
+      return [
+        {
+          teamCode: teamA,
+          assets: teamAReceiving,
+          cashItems: aCashM > 0 ? [{ fromTeam: teamB, amountM: aCashM }] : [],
+          totalReceived: aTotal,
+          netSurplus: aTotal - bTotal,
+          consolidationPenalty: analysis.side_a.consolidation_penalty || 0,
+        },
+        {
+          teamCode: teamB,
+          assets: teamBReceiving,
+          cashItems: bCashM > 0 ? [{ fromTeam: teamA, amountM: bCashM }] : [],
+          totalReceived: bTotal,
+          netSurplus: bTotal - aTotal,
+          consolidationPenalty: analysis.side_b.consolidation_penalty || 0,
+        },
+      ];
+    }
+    if (isThreeTeam && multiAnalysis && teamA && teamB && teamC) {
+      const sideSpecs = [
+        {
+          code: teamA,
+          assets: teamAReceiving,
+          cash: [
+            ...(cashBA > 0 ? [{ fromTeam: teamB, amountM: cashBA }] : []),
+            ...(cashCA > 0 ? [{ fromTeam: teamC, amountM: cashCA }] : []),
+          ],
+        },
+        {
+          code: teamB,
+          assets: teamBReceiving,
+          cash: [
+            ...(cashAB > 0 ? [{ fromTeam: teamA, amountM: cashAB }] : []),
+            ...(cashCB > 0 ? [{ fromTeam: teamC, amountM: cashCB }] : []),
+          ],
+        },
+        {
+          code: teamC,
+          assets: teamCReceiving,
+          cash: [
+            ...(cashAC > 0 ? [{ fromTeam: teamA, amountM: cashAC }] : []),
+            ...(cashBC > 0 ? [{ fromTeam: teamB, amountM: cashBC }] : []),
+          ],
+        },
+      ];
+      return sideSpecs.map((spec) => {
+        const match = multiAnalysis.sides.find(
+          (s) => s.team.toLowerCase() === spec.code.toLowerCase()
+        );
+        return {
+          teamCode: spec.code,
+          assets: spec.assets,
+          cashItems: spec.cash,
+          totalReceived: match?.receiving.consolidated_surplus ?? 0,
+          netSurplus: match?.net_surplus ?? 0,
+          consolidationPenalty: match?.receiving.consolidation_penalty ?? 0,
+        };
+      });
+    }
+    return [];
+  }, [
+    isThreeTeam,
+    analysis,
+    multiAnalysis,
+    teamA,
+    teamB,
+    teamC,
+    teamAReceiving,
+    teamBReceiving,
+    teamCReceiving,
+    aCashM,
+    bCashM,
+    cashAB,
+    cashAC,
+    cashBA,
+    cashBC,
+    cashCA,
+    cashCB,
+  ]);
+
+  const getExportFilename = () => {
+    const codes = [teamA, teamB, isThreeTeam ? teamC : null]
+      .filter((c): c is string => Boolean(c))
+      .map((c) => c.toUpperCase());
+    return `baseballvalues-${codes.join('-') || 'trade'}.png`;
+  };
+
+  const captureShareCardBlob = async (): Promise<Blob> => {
+    const node = shareCardRef.current;
+    if (!node) throw new Error('Share card is not mounted');
+    if (document.fonts?.ready) {
+      await document.fonts.ready;
+    }
+    const blob = await domToBlob(node, {
+      scale: 2,
+      backgroundColor: '#FFFFFF',
+    });
+    if (!blob) throw new Error('Failed to rasterize trade card');
+    return blob;
+  };
+
+  const triggerPngDownload = (blob: Blob) => {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = getExportFilename();
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
+  const handleCopyCard = async () => {
+    if (!canExportCard || cardExportStatus === 'busy') return;
+    setCardExportStatus('busy');
+    try {
+      const canClipboardWrite =
+        typeof navigator !== 'undefined' &&
+        Boolean(navigator.clipboard?.write) &&
+        typeof ClipboardItem !== 'undefined';
+
+      if (canClipboardWrite) {
+        try {
+          // Pass Promise<Blob> directly to ClipboardItem so Safari preserves user-gesture context
+          const item = new ClipboardItem({
+            'image/png': captureShareCardBlob(),
+          });
+          await navigator.clipboard.write([item]);
+          trackEvent('share_or_export', { feature: 'trade_card_copy', page: 'trade_simulator' });
+          setCardExportStatus('copied');
+          setTimeout(() => setCardExportStatus('idle'), 2000);
+          return;
+        } catch {
+          // Fall through to PNG download if clipboard image write is blocked/unsupported
+        }
+      }
+
+      const blob = await captureShareCardBlob();
+      triggerPngDownload(blob);
+      trackEvent('share_or_export', { feature: 'trade_card_download', page: 'trade_simulator' });
+      setCardExportStatus('downloaded');
+      setTimeout(() => setCardExportStatus('idle'), 2200);
+    } catch {
+      setCardExportStatus('idle');
+    }
+  };
+
+  const handleDownloadCard = async () => {
+    if (!canExportCard || cardExportStatus === 'busy') return;
+    setCardExportStatus('busy');
+    try {
+      const blob = await captureShareCardBlob();
+      triggerPngDownload(blob);
+      trackEvent('share_or_export', { feature: 'trade_card_download', page: 'trade_simulator' });
+      setCardExportStatus('downloaded');
+      setTimeout(() => setCardExportStatus('idle'), 2000);
+    } catch {
+      setCardExportStatus('idle');
+    }
+  };
+
+  const handleMobileShareCard = async () => {
+    if (!canExportCard || cardExportStatus === 'busy') return;
+    setCardExportStatus('busy');
+    try {
+      const blob = await captureShareCardBlob();
+      const pngFile = new File([blob], getExportFilename(), { type: 'image/png' });
+      if (
+        typeof navigator !== 'undefined' &&
+        typeof navigator.share === 'function' &&
+        navigator.canShare?.({ files: [pngFile] })
+      ) {
+        await navigator.share({
+          files: [pngFile],
+          title: 'BaseballValues Trade',
+        });
+        trackEvent('share_or_export', { feature: 'trade_card_share', page: 'trade_simulator' });
+        setCardExportStatus('idle');
+        return;
+      }
+      triggerPngDownload(blob);
+      trackEvent('share_or_export', { feature: 'trade_card_download', page: 'trade_simulator' });
+      setCardExportStatus('downloaded');
+      setTimeout(() => setCardExportStatus('idle'), 2000);
+    } catch {
+      setCardExportStatus('idle');
+    }
+  };
+
   const renderTeamSelector = (
     side: SideKey,
     team: string | null,
@@ -1117,6 +1334,43 @@ const TradeAnalyzer = () => {
               </button>
             </div>
 
+            {canExportCard && (
+              <div className="inline-flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={handleCopyCard}
+                  disabled={cardExportStatus === 'busy'}
+                  data-testid="copy-share-card-btn"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-sm bg-navy-700 hover:bg-navy-800 disabled:opacity-60 text-xs font-semibold text-white transition-colors"
+                >
+                  <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
+                  </svg>
+                  {cardExportStatus === 'busy'
+                    ? 'Rendering…'
+                    : cardExportStatus === 'copied'
+                    ? 'Copied!'
+                    : cardExportStatus === 'downloaded'
+                    ? 'Downloaded PNG'
+                    : 'Copy Card'}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleDownloadCard}
+                  disabled={cardExportStatus === 'busy'}
+                  data-testid="download-share-card-btn"
+                  title="Download PNG Share Card"
+                  aria-label="Download PNG Share Card"
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-sm border border-slate-300 bg-white hover:bg-slate-100 disabled:opacity-60 text-xs font-semibold text-slate-800 transition-colors"
+                >
+                  <svg className="w-3.5 h-3.5 text-slate-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5 5m0 0l5-5m-5 5V3" />
+                  </svg>
+                  PNG
+                </button>
+              </div>
+            )}
+
             {allTeamsReady && hasAssets && (
               <button
                 onClick={handleCopyLink}
@@ -1324,15 +1578,21 @@ const TradeAnalyzer = () => {
               <div className="flex items-center gap-1.5 shrink-0">
                 <button
                   type="button"
-                  onClick={handleCopyLink}
-                  className="h-[38px] px-2.5 rounded-sm border border-white/25 bg-white/5 hover:bg-white/15 text-xs font-semibold text-white transition-colors"
+                  onClick={handleMobileShareCard}
+                  disabled={!canExportCard || cardExportStatus === 'busy'}
+                  data-testid="mobile-share-card-btn"
+                  className="min-h-[38px] px-2.5 rounded-sm border border-white/25 bg-white/10 hover:bg-white/20 disabled:opacity-50 text-xs font-semibold text-white transition-colors whitespace-nowrap"
                 >
-                  {copied ? 'Copied' : 'Share'}
+                  {cardExportStatus === 'busy'
+                    ? '…'
+                    : cardExportStatus === 'downloaded'
+                    ? 'Saved'
+                    : 'Share Card'}
                 </button>
                 <button
                   type="button"
                   onClick={() => setMobileVerdictOpen(true)}
-                  className="h-[38px] px-3 rounded-sm bg-brand-500 hover:bg-brand-600 text-xs font-semibold text-white transition-colors"
+                  className="min-h-[38px] px-3 rounded-sm bg-brand-500 hover:bg-brand-600 text-xs font-semibold text-white transition-colors whitespace-nowrap"
                 >
                   Details &#9650;
                 </button>
@@ -1711,6 +1971,22 @@ const TradeAnalyzer = () => {
           </>
         )}
       </div>
+
+      {/* OFF-SCREEN PRESENTATION-ONLY SHARE CARD FOR PNG EXPORT */}
+      {canExportCard && shareCardColumns.length >= 2 && (
+        <div
+          className="fixed -left-[9999px] top-0 pointer-events-none"
+          aria-hidden="true"
+        >
+          <TradeShareCard
+            ref={shareCardRef}
+            isThreeTeam={isThreeTeam}
+            columns={shareCardColumns}
+            analysis={analysis}
+            multiAnalysis={multiAnalysis}
+          />
+        </div>
+      )}
     </div>
   );
 };

@@ -12,6 +12,7 @@
     "dependencies": {
         "@react-spring/web": "^9.7.5",
         "@tanstack/react-query": "^5.90.21",
+        "modern-screenshot": "^4.7.0",
         "react": "^18.2.0",
         "react-dom": "^18.2.0",
         "react-icons": "^5.4.0",
