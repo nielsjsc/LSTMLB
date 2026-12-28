@@ -312,9 +312,20 @@ def analyze_contract_options(df: pd.DataFrame, current_year: Optional[int] = Non
 
     result["probable_fa_year"] = result["fa_year"]
 
+    games_map_opt: dict[str, int] = {}
+    if current_year == CURRENT_YEAR:
+        try:
+            from engine.valuation.pipelines.ros import fetch_team_games_played, _team_remaining_fraction
+            games_map_opt = fetch_team_games_played(current_year)
+        except Exception:
+            games_map_opt = {}
+
+    is_offseason_all = bool(games_map_opt) and all(v >= 160 for v in games_map_opt.values())
+    min_opt_yr = (current_year + 1) if is_offseason_all else current_year
+
     option_types = {"Player Option", "Team Option", "Mutual Option", "Vesting Option", "Opt-Out"}
     option_min = (
-        result.loc[result[status_col].isin(option_types) & (result["Year"] >= current_year)]
+        result.loc[result[status_col].isin(option_types) & (result["Year"] >= min_opt_yr)]
         .groupby("mlbam_id")["Year"]
         .min()
         .rename("earliest_fa_year")
@@ -330,8 +341,19 @@ def analyze_contract_options(df: pd.DataFrame, current_year: Optional[int] = Non
             continue
         probable_fa = pdata["fa_year"].iloc[0]
 
+        team_p = str(pdata["Team"].iloc[0] if "Team" in pdata.columns else "FA").strip()
+        rem_frac_p = 1.0
+        if games_map_opt:
+            try:
+                from engine.valuation.pipelines.ros import _team_remaining_fraction
+                rem_frac_p = float(_team_remaining_fraction(team_p, games_map_opt))
+            except Exception:
+                rem_frac_p = 1.0
+
         for _, row in pdata[pdata[status_col].isin(option_types)].iterrows():
             yr = int(row["Year"])
+            if yr == current_year and rem_frac_p <= 0.02:
+                continue
             if yr >= probable_fa:
                 break
             st = row[status_col]
@@ -646,6 +668,7 @@ def calculate_trade_values(
     age_list = []
     status_list = []
     fixed_sal_list = []
+    fixed_buyout_list = []
     full_sal_0_list: list[float] = []
     raw_prod_list = []
     pt_share_list = []
@@ -709,6 +732,7 @@ def calculate_trade_values(
         ages = np.zeros(T, dtype=float)
         st_codes = np.zeros(T, dtype=int)  # default _ST_FA = 0
         f_sal = np.zeros(T, dtype=float)
+        f_buyout = np.full(T, np.nan, dtype=float)
         full_sal_0_val = 0.0
         raw_p = np.zeros(T, dtype=float)
         pt_sh = np.ones(T, dtype=float)
@@ -788,6 +812,9 @@ def calculate_trade_values(
 
             s_val = r.get(sal_col, np.nan)
             f_sal[t_idx] = 0.0 if pd.isna(s_val) else float(s_val)
+            bo_val = r.get("Option_Buyout", r.get("option_buyout", np.nan))
+            if pd.notna(bo_val):
+                f_buyout[t_idx] = float(bo_val)
             if t_idx == 0:
                 pay_v = r.get("Payroll", np.nan)
                 if pd.notna(spot_v) and float(spot_v) > 0:
@@ -937,6 +964,7 @@ def calculate_trade_values(
         age_list.append(ages)
         status_list.append(st_codes)
         fixed_sal_list.append(f_sal)
+        fixed_buyout_list.append(f_buyout)
         full_sal_0_list.append(full_sal_0_val)
         raw_prod_list.append(raw_p)
         pt_share_list.append(pt_sh)
@@ -965,6 +993,7 @@ def calculate_trade_values(
     ages = np.vstack(age_list)               # (N, T)
     st_codes = np.vstack(status_list)        # (N, T)
     fixed_sal = np.vstack(fixed_sal_list)    # (N, T)
+    fixed_buyout = np.vstack(fixed_buyout_list)  # (N, T)
     full_sal_0 = np.array(full_sal_0_list, dtype=float)  # (N,)
     raw_prod_arr = np.vstack(raw_prod_list)  # (N, T)
     pt_share = np.vstack(pt_share_list)      # (N, T)
@@ -1596,10 +1625,15 @@ def calculate_trade_values(
         if m_opt.any():
             opt_indices = np.where(m_opt)[0]
             for idx_i in opt_indices:
+                # In offseason ROS (rem_frac <= 0.02, i.e. season complete including 161-game clubs),
+                # t == 0 is already finished; never evaluate an expired prior-year option or kill a newly signed t >= 1 deal.
+                if t == 0 and rem_frac_arr[idx_i] <= 0.02:
+                    continue
                 code_i = st_t[idx_i]
                 opt_sal = fixed_sal[idx_i, t]
+                exp_bo = fixed_buyout[idx_i, t]
                 if code_i == _ST_TEAM_OPT:
-                    buyout = opt_sal * mc_cfg.OPTION_BUYOUT_FRACTION
+                    buyout = float(exp_bo) if np.isfinite(exp_bo) else (opt_sal * mc_cfg.OPTION_BUYOUT_FRACTION)
                     exercise = (exp_prod_t[idx_i] - opt_sal) >= -buyout
                     declined_now = control_alive[idx_i] & (~exercise)
                     buyout_cost_t[idx_i, declined_now] = buyout
@@ -1646,7 +1680,7 @@ def calculate_trade_values(
                     control_alive[idx_i] = control_alive[idx_i] & player_stays
                     sal_t[idx_i] = opt_sal
                 elif code_i == _ST_MUTUAL_OPT:
-                    buyout = opt_sal * mc_cfg.OPTION_BUYOUT_FRACTION * 0.5
+                    buyout = float(exp_bo) if np.isfinite(exp_bo) else (opt_sal * mc_cfg.OPTION_BUYOUT_FRACTION * 0.5)
                     both_agree = (exp_prod_t[idx_i] >= opt_sal * 0.95) & (exp_prod_t[idx_i] <= opt_sal * 1.15)
                     declined_now = control_alive[idx_i] & (~both_agree)
                     buyout_cost_t[idx_i, declined_now] = buyout
@@ -1983,6 +2017,14 @@ def calculate_trade_values(
     result.loc[active_mc_mask, "tv_discount_adj"] = result.loc[active_mc_mask, "_disc_adj"]
     result.loc[active_mc_mask, "tv_risk_adj"] = result.loc[active_mc_mask, "_risk_adj"]
     result.loc[fut_mask, "control_alive_prob"] = result.loc[fut_mask, "_alive_prob"]
+
+    # Ensure unsigned/future Free Agent rows never retain stale pre-FA Spotrac option salaries
+    fa_fut_mask = fut_mask & (~active_mc_mask) & (result[status_col].astype(str) == "Free Agent")
+    if fa_fut_mask.any():
+        result.loc[fa_fut_mask, sal_col] = np.nan
+        result.loc[fa_fut_mask, "raw_salary_cost"] = np.nan
+        if surp_col in result.columns:
+            result.loc[fa_fut_mask, surp_col] = np.nan
 
     # Attach simulated per-year WAR uncertainty on future years (> current_year)
     fut_proj_mask = result["Year"] > current_year

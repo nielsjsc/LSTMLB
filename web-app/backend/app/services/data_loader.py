@@ -327,7 +327,8 @@ class DataLoader:
         if not salary_lookup:
             return
 
-        mask = df["salary_cost"].isna()
+        from app.config import CURRENT_YEAR
+        mask = df["salary_cost"].isna() & (pd.to_numeric(df["year"], errors="coerce") <= CURRENT_YEAR)
         filled = 0
         if mask.any():
             for idx in df.index[mask]:

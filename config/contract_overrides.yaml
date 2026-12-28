@@ -109,3 +109,22 @@ players:
       2030: "Active"
       2031: "Player Option"
       2032: "Player Option"
+
+  # 2025: $10M (CLE -> traded to TOR 2025-07-31)
+  # 2026: $16M (TOR — player option exercised 2025-11-05)
+  # 2027: SD — $6M guaranteed ($3M base + $3M buyout on a $10M 2028 Mutual Option).
+  - name: "Shane Bieber"
+    team: "SD"
+    fa_year: 2029
+    salaries:
+      2025: 10000000
+      2026: 16000000
+      2027: 3000000
+      2028: 10000000
+    statuses:
+      2025: "Active"
+      2026: "Active"
+      2027: "Active"
+      2028: "Mutual Option"
+    buyouts:
+      2028: 3000000

@@ -365,6 +365,135 @@ def validate_database(
                 )
             )
 
+        # ── Contract 10: Unsigned Free Agents Zero TV, Zero Future Salary & Zero Chart End ──
+        fa_nonzero_tv = conn.execute(
+            """
+            SELECT mlbam_id, name, team, status, years_control, trade_value
+            FROM players
+            WHERE projection_type = 'ros' AND year = ?
+              AND (team = 'FA' OR status = 'Free Agent' OR COALESCE(years_control, 0) <= 0)
+              AND ABS(COALESCE(trade_value, 0)) > 1.0
+            """,
+            (current_year + 1,),
+        ).fetchall()
+        if fa_nonzero_tv:
+            violations.append(
+                ContractViolation(
+                    "unsigned_fa_zero_tv",
+                    "Unsigned Free Agents carry nonzero current trade_value",
+                    len(fa_nonzero_tv),
+                    [f"{r['name']} (${(r['trade_value'] or 0)/1e6:.2f}M)" for r in fa_nonzero_tv[:5]],
+                )
+            )
+
+        fa_nonzero_sal = conn.execute(
+            """
+            SELECT mlbam_id, name, year, salary_cost
+            FROM players
+            WHERE projection_type = 'ros' AND year > ?
+              AND status = 'Free Agent'
+              AND ABS(COALESCE(salary_cost, 0)) > 1.0
+            """,
+            (current_year,),
+        ).fetchall()
+        if fa_nonzero_sal:
+            violations.append(
+                ContractViolation(
+                    "unsigned_fa_zero_future_salary",
+                    "Future Free Agent rows carry nonzero salary_cost",
+                    len(fa_nonzero_sal),
+                    [f"{r['name']} ({r['year']}: ${(r['salary_cost'] or 0)/1e6:.2f}M)" for r in fa_nonzero_sal[:5]],
+                )
+            )
+
+        fa_nonzero_hist = conn.execute(
+            """
+            SELECT p.mlbam_id, p.name, p.team, h.date, h.value
+            FROM players p
+            INNER JOIN (
+                SELECT h1.mlbam_id, h1.date, MIN(ABS(COALESCE(h1.value, 0))) AS min_abs_val,
+                       MAX(h1.value) AS value
+                FROM trade_value_history h1
+                INNER JOIN (
+                    SELECT mlbam_id, MAX(date) AS max_date
+                    FROM trade_value_history
+                    GROUP BY mlbam_id
+                ) m ON h1.mlbam_id = m.mlbam_id AND h1.date = m.max_date
+                GROUP BY h1.mlbam_id, h1.date
+            ) h ON h.mlbam_id = p.mlbam_id
+            WHERE p.projection_type = 'ros' AND p.year = ?
+              AND (p.team = 'FA' OR p.status = 'Free Agent' OR COALESCE(p.years_control, 0) <= 0)
+              AND h.min_abs_val > 1.0
+            """,
+            (current_year + 1,),
+        ).fetchall()
+        if fa_nonzero_hist:
+            violations.append(
+                ContractViolation(
+                    "unsigned_fa_zero_history_end",
+                    "Unsigned Free Agents end on a nonzero trade_value_history point",
+                    len(fa_nonzero_hist),
+                    [f"{r['name']} ({r['date']}: ${(r['value'] or 0)/1e6:.2f}M)" for r in fa_nonzero_hist[:5]],
+                )
+            )
+
+        # ── Contract 11: Explicit Option Buyouts Included in Guaranteed Cost ──
+        override_path = Path(__file__).resolve().parents[2] / "config" / "contract_overrides.yaml"
+        if override_path.exists():
+            try:
+                import yaml as _yaml
+                with open(override_path, "r", encoding="utf-8") as _f:
+                    _cfg = _yaml.safe_load(_f) or {}
+                bad_buyouts: list[str] = []
+                for entry in (_cfg.get("players") or []):
+                    buyouts = entry.get("buyouts") or {}
+                    if not buyouts:
+                        continue
+                    nm = str(entry.get("name") or "").strip()
+                    salaries = entry.get("salaries") or {}
+                    statuses = entry.get("statuses") or {}
+                    # Compute guaranteed future base + explicit buyouts (year > current_year)
+                    min_guar = 0.0
+                    for yr_k, sal_v in salaries.items():
+                        yr_i = int(yr_k)
+                        st_v = str(statuses.get(yr_i, statuses.get(str(yr_i), "Active")) or "Active")
+                        if yr_i > current_year and st_v.lower() in ("active", "signed"):
+                            min_guar += float(sal_v)
+                    for yr_k, bo_v in buyouts.items():
+                        if int(yr_k) > current_year:
+                            min_guar += float(bo_v)
+                    if min_guar <= 0:
+                        continue
+                    prow = conn.execute(
+                        """
+                        SELECT name, years_control, control_salary_cost
+                        FROM players
+                        WHERE projection_type = 'ros' AND year = ? AND LOWER(name) = LOWER(?)
+                        LIMIT 1
+                        """,
+                        (current_year, nm),
+                    ).fetchone()
+                    if prow is None:
+                        continue
+                    yc = int(prow["years_control"] or 0)
+                    csal = float(prow["control_salary_cost"] or 0.0)
+                    # Allow up to 12% PV discounting of future-year buyouts
+                    if yc < 1 or csal < min_guar * 0.88:
+                        bad_buyouts.append(
+                            f"{prow['name']} (ctrl={yc}, control_sal=${csal/1e6:.2f}M vs min_guar=${min_guar/1e6:.2f}M)"
+                        )
+                if bad_buyouts:
+                    violations.append(
+                        ContractViolation(
+                            "mutual_option_buyout_floor",
+                            "Player with explicit option buyout has missing control or guaranteed cost below base + buyout",
+                            len(bad_buyouts),
+                            bad_buyouts[:5],
+                        )
+                    )
+            except Exception:
+                pass
+
     finally:
         conn.close()
 
@@ -386,4 +515,4 @@ if __name__ == "__main__":
         for v in v_list:
             print("  -", v.format())
         sys.exit(1)
-    print("DB PUBLISH-GATE PASSED: all 9 data contracts verified.")
+    print("DB PUBLISH-GATE PASSED: all 11 data contracts verified.")

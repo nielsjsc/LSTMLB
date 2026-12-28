@@ -36,7 +36,7 @@ PLAYER_VALUES_FILE = Config.Paths.PLAYER_VALUES_FILE
 SPOTRAC_TRANSACTIONS_FILE = Config.Paths.SPOTRAC_TRANSACTIONS_FILE
 SNAPSHOT_DIR = Config.Paths.OUTPUT_DIR / "snapshots"
 
-_ZERO_VALUE_TYPES = {"elected_fa", "released", "designated", "non_tendered", "opt_out", "option_declined"}
+_ZERO_VALUE_TYPES = {"elected_fa", "released", "designated", "non_tendered", "opt_out", "option_declined", "minor_league"}
 
 
 def _clean_spotrac_desc(desc: str) -> str:
@@ -1051,6 +1051,73 @@ def generate_timeline() -> pd.DataFrame:
             combined["label"].isna() | (combined["label"].astype(str).str.strip() == "")
         )
         combined.loc[qo_mask, "label"] = "Elected Free Agency"
+
+        # Ensure every currently unsigned Free Agent (team == 'FA' or 0 yrs control & NaN/0 TV)
+        # drops cleanly to $0 at the latest snapshot anchor so no FA chart ends on a stale value.
+        if pv is not None and not pv.empty:
+            yr_col = "year" if "year" in pv.columns else "Year"
+            mlb_col = "mlbam_id" if "mlbam_id" in pv.columns else "mlb_id"
+            nm_col = "player_name" if "player_name" in pv.columns else ("Player_Name" if "Player_Name" in pv.columns else "name")
+            tm_col = "team" if "team" in pv.columns else "Team"
+            st_col = "status" if "status" in pv.columns else "Status"
+
+            pv_cur = pv[pv[yr_col] == CURRENT_YEAR].dropna(subset=[mlb_col]).drop_duplicates(mlb_col)
+            # Also inspect next-season row for offseason Free Agents
+            pv_nxt = pv[pv[yr_col] == CURRENT_YEAR + 1].dropna(subset=[mlb_col]).drop_duplicates(mlb_col)
+            nxt_status_map = {int(r[mlb_col]): str(r.get(st_col, "") or "") for _, r in pv_nxt.iterrows()}
+
+            fa_anchor_date = f"{CURRENT_YEAR}-12-01"
+            latest_by_mid = combined.groupby("mlbam_id", sort=False).tail(1).set_index("mlbam_id")
+            fa_zero_rows: list[dict] = []
+
+            for _, prow in pv_cur.iterrows():
+                mid = int(prow[mlb_col])
+                if mid not in latest_by_mid.index:
+                    continue
+                tm = str(prow.get(tm_col, "") or "").strip().upper()
+                yc = float(prow.get("years_control", 0) or 0)
+                tv = prow.get("trade_value", np.nan)
+                nxt_st = nxt_status_map.get(mid, "")
+                is_unsigned_fa = (
+                    tm == "FA"
+                    or (yc <= 0 and (pd.isna(tv) or abs(float(tv)) <= 1e-6) and nxt_st == "Free Agent")
+                )
+                if not is_unsigned_fa:
+                    continue
+
+                last_row = latest_by_mid.loc[mid]
+                last_date = str(last_row["date"])
+                last_val = float(last_row["value"]) if pd.notna(last_row["value"]) else 0.0
+                if abs(last_val) <= 0.5 and last_date >= fa_anchor_date:
+                    continue
+
+                # Place the $0 Free Agency knot at Dec 1 (or 1 day after a later nonzero event)
+                knot_date = fa_anchor_date if last_date < fa_anchor_date else (
+                    (pd.Timestamp(last_date) + pd.Timedelta(days=1)).strftime("%Y-%m-%d")
+                    if abs(last_val) > 0.5
+                    else fa_anchor_date
+                )
+                fa_zero_rows.append({
+                    "mlbam_id": mid,
+                    "player_name": str(prow.get(nm_col, last_row.get("player_name", ""))),
+                    "date": knot_date,
+                    "year": int(knot_date[:4]),
+                    "value": 0,
+                    "value_p10": 0,
+                    "value_p90": 0,
+                    "value_type": "mlb_surplus",
+                    "transaction_type": "elected_fa" if abs(last_val) > 0.5 else pd.NA,
+                    "label": "Free Agent",
+                    "years_control": 0.0,
+                    "projected_war": 0.0,
+                    "projected_salary": 0,
+                    "war_per_year": 0.0,
+                })
+
+            if fa_zero_rows:
+                combined = pd.concat([combined, pd.DataFrame(fa_zero_rows)], ignore_index=True)
+                combined = combined.sort_values(["mlbam_id", "date"]).reset_index(drop=True)
+                logger.info("Appended %d $0 Free Agency terminal knots for unsigned FAs", len(fa_zero_rows))
 
     col_order = [
         "mlbam_id", "player_name", "date", "year",

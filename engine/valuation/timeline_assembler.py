@@ -210,7 +210,7 @@ def assemble_player_timeline(
 
     essential_cols = [
         "Name", "mlbam_id", "player_role", "Year", "Team",
-        "Payroll", "spotrac_salary", "Years_of_Service",
+        "Payroll", "spotrac_salary", "Option_Buyout", "Years_of_Service",
         "Status", "Normalized_Status", "WAR", "production_value",
         "salary_cost", "annual_surplus",
     ]

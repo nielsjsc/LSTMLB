@@ -372,7 +372,7 @@ def generate_contract_timeline(df: pd.DataFrame, current_year: int = CURRENT_YEA
                         new_row = {
                             col: player_rows.iloc[0][col]
                             for col in player_rows.columns
-                            if col not in ("Year", "Normalized_Status", "Status", "Payroll")
+                            if col not in ("Year", "Normalized_Status", "Status", "Payroll", "Option_Buyout")
                         }
                         new_row["Year"] = fa_start_year
                         if "Years_of_Service" in new_row:
@@ -518,7 +518,7 @@ def generate_contract_timeline(df: pd.DataFrame, current_year: int = CURRENT_YEA
                 new_row = {
                     col: player_rows.iloc[0][col]
                     for col in player_rows.columns
-                    if col not in ("Year", "Normalized_Status", "Status", "Payroll")
+                    if col not in ("Year", "Normalized_Status", "Status", "Payroll", "Option_Buyout")
                 }
                 new_row["Year"] = target_year
                 if "Years_of_Service" in new_row:

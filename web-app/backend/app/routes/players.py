@@ -1091,6 +1091,38 @@ def get_trade_value_history(
         result = [r for r in result if r.get("date") != today_str]
         result.append(current_entry)
         result.sort(key=lambda r: r["date"] or f"{r['year']}-01-01")
+    elif player is not None and (
+        str(player.team or "").upper() == "FA"
+        or (player.years_control or 0) <= 0
+        or str(player.status or "") == "Free Agent"
+    ):
+        today_str = date.today().isoformat()
+        last_pt = result[-1] if result else None
+        last_val = float(last_pt.get("value") or 0) if last_pt else 0.0
+        already_zero_fa = (
+            last_pt is not None
+            and abs(last_val) <= 0.5
+            and (last_pt.get("transactionType") == "elected_fa" or last_pt.get("label") == "Free Agent")
+        )
+        if not already_zero_fa or (last_pt and (last_pt.get("date") or "") < today_str):
+            current_entry = {
+                "year": CURRENT_YEAR,
+                "date": today_str,
+                "value": 0.0,
+                "valueP10": 0.0,
+                "valueP90": 0.0,
+                "valueType": "mlb_surplus",
+                "transactionType": "elected_fa" if abs(last_val) > 0.5 else None,
+                "label": "Free Agent",
+                "yearsControl": 0.0,
+                "optOutYear": None,
+                "projectedWar": 0.0,
+                "projectedSalary": 0.0,
+                "warPerYear": 0.0,
+            }
+            result = [r for r in result if r.get("date") != today_str]
+            result.append(current_entry)
+            result.sort(key=lambda r: r["date"] or f"{r['year']}-01-01")
 
     if start_date:
         result = [r for r in result if (r["date"] or f"{r['year']}-01-01") >= start_date]

@@ -488,6 +488,7 @@ def clean_salary_data(df: pd.DataFrame) -> pd.DataFrame:
     )
     output_cols = ["spotrac_id", "Player Name", "Year", "Team", "Payroll", "Status", "Years_of_Service"]
     result = cleaned[output_cols].copy()
+    result["Option_Buyout"] = np.nan
     return apply_contract_overrides(result)
 
 
@@ -510,6 +511,8 @@ def apply_contract_overrides(cleaned: pd.DataFrame) -> pd.DataFrame:
         return cleaned
 
     df = cleaned.copy()
+    if "Option_Buyout" not in df.columns:
+        df["Option_Buyout"] = np.nan
     applied = 0
 
     for entry in entries:
@@ -556,16 +559,24 @@ def apply_contract_overrides(cleaned: pd.DataFrame) -> pd.DataFrame:
 
         salaries = entry.get("salaries") or {}
         statuses = entry.get("statuses") or {}
-        all_ovr_years = sorted({int(y) for y in salaries.keys()} | {int(y) for y in statuses.keys()})
+        buyouts = entry.get("buyouts") or {}
+        all_ovr_years = sorted(
+            {int(y) for y in salaries.keys()}
+            | {int(y) for y in statuses.keys()}
+            | {int(y) for y in buyouts.keys()}
+        )
         for yr in all_ovr_years:
             sal_val = salaries.get(yr, salaries.get(str(yr)))
             st_val = statuses.get(yr, statuses.get(str(yr)))
+            bo_val = buyouts.get(yr, buyouts.get(str(yr)))
             yr_mask = (df["spotrac_id"] == sp_id) & (df["Year"] == yr)
             if yr_mask.any():
                 if sal_val is not None:
                     df.loc[yr_mask, "Payroll"] = float(sal_val)
                 if st_val is not None:
                     df.loc[yr_mask, "Status"] = str(st_val)
+                if bo_val is not None:
+                    df.loc[yr_mask, "Option_Buyout"] = float(bo_val)
                 if entry.get("team"):
                     df.loc[yr_mask, "Team"] = team_ovr
             else:
@@ -580,6 +591,7 @@ def apply_contract_overrides(cleaned: pd.DataFrame) -> pd.DataFrame:
                             "Payroll": float(sal_val) if sal_val is not None else np.nan,
                             "Status": str(st_val) if st_val is not None else "Active",
                             "Years_of_Service": np.nan,
+                            "Option_Buyout": float(bo_val) if bo_val is not None else np.nan,
                         }]),
                     ],
                     ignore_index=True,
@@ -801,6 +813,8 @@ def merge_salary_with_ids(
         )
 
     merge_cols = ["mlbam_id", "Year", "Payroll", "Status", "Years_of_Service", "_matched_name", "_matched_role"]
+    if "Option_Buyout" in matched_sal.columns:
+        merge_cols.append("Option_Buyout")
     merged = player_ref.merge(matched_sal[merge_cols], on=["mlbam_id", "Year"], how="outer")
 
     merged["Name"] = merged["Name"].fillna(merged["_matched_name"])
