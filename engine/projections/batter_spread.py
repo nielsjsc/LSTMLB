@@ -51,12 +51,12 @@ QUANTILE_COLS = [f"wrc_q{int(q * 100):02d}" for q in QUANTILES]
 KALMAN_COLS = ["K%", "BB%", "ISO", "BABIP", "HR/FB", "GB%", "LD%", "xwOBA", "wRC+"]
 STATCAST_TRAITS = [
     "maxEV", "sc_ev50", "sc_ev95percent", "Barrel%", "HardHit%",
-    "O-Swing%", "Z-Contact%", "SwStr%", "sc_sprint_speed",
+    "O-Swing%", "Z-Contact%", "Contact% (sc)", "SwStr%", "sc_sprint_speed",
 ]
 QR_COLS = [
     "y_base_wrc_3yr", "y_base_war_3yr", "Age", "log_career_pa", "k_P_xwOBA",
     "has_scouting", "has_milb", "sc_fv", "sc_hit", "sc_power",
-    "milb_d_wOBA", "milb_age_vs_lvl", "sc_maxEV", "sc_Barrel%",
+    "milb_d_wOBA", "milb_age_vs_lvl", "sc_Contact% (sc)", "career_woba_minus_xwoba_shrunk",
     "career_peak_xwoba", "career_peak_war", "pa_per_avail_g_2yr", "pa_per_mlb_g",
     "il_days_L0", "n_target_years",
 ]
@@ -482,6 +482,16 @@ def generate_batter_v3_distributions(
                 rec_dict["career_peak_xwoba"] = float(shrunk_xw.max())
             else:
                 rec_dict["career_peak_xwoba"] = np.nan
+            if "wOBA" in g_raw.columns and "xwOBA" in g_raw.columns:
+                _gv = g_raw[g_raw["wOBA"].notna() & g_raw["xwOBA"].notna() & (g_raw["PA"] > 0)]
+                if not _gv.empty:
+                    _gpa = float(_gv["PA"].sum())
+                    _raw_gap = float(np.clip(((_gv["wOBA"] - _gv["xwOBA"]) * _gv["PA"]).sum() / _gpa, -0.025, 0.025))
+                    rec_dict["career_woba_minus_xwoba_shrunk"] = (_gpa / (_gpa + 1000.0)) * _raw_gap
+                else:
+                    rec_dict["career_woba_minus_xwoba_shrunk"] = 0.0
+            else:
+                rec_dict["career_woba_minus_xwoba_shrunk"] = 0.0
             if "WAR" in g_raw.columns and g_raw["WAR"].notna().any():
                 shrunk_war = (g_raw["WAR"] * g_raw["PA"] + 1.0 * 150.0) / (g_raw["PA"] + 150.0)
                 rec_dict["career_peak_war"] = float(shrunk_war.max())

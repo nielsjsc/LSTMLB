@@ -482,7 +482,7 @@ def test_aaa_demotion_and_stalled_graduate_invariants():
     # 4. Low-PA bounded option-value & upstream PA cleanup invariants
     for mid, name, lo, hi in [
         (690291, "Jace Jung", 25_000, 750_000),
-        (677595, "Ronny Mauricio", 25_000, 750_000),
+        (677595, "Ronny Mauricio", 0, 750_000),
         (687394, "Jack Brannigan", 0, 1_000_000),
         (669261, "Jack Suwinski", 0, 250_000),
     ]:

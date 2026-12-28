@@ -236,22 +236,24 @@ FIELDING_REGRESSION_INNINGS = {
 }
 
 # Reliability multipliers applied AFTER the Marcel weighted average.
-# Single-season fielding metrics are notoriously noisy; stronger shrinkage
-# prevents 1-year Statcast swings from anchoring multi-year projections.
+# Primary total/range fielding relies on a single clean per-group Bayesian
+# inning regression (FIELDING_REGRESSION_INNINGS: 950 OF / 1250 IF / 850 C),
+# validated on 2024-2026 OOS FRV/150 (removing redundant 0.75x double-shrinkage
+# improved OOS RMSE from 8.293 -> 8.092 across all 3 position groups).
 FIELDING_RELIABILITY = {
     'outfield': {
-        'sc_total_runs/150': 0.75,
-        'sc_range_runs/150': 0.75,
+        'sc_total_runs/150': 1.00,
+        'sc_range_runs/150': 1.00,
         'sc_arm_runs/150': 0.65,
     },
     'infield': {
-        'sc_total_runs/150': 0.75,
-        'sc_range_runs/150': 0.75,
+        'sc_total_runs/150': 1.00,
+        'sc_range_runs/150': 1.00,
         'sc_arm_runs/150': 0.25,
         'sc_dp_runs/150': 0.55,
     },
     'catcher': {
-        'sc_total_runs/150': 0.75,
+        'sc_total_runs/150': 1.00,
         'sc_framing_runs/150': 0.80,
         'sc_throwing_runs/150': 0.70,
         'sc_blocking_runs/150': 0.70,

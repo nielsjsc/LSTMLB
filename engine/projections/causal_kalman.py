@@ -74,11 +74,11 @@ PITCHER_COMPONENTS = ["K%", "BB%", "HBP%", "BABIP", "HR/FB", "GB%", "FB%", "LD%"
 
 BATTER_JOINT_DAG: Dict[str, List[str]] = {
     "K%":    ["K%", "Contact% (sc)", "Z-Contact% (sc)", "SwStr%", "O-Swing% (sc)"],
-    "BB%":   ["BB%", "O-Swing% (sc)", "Z-Swing% (sc)", "xwOBA", "maxEV"],
+    "BB%":   ["BB%", "O-Swing% (sc)", "Z-Swing% (sc)", "xwOBA"],
     "HBP%":  ["HBP%", "O-Swing% (sc)", "Pull%"],
-    "ISO":   ["ISO", "xISO", "xwOBA", "Barrel%", "sc_ev50_imp", "maxEV", "HardHit%", "Pull_FB", "GB%"],
+    "ISO":   ["ISO", "xISO", "xwOBA", "Barrel%", "sc_ev50_imp", "HardHit%", "Pull_FB", "GB%"],
     "HR/FB": ["HR/FB", "Barrel%", "xISO", "sc_ev50_imp", "maxEV", "Pull_FB", "HardHit%"],
-    "BABIP": ["BABIP", "xBABIP_imp", "xwOBA", "K%", "LD%", "FB%", "GB%", "HardHit%", "sc_sprint_speed", "Pull%"],
+    "BABIP": ["BABIP", "xBABIP_imp", "xwOBA", "LD%", "FB%", "GB%", "sc_sprint_speed", "Pull%"],
     "GB%":   ["GB%", "O-Swing% (sc)"],
     "LD%":   ["LD%", "HardHit%", "Contact% (sc)"],
 }
@@ -1006,10 +1006,26 @@ def causal_kalman_batter_projections(
             for t in BATTER_COMPONENTS
         ], dtype=float)
 
-        # Holistic Kalman-filtered xwOBA state for upstream contact-quality anchoring
+        # Holistic Kalman-filtered xwOBA state + empirical persistent (wOBA - xwOBA) skill
+        # for upstream contact-quality anchoring (k_gap = 1000 PA, calibrated on 2024-2026 OOS).
         d_xwoba_y1 = float(r.get("xwOBA", 0.0) or 0.0)
         d_xwoba_prior = float(r.get("_prior_xwOBA", 0.0) or 0.0) * prior_fade
         xwoba_age_table = _build_aging_step_table(["xwOBA"], batting_curves, BATTER_GOOD_SIGN)
+        shrunk_woba_gap = 0.0
+        if "wOBA" in p_hist_raw.columns and "xwOBA" in p_hist_raw.columns:
+            _g_valid = p_hist_raw[
+                pd.to_numeric(p_hist_raw["wOBA"], errors="coerce").notna()
+                & pd.to_numeric(p_hist_raw["xwOBA"], errors="coerce").notna()
+                & (pd.to_numeric(p_hist_raw["PA"], errors="coerce").fillna(0.0) > 0.0)
+            ]
+            if not _g_valid.empty:
+                _gpa = pd.to_numeric(_g_valid["PA"], errors="coerce").to_numpy(dtype=float)
+                _gw = pd.to_numeric(_g_valid["wOBA"], errors="coerce").to_numpy(dtype=float)
+                _gx = pd.to_numeric(_g_valid["xwOBA"], errors="coerce").to_numpy(dtype=float)
+                _tot_gpa = float(_gpa.sum())
+                if _tot_gpa > 0.0:
+                    _raw_gap = float(np.clip(np.sum((_gw - _gx) * _gpa) / _tot_gpa, -0.025, 0.025))
+                    shrunk_woba_gap = (_tot_gpa / (_tot_gpa + 1000.0)) * _raw_gap
 
         # Output-level Bayesian blend with empirical Ridge+GBDT MiLB->MLB batting ensemble
         # for early-career MLB hitters (< 600 career MLB PA), replacing the weak FV-only
@@ -1062,7 +1078,7 @@ def causal_kalman_batter_projections(
                 gb_pct=_p1["GB%"], ld_pct=_p1["LD%"], triple_share=triple_share,
             )
             if xwoba_anchor_w > 0.01:
-                _tw = _LG_WOBA + d_xwoba_y1
+                _tw = _LG_WOBA + d_xwoba_y1 + shrunk_woba_gap
                 _wg = float(np.clip(_tw - _c1["wOBA"], -0.045, 0.045))
                 if abs(_wg) > 1e-4:
                     _adj = xwoba_anchor_w * _wg
@@ -1124,7 +1140,7 @@ def causal_kalman_batter_projections(
             # Upstream holistic xwOBA anchor: nudge ISO (60%) and BABIP (40%) upstream of
             # compose_all() so AVG, OBP, SLG, HR, wOBA, and wRC+ stay 100% self-consistent.
             if xwoba_anchor_w > 0.01:
-                target_woba = _LG_WOBA + d_xw_cur
+                target_woba = _LG_WOBA + d_xw_cur + shrunk_woba_gap
                 woba_gap = float(np.clip(target_woba - composed["wOBA"], -0.045, 0.045))
                 if abs(woba_gap) > 1e-4:
                     adj = xwoba_anchor_w * woba_gap
