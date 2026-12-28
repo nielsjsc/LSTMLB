@@ -196,6 +196,9 @@ const PastTradeShareCard = forwardRef<HTMLDivElement, PastTradeShareCardProps>(
               const colors = getTeamColors(code);
               const sideSurplus = getSideSurplus(side);
               const sideWar = getSideWar(side);
+              const sideSalary = isProjected
+                ? (side.projected_total_salary ?? side.total_salary)
+                : side.total_salary;
               const remProjWar = isProjected ? 0 : getSideRemProjWar(side);
               const netColor =
                 sideSurplus > 500_000
@@ -301,6 +304,9 @@ const PastTradeShareCard = forwardRef<HTMLDivElement, PastTradeShareCardProps>(
                       >
                         {Number(sideWar || 0).toFixed(1)} WAR
                         {remProjWar > 0.05 ? ` (+${remProjWar.toFixed(1)})` : ''}
+                        {sideSalary > 0
+                          ? ` · ${fmtAbsDollars(sideSalary)} ${isProjected ? 'proj. sal' : 'paid'}`
+                          : ''}
                       </div>
                     </div>
                   </div>
