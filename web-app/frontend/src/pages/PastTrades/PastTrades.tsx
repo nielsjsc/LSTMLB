@@ -3,14 +3,11 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { PastTradeSummary, TradePlayerSummary } from '../../services/api';
 import { usePastTrades } from '../../hooks/useApi';
 import { CURRENT_YEAR } from '../../config';
-import TeamLogo from '../../components/TeamLogo';
 
 const fmtDate = (d: string) => {
   const dt = new Date(d + 'T12:00:00');
   return dt.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
 };
-
-const fmtWar = (n: number | null | undefined) => (n == null ? '—' : Number(n).toFixed(1));
 
 const fmtDollars = (n: number | null | undefined, signed = false) => {
   if (n == null || Number.isNaN(n)) return '—';
@@ -18,7 +15,7 @@ const fmtDollars = (n: number | null | undefined, signed = false) => {
   const sign = n < 0 ? '-' : signed && n > 0 ? '+' : '';
   if (abs >= 1_000_000) return `${sign}$${(abs / 1_000_000).toFixed(1)}M`;
   if (abs >= 1_000) return `${sign}$${(abs / 1_000).toFixed(0)}K`;
-  return `${sign}$${Math.round(abs)}`;
+  return '$0';
 };
 
 const MLB_TEAMS = [
@@ -30,140 +27,173 @@ const MLB_TEAMS = [
 const YEARS = Array.from({ length: CURRENT_YEAR - 2013 }, (_, i) => CURRENT_YEAR - i);
 const PAGE_SIZE = 25;
 
-function sortPlayersForPreview(players: TradePlayerSummary[]): TradePlayerSummary[] {
+function getPlayerValue(p: TradePlayerSummary, isProjTrade: boolean): number | null {
+  const anyP = p as any;
+  const isPureProspect = Boolean(p.prospect_fv) && (p.seasons_with_team ?? 0) === 0 && (p.war_with_team ?? 0) === 0;
+  if (isPureProspect) return anyP.prospect_value ?? p.surplus ?? null;
+  if (isProjTrade) return anyP.projected_surplus ?? p.surplus ?? anyP.cumulative_value ?? null;
+  return p.surplus ?? anyP.cumulative_value ?? anyP.prospect_value ?? null;
+}
+
+function getPlayerMetricTag(p: TradePlayerSummary, isProjTrade: boolean): string {
+  const anyP = p as any;
+  const seasons = p.seasons_with_team ?? 0;
+  const realWar = p.war_with_team ?? 0;
+  const projWar = anyP.projected_war as number | null | undefined;
+  const fv = p.trade_prospect_fv ?? p.prospect_fv;
+
+  // Never emit bare "0.0 WAR" for unplayed / brand-new trade players
+  if (seasons === 0 && Math.abs(realWar) < 0.05) {
+    if (projWar != null && Math.abs(projWar) >= 0.05) {
+      return `${projWar > 0 ? '+' : ''}${Number(projWar).toFixed(1)} proj`;
+    }
+    if (fv) return `FV ${fv}`;
+    return '';
+  }
+  if (isProjTrade && projWar != null && Math.abs(projWar) >= 0.05) {
+    return `${Number(projWar).toFixed(1)} proj`;
+  }
+  return `${Number(realWar).toFixed(1)} WAR`;
+}
+
+function sortPlayersForPreview(players: TradePlayerSummary[], isProjTrade: boolean): TradePlayerSummary[] {
   return [...players].sort((a, b) => {
+    const av = Math.abs(getPlayerValue(a, isProjTrade) ?? 0) / 1e6;
+    const bv = Math.abs(getPlayerValue(b, isProjTrade) ?? 0) / 1e6;
     const aFv = a.trade_prospect_fv ?? a.prospect_fv ?? 0;
     const bFv = b.trade_prospect_fv ?? b.prospect_fv ?? 0;
-    const aScore = Math.abs(a.surplus || 0) / 1e6 + Math.abs(a.war_with_team || 0) * 5 + aFv * 0.25;
-    const bScore = Math.abs(b.surplus || 0) / 1e6 + Math.abs(b.war_with_team || 0) * 5 + bFv * 0.25;
-    return bScore - aScore;
+    return (bv + Math.abs(b.war_with_team || 0) * 5 + bFv * 0.2) - (av + Math.abs(a.war_with_team || 0) * 5 + aFv * 0.2);
   });
 }
 
-function TradeCard({ trade }: { trade: PastTradeSummary }) {
+function TradeRow({ trade }: { trade: PastTradeSummary }) {
+  const isProj = false;
   const sides = trade.sides || [];
-
   const sortedSides = [...sides].sort((a, b) => {
     return (b.total_surplus || 0) - (a.total_surplus || 0);
   });
 
+  const effDiff = trade.surplus_diff;
+
   return (
     <Link
       to={`/trades/${trade.trade_id}`}
-      className="block bg-white border border-slate-200 hover:border-slate-300 transition-colors overflow-hidden group"
+      className="block py-2.5 px-2.5 md:px-0 hover:bg-slate-50/70 transition-colors group"
     >
-      {/* Card Header */}
-      <div className="px-4 py-2 bg-paper border-b border-hairline flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2 flex-wrap">
-          <span className="text-xs font-semibold text-ink tabular-nums">
+      {/* Compact Trade Header Line */}
+      <div className="flex items-baseline justify-between gap-2 pb-1">
+        <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
+          <span className="text-[11px] font-mono font-semibold text-slate-500 tabular-nums">
             {fmtDate(trade.date)}
           </span>
           {trade.n_teams > 2 && (
-            <span className="text-[10px] font-mono uppercase tracking-wider px-1.5 py-px border border-slate-300 text-slate-600 bg-white">
-              {trade.n_teams}-Team
+            <span className="text-[10px] font-mono text-slate-500">
+              &middot; {trade.n_teams}-Team
             </span>
           )}
           {trade.has_cash && (
-            <span className="text-[10px] font-mono uppercase tracking-wider px-1.5 py-px border border-slate-200 text-slate-500">
-              Cash
-            </span>
+            <span className="text-[10px] font-mono text-slate-400">&middot; Cash</span>
           )}
           {trade.has_ptbnl && (
-            <span className="text-[10px] font-mono uppercase tracking-wider px-1.5 py-px border border-slate-200 text-slate-500">
-              PTBNL
-            </span>
+            <span className="text-[10px] font-mono text-slate-400">&middot; PTBNL</span>
           )}
         </div>
 
-        <div className="flex items-center gap-2 text-xs tabular-nums">
-          {Math.abs(trade.surplus_diff || 0) >= 2_500_000 && trade.winner ? (
-            <span className="font-mono text-[11px] font-semibold text-gain">
-              {trade.winner} +{fmtDollars(Math.abs(trade.surplus_diff))}
+        <div className="flex items-center gap-1 text-[11px] font-mono tabular-nums shrink-0">
+          {Math.abs(effDiff || 0) >= 500_000 && trade.winner ? (
+            <span className="font-semibold text-navy-700">
+              {trade.winner} +{fmtDollars(Math.abs(effDiff))}
             </span>
           ) : (
-            <span className="font-mono text-[11px] text-slate-400">Even</span>
+            <span className="text-slate-400">Even</span>
           )}
-          <span className="text-slate-300 group-hover:text-ink transition-colors">&rarr;</span>
+          <span className="text-slate-400 group-hover:text-navy-700">&rarr;</span>
         </div>
       </div>
 
-      {/* Sides Grid */}
+      {/* Flat Side-by-Side / Stacked Team Columns */}
       <div
-        className={`grid grid-cols-1 divide-y md:divide-y-0 md:divide-x divide-slate-100 ${
+        className={`grid grid-cols-1 md:divide-x divide-slate-200/80 gap-y-1.5 md:gap-y-0 ${
           sortedSides.length >= 3 ? 'md:grid-cols-3' : 'md:grid-cols-2'
         }`}
       >
-        {sortedSides.map((side) => {
-          const sideWar = side.total_war;
-          const sideSurplus = side.total_surplus;
-          const preview = sortPlayersForPreview(side.players_received || []);
+        {sortedSides.map((side, sIdx) => {
+          const sideSurplus = isProj
+            ? (side.projected_total_surplus ?? side.total_surplus)
+            : side.total_surplus;
+          const sideRealWar = side.total_war ?? 0;
+          const hasAnyRealized = (side.players_received || []).some(
+            (p) => (p.seasons_with_team ?? 0) > 0 || Math.abs(p.war_with_team ?? 0) >= 0.05
+          );
+          const preview = sortPlayersForPreview(side.players_received || [], isProj);
           const shown = preview.slice(0, 4);
           const extraCount = preview.length - shown.length;
+          const showSideHeaderTotals = preview.length >= 2;
 
           return (
-            <div key={side.team} className="px-4 py-3">
-              <div className="flex items-baseline justify-between gap-2 mb-2">
-                <div className="flex items-center gap-2 min-w-0">
-                  <TeamLogo team={side.team} size={18} />
-                  <span className="text-xs font-bold text-slate-900 tracking-wide">
-                    {side.team}
-                  </span>
-                </div>
-                <div className="flex items-center gap-2 text-xs tabular-nums shrink-0">
-                  <span
-                    className={`font-semibold ${
-                      sideSurplus > 500_000
-                        ? 'text-gain'
-                        : sideSurplus < -500_000
-                        ? 'text-loss'
-                        : 'text-slate-600'
-                    }`}
-                  >
-                    {fmtDollars(sideSurplus, true)}
-                  </span>
-                  <span className="text-slate-400 text-[11px]">
-                    {fmtWar(sideWar)} WAR
-                  </span>
-                </div>
+            <div
+              key={side.team}
+              className={sIdx > 0 ? 'md:pl-4 pt-1 md:pt-0 border-t border-slate-100 md:border-t-0' : 'md:pr-4'}
+            >
+              {/* Team Header Row — omit totals on 1-player sides (single player row already shows them) */}
+              <div className="flex items-baseline justify-between gap-2 mb-0.5">
+                <span className="text-[11.5px] font-bold text-slate-900 tracking-wide">
+                  {side.team}
+                </span>
+                {showSideHeaderTotals && (
+                  <div className="flex items-baseline gap-1.5 text-[11.5px] font-mono tabular-nums shrink-0">
+                    <span
+                      className={`font-bold ${
+                        (sideSurplus ?? 0) > 40_000
+                          ? 'text-gain'
+                          : (sideSurplus ?? 0) < -40_000
+                          ? 'text-loss'
+                          : 'text-slate-600'
+                      }`}
+                    >
+                      {fmtDollars(sideSurplus, true)}
+                    </span>
+                    {hasAnyRealized && (
+                      <span className="text-[10.5px] text-slate-500">
+                        {Number(sideRealWar).toFixed(1)} WAR
+                      </span>
+                    )}
+                  </div>
+                )}
               </div>
 
-              <div className="space-y-1">
+              {/* Per-Player Rows with Individual Dollar Values */}
+              <div className="space-y-0.5">
                 {shown.map((p, idx) => {
-                  const pWar = p.war_with_team;
-                  const fvBadge = p.trade_prospect_fv ?? p.prospect_fv;
+                  const pVal = getPlayerValue(p, isProj);
+                  const tag = getPlayerMetricTag(p, isProj);
+                  const valCls =
+                    pVal != null && pVal > 40_000
+                      ? 'text-slate-800'
+                      : pVal != null && pVal < -40_000
+                      ? 'text-loss'
+                      : 'text-slate-500';
                   return (
                     <div
                       key={`${p.mlb_id ?? idx}-${p.name}`}
-                      className="flex items-center justify-between gap-2 text-[13px]"
+                      className="flex items-baseline justify-between gap-2 text-[12px] leading-snug"
                     >
-                      <div className="flex items-center gap-1.5 min-w-0">
+                      <div className="flex items-baseline gap-1.5 min-w-0">
                         <span className="text-slate-800 font-medium truncate">{p.name}</span>
-                        {p.ws_championships && p.ws_championships.length > 0 && (
-                          <span
-                            className="text-[10px] font-mono font-semibold px-1 py-px border border-amber-300 bg-amber-50 text-amber-800 shrink-0"
-                            title={`Won World Series with acquiring team (${p.ws_championships.join(', ')})`}
-                          >
-                            ★ {p.ws_championships.join('/')}
-                          </span>
-                        )}
-                        {fvBadge && (
-                          <span className="text-[10px] font-mono font-medium px-1 py-px border border-slate-300 text-slate-600 shrink-0">
-                            FV {fvBadge}
+                        {tag && (
+                          <span className="text-[10.5px] font-mono text-slate-400 whitespace-nowrap shrink-0">
+                            {tag}
                           </span>
                         )}
                       </div>
-                      <span className="text-[11px] text-slate-500 tabular-nums shrink-0">
-                        {p.has_data === false || pWar == null ? (
-                          <span className="text-slate-400">—</span>
-                        ) : (
-                          <span>{fmtWar(pWar)} WAR</span>
-                        )}
+                      <span className={`font-mono text-[11.5px] tabular-nums whitespace-nowrap shrink-0 ${valCls}`}>
+                        {pVal != null ? fmtDollars(pVal, true) : '—'}
                       </span>
                     </div>
                   );
                 })}
                 {extraCount > 0 && (
-                  <div className="text-[11px] text-slate-400 pt-0.5">
+                  <div className="text-[10.5px] text-slate-400">
                     +{extraCount} more {extraCount === 1 ? 'player' : 'players'}
                   </div>
                 )}
@@ -185,7 +215,6 @@ export default function PastTrades() {
   const teamFilter = searchParams.get('team') || '';
   const yearRaw = searchParams.get('year');
   const yearFilter: number | '' = yearRaw && !isNaN(Number(yearRaw)) ? Number(yearRaw) : '';
-  // Default to Notable trades; pass notable=0 to view all trades
   const notableOnly = searchParams.get('notable') !== '0';
   const search = searchParams.get('q') || '';
   const page = Math.max(1, parseInt(searchParams.get('page') || '1', 10) || 1);
@@ -215,7 +244,7 @@ export default function PastTrades() {
     if (debounceRef.current) clearTimeout(debounceRef.current);
     debounceRef.current = setTimeout(() => {
       updateParams({ q: val.trim() || undefined, page: undefined });
-    }, 260);
+    }, 240);
   };
 
   const hasFilters = Boolean(
@@ -246,150 +275,150 @@ export default function PastTrades() {
   const trades = res?.trades ?? [];
   const total = res?.total ?? 0;
   const totalPages = res?.total_pages ?? 1;
-  const rankOffset = (page - 1) * PAGE_SIZE;
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 py-7">
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 pb-3 mb-4 border-b-2 border-navy-700">
-        <h1 className="text-2xl sm:text-[28px] font-extrabold text-slate-900 tracking-tight font-display leading-none">
+    <div className="bg-white">
+      <div className="max-w-7xl mx-auto px-0 md:px-6 md:pt-4">
+        {/* Desktop Title (hidden on mobile where Row 2 nav underlines Trades) */}
+        <h1 className="hidden md:block text-[22px] font-extrabold text-slate-900 tracking-tight font-display leading-none mb-2">
           Past Trades
         </h1>
-        <div className="text-xs font-mono text-slate-500 tabular-nums shrink-0">
-          {loading ? 'Updating…' : `${total.toLocaleString()} trades`}
-        </div>
-      </div>
 
-      {/* Filter Toolbar — flat architectural strip */}
-      <div className="bg-paper border border-hairline px-3.5 py-2.5 mb-5">
-        <div className="flex flex-wrap items-center gap-2.5">
-          <div className="relative w-full sm:w-56">
-            <svg
-              className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
-              fill="none"
-              viewBox="0 0 24 24"
-              stroke="currentColor"
-              strokeWidth={2}
+        {/* Compact 2-Line Utility Bar */}
+        <div className="px-2.5 md:px-0 py-1.5 md:py-2 bg-slate-50 md:bg-white border-b border-slate-200 md:border-b-0 space-y-1.5">
+          {/* Row 1: Team + Year + Sort + Notable checkbox */}
+          <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none">
+            <select
+              aria-label="Filter by team"
+              value={teamFilter}
+              onChange={(e) => updateParams({ team: e.target.value || undefined, page: undefined })}
+              className="h-8 py-0 bg-white border border-slate-300 rounded-sm px-1.5 text-[16px] md:text-xs font-medium text-slate-800 focus:outline-none focus:border-navy-600 shrink-0"
             >
-              <path strokeLinecap="round" strokeLinejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
-            </svg>
+              <option value="">Team</option>
+              {MLB_TEAMS.map((t) => (
+                <option key={t} value={t}>
+                  {t}
+                </option>
+              ))}
+            </select>
+
+            <select
+              aria-label="Filter by year"
+              value={yearFilter}
+              onChange={(e) => updateParams({ year: e.target.value || undefined, page: undefined })}
+              className="h-8 py-0 bg-white border border-slate-300 rounded-sm px-1.5 text-[16px] md:text-xs font-medium text-slate-800 focus:outline-none focus:border-navy-600 tabular-nums shrink-0"
+            >
+              <option value="">Year</option>
+              {YEARS.map((y) => (
+                <option key={y} value={y}>
+                  {y}
+                </option>
+              ))}
+            </select>
+
+            <select
+              aria-label="Sort trades"
+              value={sortBy}
+              onChange={(e) =>
+                updateParams({
+                  sort: e.target.value === defaultSort ? undefined : e.target.value,
+                  page: undefined,
+                })
+              }
+              className="h-8 py-0 bg-white border border-slate-300 rounded-sm px-1.5 text-[16px] md:text-xs font-medium text-slate-800 focus:outline-none focus:border-navy-600 shrink-0"
+            >
+              <option value="date">Recent</option>
+              <option value="surplus_diff">Surplus Gap</option>
+              <option value="total_trade_war">Total WAR</option>
+              <option value="max_prospect_fv">Top FV</option>
+            </select>
+
+            <label className="inline-flex items-center gap-1 text-[11.5px] text-slate-700 font-medium whitespace-nowrap cursor-pointer select-none shrink-0 ml-0.5">
+              <input
+                type="checkbox"
+                checked={notableOnly}
+                onChange={() => updateParams({ notable: notableOnly ? '0' : undefined, page: undefined })}
+                className="h-3.5 w-3.5 rounded-sm border-slate-300 text-navy-700 focus:ring-navy-600"
+              />
+              Notable
+            </label>
+          </div>
+
+          {/* Row 2: Slim Search + Count + Reset */}
+          <div className="flex items-center gap-2">
             <input
               type="text"
               placeholder="Search player or team..."
+              aria-label="Search player or team"
               value={searchInput}
               onChange={(e) => handleSearchChange(e.target.value)}
-              className="w-full pl-8 pr-3 py-1.5 rounded border border-slate-200 bg-slate-50/60 focus:bg-white text-xs text-slate-900 placeholder-slate-400 focus:outline-none focus:border-slate-400 transition-colors"
+              className="h-8 py-0 flex-1 min-w-0 max-w-[240px] px-2 border border-slate-300 rounded-sm bg-white text-[16px] md:text-xs text-slate-900 placeholder-slate-400 focus:outline-none focus:border-navy-600"
             />
+
+            <span className="text-[11px] text-slate-500 tabular-nums whitespace-nowrap ml-auto">
+              {loading ? '…' : `${total.toLocaleString()} trades`}
+            </span>
+
+            {hasFilters && (
+              <button
+                type="button"
+                onClick={handleReset}
+                className="text-[11px] font-semibold text-brand-600 hover:underline whitespace-nowrap shrink-0"
+              >
+                Reset
+              </button>
+            )}
           </div>
+        </div>
 
-          <select
-            value={teamFilter}
-            onChange={(e) => updateParams({ team: e.target.value || undefined, page: undefined })}
-            className="px-2.5 py-1.5 rounded bg-white border border-slate-200 text-xs text-slate-700 focus:outline-none focus:border-slate-400"
-          >
-            <option value="">All Teams</option>
-            {MLB_TEAMS.map((t) => (
-              <option key={t} value={t}>
-                {t}
-              </option>
-            ))}
-          </select>
+        {/* Flat Hairline-Separated Reference Feed */}
+        <div className="md:mt-2 pb-6">
+          {trades.length === 0 && !loading ? (
+            <div className="px-3 py-8 text-center text-slate-500 text-xs border-t-2 border-navy-700 border-b border-slate-200">
+              No trades match the current filters.
+            </div>
+          ) : (
+            <div className="border-t-2 border-navy-700 divide-y divide-slate-200 border-b border-slate-200">
+              {trades.map((trade) => (
+                <TradeRow key={trade.trade_id} trade={trade} />
+              ))}
+            </div>
+          )}
 
-          <select
-            value={yearFilter}
-            onChange={(e) => updateParams({ year: e.target.value || undefined, page: undefined })}
-            className="px-2.5 py-1.5 rounded bg-white border border-slate-200 text-xs text-slate-700 focus:outline-none focus:border-slate-400 tabular-nums"
-          >
-            <option value="">All Years</option>
-            {YEARS.map((y) => (
-              <option key={y} value={y}>
-                {y}
-              </option>
-            ))}
-          </select>
-
-          <select
-            value={sortBy}
-            onChange={(e) =>
-              updateParams({
-                sort: e.target.value === defaultSort ? undefined : e.target.value,
-                page: undefined,
-              })
-            }
-            className="px-2.5 py-1.5 rounded bg-white border border-slate-200 text-xs text-slate-700 focus:outline-none focus:border-slate-400"
-          >
-            <option value="surplus_diff">Sort: Surplus Gap</option>
-            <option value="total_trade_war">Sort: Total WAR</option>
-            <option value="date">Sort: Most Recent</option>
-            <option value="max_prospect_fv">Sort: Top Prospect FV</option>
-          </select>
-
-          <button
-            type="button"
-            onClick={() => updateParams({ notable: notableOnly ? '0' : undefined, page: undefined })}
-            className={`px-2.5 py-1.5 rounded border text-xs font-medium transition-colors ${
-              notableOnly
-                ? 'bg-navy-700 text-white border-navy-700'
-                : 'bg-white text-slate-700 border-slate-200 hover:border-slate-300'
-            }`}
-          >
-            {notableOnly ? 'Notable Only' : 'All Trades'}
-          </button>
-
-          {hasFilters && (
-            <button
-              onClick={handleReset}
-              className="ml-auto text-xs font-medium text-slate-500 hover:text-slate-900 px-2 py-1 transition-colors"
-            >
-              Reset
-            </button>
+          {/* Compact Pagination */}
+          {totalPages > 1 && (
+            <div className="flex items-center justify-between px-3 md:px-0 py-2.5 text-xs text-slate-600">
+              <span className="tabular-nums">
+                Page <strong className="text-slate-900">{page}</strong> of {totalPages}
+              </span>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={page <= 1}
+                  onClick={() => {
+                    updateParams({ page: page - 1 <= 1 ? undefined : String(page - 1) }, false);
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                  }}
+                  className="px-2.5 py-1 border border-slate-300 rounded-sm bg-white text-slate-700 font-medium disabled:opacity-40 hover:bg-slate-50"
+                >
+                  Prev
+                </button>
+                <button
+                  type="button"
+                  disabled={page >= totalPages}
+                  onClick={() => {
+                    updateParams({ page: String(page + 1) }, false);
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                  }}
+                  className="px-2.5 py-1 border border-slate-300 rounded-sm bg-white text-slate-700 font-medium disabled:opacity-40 hover:bg-slate-50"
+                >
+                  Next
+                </button>
+              </div>
+            </div>
           )}
         </div>
       </div>
-
-      {/* Trade Cards */}
-      {trades.length === 0 && !loading ? (
-        <div className="bg-white rounded-sm border border-slate-200 p-12 text-center text-slate-500 text-sm">
-          No trades match the current filters.
-        </div>
-      ) : (
-        <div className="space-y-3">
-          {trades.map((trade) => (
-            <TradeCard key={trade.trade_id} trade={trade} />
-          ))}
-        </div>
-      )}
-
-      {/* Pagination */}
-      {totalPages > 1 && (
-        <div className="flex items-center justify-between px-4 py-3 mt-4 bg-white rounded-sm border border-slate-200 text-xs text-slate-600 shadow-card">
-          <div className="tabular-nums">
-            Showing <span className="font-semibold text-slate-900">{rankOffset + 1}</span>–
-            <span className="font-semibold text-slate-900">
-              {Math.min(rankOffset + trades.length, total)}
-            </span>{' '}
-            of <span className="font-semibold text-slate-900">{total.toLocaleString()}</span>
-          </div>
-          <div className="flex items-center gap-1.5">
-            <button
-              disabled={page <= 1}
-              onClick={() => updateParams({ page: page - 1 <= 1 ? undefined : String(page - 1) }, false)}
-              className="px-2.5 py-1 rounded border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed font-medium transition-colors"
-            >
-              Previous
-            </button>
-            <span className="px-2 tabular-nums text-slate-500">
-              Page {page} / {totalPages}
-            </span>
-            <button
-              disabled={page >= totalPages}
-              onClick={() => updateParams({ page: String(page + 1) }, false)}
-              className="px-2.5 py-1 rounded border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed font-medium transition-colors"
-            >
-              Next
-            </button>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

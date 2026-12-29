@@ -4,7 +4,6 @@ import {
   getPastTradeDetail,
   PastTradeDetail as PastTradeDetailType,
   TradeSideDetail,
-  TradePlayerDetail,
 } from '../../services/api';
 import TeamLogo from '../../components/TeamLogo';
 import { trackEvent } from '../../utils/analytics';
@@ -109,6 +108,20 @@ function CumulativeWarChart({ sides }: { sides: TradeSideDetail[] }) {
     const years = Array.from(allYears).sort((a, b) => a - b);
     if (years.length < 2) return null;
 
+    // Suppress chart when trade has zero realized MLB WAR AND at least one side has 0 projected MLB WAR
+    // (e.g., prospect-only return like BOS on a brand-new trade — avoids drawing a misleading flat 0.0 line)
+    const hasNoRealizedYet = maxActualYear === -Infinity;
+    const anyZeroProjSide = sides.some((side) => {
+      const sideTotalProj = Object.values(projByTeamYear[side.team] || {}).reduce(
+        (acc, v) => acc + Math.abs(v),
+        0
+      );
+      return sideTotalProj < 0.05;
+    });
+    if (hasNoRealizedYet && anyZeroProjSide) {
+      return { suppressed: true as const };
+    }
+
     const series = sides.map((side, idx) => {
       let running = 0;
       const points = years.map((yr) => {
@@ -141,6 +154,13 @@ function CumulativeWarChart({ sides }: { sides: TradeSideDetail[] }) {
   }, [sides]);
 
   if (!chartData) return null;
+  if ('suppressed' in chartData) {
+    return (
+      <div className="border-t border-slate-200 pt-3 mt-5 text-[11.5px] text-slate-500">
+        Cumulative WAR trajectory activates once players log MLB seasons.
+      </div>
+    );
+  }
 
   const W = 720;
   const H = 148;
@@ -222,9 +242,8 @@ function CumulativeWarChart({ sides }: { sides: TradeSideDetail[] }) {
               })}
             </>
           ) : (
-            <span className="text-[10.5px] font-sans text-slate-400">
-              <span className="sm:hidden">Tap chart to inspect annual WAR</span>
-              <span className="hidden sm:inline">Hover chart to inspect annual WAR</span>
+            <span className="hidden sm:inline text-[10.5px] font-sans text-slate-400">
+              Hover chart to inspect annual WAR
             </span>
           )}
         </div>
@@ -421,394 +440,20 @@ function CumulativeWarChart({ sides }: { sides: TradeSideDetail[] }) {
   );
 }
 
-function PlayerWarBars({
-  actualYears,
-  projectedYears,
-  scaleMax,
-}: {
-  actualYears: { year: number; war: number }[];
-  projectedYears: { year: number; war: number }[];
-  scaleMax: number;
-}) {
-  const allBars = [
-    ...actualYears.map((yw) => ({ year: yw.year, war: Number(yw.war || 0), isProj: false })),
-    ...projectedYears.map((yw) => ({ year: yw.year, war: Number(yw.war || 0), isProj: true })),
-  ];
-  if (allBars.length === 0) return null;
-
-  const hasNeg = allBars.some((b) => b.war < -0.05);
-  const posMaxPx = 20;
-  const negMaxPx = hasNeg ? 14 : 4;
-  const safeMax = Math.max(scaleMax, 2.0);
-  const hasBoth = actualYears.length > 0 && projectedYears.length > 0;
-
-  return (
-    <div className="mt-2.5">
-      <div className="inline-flex flex-wrap items-end">
-        {allBars.map((b, idx) => {
-          const isFirstProj = hasBoth && idx === actualYears.length;
-          const isPos = b.war > 0.05;
-          const isNeg = b.war < -0.05;
-          const posH = isPos ? Math.max(2, Math.min(posMaxPx, Math.round((b.war / safeMax) * posMaxPx))) : 0;
-          const negH = isNeg
-            ? Math.max(2, Math.min(negMaxPx, Math.round((Math.abs(b.war) / safeMax) * negMaxPx)))
-            : 0;
-          const valStr = b.war > 0.05 ? `+${b.war.toFixed(1)}` : b.war < -0.05 ? b.war.toFixed(1) : '0.0';
-          const shortYr = `'${String(b.year).slice(-2)}`;
-
-          return (
-            <div key={`${b.isProj ? 'p' : 'a'}-${b.year}`} className="flex items-end">
-              {isFirstProj && (
-                <div className="flex flex-col items-center justify-end px-1 pb-[14px]">
-                  <div className="w-px h-5 bg-slate-300" />
-                </div>
-              )}
-              <div
-                className="w-[34px] flex flex-col items-center select-none"
-                title={`${b.year}${b.isProj ? ' (Projected)' : ''}: ${valStr} WAR`}
-              >
-                {/* Compact signed value */}
-                <span
-                  className={`text-[9.5px] font-mono tabular-nums leading-none mb-1 ${
-                    b.isProj
-                      ? 'text-slate-400'
-                      : isPos
-                      ? 'text-ink font-medium'
-                      : isNeg
-                      ? 'text-loss font-medium'
-                      : 'text-slate-400'
-                  }`}
-                >
-                  {valStr}
-                </span>
-
-                {/* Positive bar region */}
-                <div
-                  className="w-full flex items-end justify-center"
-                  style={{ height: `${posMaxPx}px` }}
-                >
-                  {isPos && (
-                    <div
-                      className={`w-[12px] ${
-                        b.isProj
-                          ? 'bg-slate-200 border border-b-0 border-slate-400 border-dashed'
-                          : 'bg-navy-700'
-                      }`}
-                      style={{ height: `${posH}px` }}
-                    />
-                  )}
-                  {!isPos && !isNeg && <div className="w-[8px] h-[2px] bg-slate-300" />}
-                </div>
-
-                {/* Continuous zero baseline */}
-                <div className="w-full h-px bg-slate-300" />
-
-                {/* Negative bar region */}
-                <div
-                  className="w-full flex items-start justify-center"
-                  style={{ height: `${negMaxPx}px` }}
-                >
-                  {isNeg && (
-                    <div
-                      className={`w-[12px] ${
-                        b.isProj
-                          ? 'bg-red-100 border border-t-0 border-loss/60 border-dashed'
-                          : 'bg-loss/85'
-                      }`}
-                      style={{ height: `${negH}px` }}
-                    />
-                  )}
-                </div>
-
-                {/* Year label */}
-                <span
-                  className={`text-[9px] font-mono tabular-nums leading-none mt-1 ${
-                    b.isProj ? 'text-slate-400' : 'text-slate-500'
-                  }`}
-                >
-                  {shortYr}
-                </span>
-              </div>
-            </div>
-          );
-        })}
-      </div>
-    </div>
-  );
-}
-
-function PlayerRow({
-  player,
-  isProjectedTrade,
-  warScaleMax,
-  forceExpanded,
-}: {
-  player: TradePlayerDetail;
-  isProjectedTrade: boolean;
-  warScaleMax: number;
-  forceExpanded: boolean;
-}) {
-  const [localExpanded, setLocalExpanded] = useState(false);
-
-  useEffect(() => {
-    setLocalExpanded(forceExpanded);
-  }, [forceExpanded]);
-
-  const actualYears = player.yearly_war || [];
-  const lastActualYear =
-    actualYears.length > 0 ? Math.max(...actualYears.map((yw) => yw.year)) : null;
-  const projectedYears = (player.projected_yearly_war || []).filter((yw) => {
-    if (lastActualYear != null && yw.year <= lastActualYear) return false;
-    if (player.control_through != null) return yw.year <= player.control_through;
-    return true;
-  });
-
-  const hasMlbProjection = Boolean(player.has_projection || projectedYears.length > 0);
-  const isProspect = !!player.prospect_fv;
-  const isPureProspect =
-    isProspect && !hasMlbProjection && player.seasons_with_team === 0 && player.war_with_team === 0;
-  const milbSummary = !hasMlbProjection && player.seasons_with_team === 0 ? player.milb_summary : null;
-  const noData = player.has_data === false && !milbSummary && !isPureProspect && !hasMlbProjection;
-  const zeroMlb = noData || isPureProspect || Boolean(milbSummary);
-
-  const canLinkPlayer = Boolean(player.mlb_id);
-  const linkTo =
-    player.prospect_id && isPureProspect
-      ? `/prospects/${player.prospect_id}`
-      : canLinkPlayer
-      ? `/players/${player.mlb_id}`
-      : player.prospect_id
-      ? `/prospects/${player.prospect_id}`
-      : null;
-
-  const remProjWar = projectedYears.reduce((acc, yw) => acc + Number(yw.war || 0), 0);
-  const realizedSurplus = player.realized_surplus ?? (player.war_value - player.salary_with_team);
-  const forwardTv = player.forward_trade_value ?? 0;
-  const netSurplus = player.cumulative_value ?? player.surplus;
-  const salaryShown = isProjectedTrade
-    ? (player.projected_salary ?? player.salary_with_team)
-    : player.salary_with_team;
-  const prodValShown = isProjectedTrade
-    ? (player.projected_war_value ?? player.war_value)
-    : player.war_value;
-  const fvGrade = player.trade_prospect_fv ?? player.prospect_fv;
-
-  // Single compact status tag
-  const statusTag = zeroMlb
-    ? 'MiLB'
-    : player.still_on_team
-    ? 'Active'
-    : player.departure_year
-    ? `Left ${player.departure_year}`
-    : null;
-
-  const statusTagClass =
-    statusTag === 'Active'
-      ? 'text-navy-700 bg-navy-50/70 border-navy-200'
-      : 'text-slate-500 bg-slate-50 border-slate-200';
-
-  const hasBreakdown =
-    !noData ||
-    Boolean(fvGrade) ||
-    Boolean(player.ws_championships && player.ws_championships.length > 0);
-
-  const isExpanded = hasBreakdown && localExpanded;
-
-  return (
-    <div className="py-3 border-b border-hairline last:border-b-0">
-      <div
-        role={hasBreakdown ? 'button' : undefined}
-        tabIndex={hasBreakdown ? 0 : undefined}
-        aria-expanded={hasBreakdown ? isExpanded : undefined}
-        onClick={hasBreakdown ? () => setLocalExpanded((v) => !v) : undefined}
-        onKeyDown={
-          hasBreakdown
-            ? (e) => {
-                if (e.key === 'Enter' || e.key === ' ') {
-                  e.preventDefault();
-                  setLocalExpanded((v) => !v);
-                }
-              }
-            : undefined
-        }
-        className={hasBreakdown ? 'cursor-pointer select-none group' : undefined}
-      >
-        {/* Line 1: Player link + single status tag on left; bold Net Surplus + chevron on right */}
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 min-w-0">
-            {linkTo ? (
-              <Link
-                to={linkTo}
-                onClick={(e) => e.stopPropagation()}
-                className="text-[13.5px] font-semibold text-navy-700 hover:underline truncate"
-              >
-                {player.name}
-              </Link>
-            ) : (
-              <span className="text-[13.5px] font-semibold text-ink truncate">{player.name}</span>
-            )}
-            {statusTag && (
-              <span
-                className={`text-[10px] font-mono px-1.5 py-px border shrink-0 ${statusTagClass}`}
-              >
-                {statusTag}
-              </span>
-            )}
-          </div>
-
-          <div className="flex items-center gap-1.5 shrink-0">
-            {!noData && !milbSummary && (
-              <span
-                className={`text-xs font-mono font-semibold tabular-nums ${
-                  netSurplus > 500_000
-                    ? 'text-gain'
-                    : netSurplus < -500_000
-                    ? 'text-loss'
-                    : 'text-slate-600'
-                }`}
-              >
-                {fmtDollars(netSurplus, true)}
-              </span>
-            )}
-            {hasBreakdown && (
-              <svg
-                viewBox="0 0 16 16"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.75"
-                className={`w-3.5 h-3.5 text-slate-400 group-hover:text-ink transition-transform duration-150 ${
-                  isExpanded ? 'rotate-180' : ''
-                }`}
-                aria-hidden="true"
-              >
-                <path d="M4.5 6.25L8 9.75l3.5-3.5" strokeLinecap="round" strokeLinejoin="round" />
-              </svg>
-            )}
-          </div>
-        </div>
-
-        {/* Line 2: Clean 1-line summary */}
-        <div className="mt-0.5 text-xs text-slate-500 tabular-nums">
-          {noData ? (
-            <span className="text-slate-400">Did not reach MLB</span>
-          ) : milbSummary ? (
-            <span className="font-mono text-[11.5px] text-slate-500">
-              {milbSummary.season} {milbSummary.level} · {milbSummary.stat_line}
-            </span>
-          ) : isPureProspect ? (
-            <span className="text-slate-400">
-              Did not reach MLB
-              {player.prospect_value != null && player.prospect_value > 0 && (
-                <span className="text-slate-500 font-mono">
-                  {' '}
-                  · {fmtDollars(player.prospect_value)} prospect value
-                </span>
-              )}
-            </span>
-          ) : (
-            <div className="flex items-center flex-wrap gap-x-1.5 gap-y-0.5">
-              <span>
-                <strong className="text-ink font-mono">
-                  {fmtWar(
-                    isProjectedTrade ? (player.projected_war ?? player.war_with_team) : player.war_with_team
-                  )}
-                </strong>{' '}
-                WAR
-                {!isProjectedTrade && player.still_on_team && remProjWar > 0.05 && (
-                  <span className="text-slate-400 font-mono"> (+{remProjWar.toFixed(1)} proj)</span>
-                )}
-              </span>
-              {player.seasons_with_team > 0 && (
-                <>
-                  <span className="text-slate-300">·</span>
-                  <span>
-                    <strong className="text-ink font-mono">{player.seasons_with_team}</strong>{' '}
-                    {player.seasons_with_team === 1 ? 'yr' : 'yrs'}
-                  </span>
-                </>
-              )}
-              {salaryShown != null && salaryShown > 0 && (
-                <>
-                  <span className="text-slate-300">·</span>
-                  <span className="font-mono text-slate-600">{fmtDollars(salaryShown)} paid</span>
-                </>
-              )}
-            </div>
-          )}
-        </div>
-      </div>
-
-      {/* Expandable Plain-English Breakdown */}
-      {isExpanded && (
-        <div className="mt-2.5 pl-3 border-l-2 border-slate-200 space-y-1 text-[11.5px] text-slate-600">
-          {!zeroMlb && (
-            <div>
-              <span className="text-slate-400">Realized:</span>{' '}
-              <span className="font-mono font-medium text-ink">
-                {fmtDollars(realizedSurplus, true)}
-              </span>{' '}
-              <span className="text-slate-400 font-mono">
-                ({fmtDollars(prodValShown ?? 0)} on-field value &minus; {fmtDollars(salaryShown ?? 0)} salary)
-              </span>
-            </div>
-          )}
-          {!zeroMlb && (player.still_on_team || forwardTv !== 0) && (forwardTv !== 0 || remProjWar > 0.05) && (
-            <div>
-              <span className="text-slate-400">Remaining projection:</span>{' '}
-              <span className="font-mono font-medium text-ink">
-                {fmtDollars(forwardTv, true)}
-              </span>
-              {remProjWar > 0.05 && (
-                <span className="text-slate-400 font-mono"> (+{remProjWar.toFixed(1)} WAR)</span>
-              )}
-            </div>
-          )}
-          {fvGrade && (
-            <div>
-              <span className="text-slate-400">Prospect grade at trade:</span>{' '}
-              <span className="font-mono font-medium text-ink">FV {fvGrade}</span>
-              {player.prospect_top_100 && (
-                <span className="text-slate-400 font-mono"> · Top 100</span>
-              )}
-            </div>
-          )}
-          {player.ws_championships && player.ws_championships.length > 0 && (
-            <div>
-              <span className="text-amber-700 font-medium">
-                ★ World Series champion with club ({player.ws_championships.join(', ')})
-              </span>
-            </div>
-          )}
-          {player.contract_absorbed && (
-            <div className="text-slate-400">0 MLB games with club · Contract absorbed</div>
-          )}
-          {(actualYears.length > 0 || projectedYears.length > 0) && (
-            <PlayerWarBars
-              actualYears={actualYears}
-              projectedYears={projectedYears}
-              scaleMax={warScaleMax}
-            />
-          )}
-        </div>
-      )}
-    </div>
-  );
-}
+type TradeTableMode = 'completed' | 'unplayed' | 'hybrid';
 
 function SideLedger({
   side,
   receivedCash,
   isProjectedTrade,
-  isLeader,
-  warScaleMax,
-  forceExpanded,
+  tradeMode,
+  showSalaryCol,
 }: {
   side: TradeSideDetail;
   receivedCash: boolean;
   isProjectedTrade: boolean;
-  isLeader: boolean;
-  warScaleMax: number;
-  forceExpanded: boolean;
+  tradeMode: TradeTableMode;
+  showSalaryCol: boolean;
 }) {
   const sortedPlayers = [...side.players_received].sort((a, b) => {
     const aPure = !!a.prospect_fv && a.seasons_with_team === 0 && a.war_with_team === 0;
@@ -818,6 +463,9 @@ function SideLedger({
     return (b.surplus ?? 0) - (a.surplus ?? 0) || b.war_with_team - a.war_with_team;
   });
 
+  const hasAnyRealized = side.players_received.some(
+    (p) => p.seasons_with_team > 0 || Math.abs(p.war_with_team || 0) >= 0.05
+  );
   const sideWar = isProjectedTrade ? (side.projected_total_war ?? side.total_war) : side.total_war;
   const remProjWar = isProjectedTrade ? 0 : getSideProjectedRemainingWar(side);
   const sideSurplus = isProjectedTrade
@@ -827,127 +475,271 @@ function SideLedger({
     ? (side.projected_total_salary ?? side.total_salary)
     : side.total_salary;
 
-  return (
-    <div className="flex flex-col bg-white">
-      <div className="px-4 py-3 bg-paper border-b border-hairline flex items-start justify-between gap-3">
-        <div>
-          <div className="flex items-center gap-2">
-            <TeamLogo team={side.team} size={18} />
-            <h3 className="text-sm font-bold text-ink tracking-tight">{side.team_name}</h3>
-            {isLeader && (
-              <span className="text-[10px] font-mono font-semibold uppercase tracking-wider text-gain">
-                Leader
-              </span>
-            )}
-          </div>
-          <p className="text-[11px] text-slate-500 mt-0.5 tabular-nums">
-            {side.players_received.length}{' '}
-            {side.players_received.length === 1 ? 'player' : 'players'}
-            {receivedCash ? ' + cash' : ''}
-            {sideSalary > 0
-              ? ` · ${fmtDollars(sideSalary)} ${isProjectedTrade ? 'proj. salary' : 'paid'}`
-              : ''}
-          </p>
-        </div>
+  const transfers: Array<{
+    from_team: string;
+    to_team: string;
+    amount: number;
+    amount_m: number;
+    direction: 'received' | 'sent';
+    note?: string;
+  }> = (side as any).cash_transfers || [];
 
-        <div className="flex items-center gap-4 text-right font-mono tabular-nums shrink-0">
-          <div>
-            <div className="text-[10px] font-sans uppercase tracking-wider text-slate-400">
-              {isProjectedTrade ? 'Proj WAR' : 'WAR'}
-            </div>
-            <div className="text-sm font-semibold text-ink">
-              {fmtWar(sideWar)}
-              {remProjWar > 0.05 && (
-                <span className="text-[11px] font-normal text-slate-400">
-                  {' '}
-                  (+{remProjWar.toFixed(1)})
-                </span>
-              )}
-            </div>
-          </div>
-          <div title="On-Field WAR Value minus Salary Paid">
-            <div className="text-[10px] font-sans uppercase tracking-wider text-slate-400">
-              Net Surplus
-            </div>
-            <div
-              className={`text-sm font-semibold ${
-                sideSurplus > 500_000
-                  ? 'text-gain'
-                  : sideSurplus < -500_000
-                  ? 'text-loss'
-                  : 'text-ink'
-              }`}
-            >
-              {fmtDollars(sideSurplus, true)}
-            </div>
-          </div>
-        </div>
+  const isHybrid = tradeMode === 'hybrid';
+  const totalColCount = (isHybrid ? 5 : 3) + (showSalaryCol ? 1 : 0);
+  const showFooterTotal = side.players_received.length >= 2 || transfers.length > 0;
+  const primaryValueHeader =
+    tradeMode === 'completed' ? 'Surplus' : tradeMode === 'unplayed' ? 'Proj $' : 'Total $';
+  const warHeader = tradeMode === 'unplayed' ? 'WAR / FV' : 'WAR';
+
+  return (
+    <section className="bg-white">
+      {/* Clean Team Section Header (logo + team name only; totals live once in table) */}
+      <div className="px-2.5 md:px-0 pb-1.5 flex items-center gap-1.5 min-w-0">
+        <TeamLogo team={side.team} size={18} className="shrink-0" />
+        <h2 className="text-[13px] font-bold text-slate-900 tracking-tight truncate">
+          {side.team_name} received
+        </h2>
       </div>
 
-      <div className="px-4 py-1 flex-1">
-        {sortedPlayers.map((p, idx) => (
-          <PlayerRow
-            key={`${p.mlb_id ?? idx}-${p.name}`}
-            player={p}
-            isProjectedTrade={isProjectedTrade}
-            warScaleMax={warScaleMax}
-            forceExpanded={forceExpanded}
-          />
-        ))}
-        {(() => {
-          const transfers: Array<{
-            from_team: string;
-            to_team: string;
-            amount: number;
-            amount_m: number;
-            direction: 'received' | 'sent';
-            note?: string;
-          }> = (side as any).cash_transfers || [];
-          if (transfers.length > 0) {
-            return transfers.map((tr, i) => {
-              const isRec = tr.direction === 'received';
-              return (
-                <div
-                  key={`cash-${i}`}
-                  className="py-2.5 border-t border-hairline flex items-center justify-between gap-2 text-xs"
-                  title={tr.note || undefined}
-                >
-                  <div className="flex items-center gap-2 text-slate-700 min-w-0">
-                    <span className="px-1 py-px border border-slate-300 font-mono text-[10px] shrink-0">$</span>
-                    <span className="truncate">
-                      {isRec
-                        ? `${fmtDollars(tr.amount)} cash sent by ${tr.from_team}`
-                        : `${fmtDollars(tr.amount)} cash sent to ${tr.to_team}`}
-                    </span>
-                  </div>
-                  <span
-                    className={`font-mono font-semibold tabular-nums shrink-0 ${
-                      isRec ? 'text-gain' : 'text-loss'
+      {/* Dense Safari-Safe Horizontal-Scroll Player Table (Adaptive Columns) */}
+      <div className="relative">
+        <div className="overflow-x-auto bg-white">
+          <table className="w-full border-separate border-spacing-0 text-[12px] tabular-nums">
+            <thead>
+              <tr className="bg-slate-100 text-[10.5px] uppercase tracking-wider text-slate-600">
+                <th className="sticky left-0 z-20 bg-slate-100 border-t-2 border-navy-700 border-b border-slate-300 border-r border-slate-200 px-2 py-1.5 text-left font-semibold whitespace-nowrap max-w-[146px] sm:max-w-[210px]">
+                  Player
+                </th>
+                <th className="border-t-2 border-navy-700 border-b border-slate-300 px-2 py-1.5 text-right font-semibold whitespace-nowrap">
+                  {primaryValueHeader}
+                </th>
+                <th className="border-t-2 border-navy-700 border-b border-slate-300 px-2 py-1.5 text-right font-semibold whitespace-nowrap">
+                  {warHeader}
+                </th>
+                {isHybrid && (
+                  <th className="border-t-2 border-navy-700 border-b border-slate-300 px-2 py-1.5 text-right font-semibold whitespace-nowrap">
+                    Realized $
+                  </th>
+                )}
+                {isHybrid && (
+                  <th className="border-t-2 border-navy-700 border-b border-slate-300 px-2 py-1.5 text-right font-semibold whitespace-nowrap">
+                    Rem. $
+                  </th>
+                )}
+                {showSalaryCol && (
+                  <th className="border-t-2 border-navy-700 border-b border-slate-300 px-2 py-1.5 text-right font-semibold whitespace-nowrap">
+                    Sal $
+                  </th>
+                )}
+              </tr>
+            </thead>
+            <tbody>
+              {sortedPlayers.map((p, idx) => {
+                const isPureProspect =
+                  !!p.prospect_fv && p.seasons_with_team === 0 && p.war_with_team === 0;
+                const fv = p.trade_prospect_fv ?? p.prospect_fv;
+                const totalVal = isPureProspect
+                  ? (p.prospect_value ?? 0)
+                  : isProjectedTrade
+                  ? (p.projected_surplus ?? p.surplus ?? 0)
+                  : (p.surplus ?? 0);
+                const realSurp = isPureProspect ? null : (p.realized_surplus ?? null);
+                const fwdSurp = isPureProspect
+                  ? (p.prospect_value ?? null)
+                  : p.forward_trade_value != null && Math.abs(p.forward_trade_value) >= 50_000
+                  ? p.forward_trade_value
+                  : null;
+                const salPaid = isProjectedTrade
+                  ? (p.projected_salary ?? p.salary_with_team)
+                  : p.salary_with_team;
+
+                const actualYears = p.yearly_war || [];
+                const lastActual =
+                  actualYears.length > 0 ? Math.max(...actualYears.map((y) => y.year)) : null;
+                const remProj = (p.projected_yearly_war || []).reduce((acc, yw) => {
+                  if (lastActual != null && yw.year <= lastActual) return acc;
+                  if (p.control_through != null && yw.year > p.control_through) return acc;
+                  return acc + Number(yw.war || 0);
+                }, 0);
+
+                let warCell = '—';
+                if (p.seasons_with_team > 0 || Math.abs(p.war_with_team || 0) >= 0.05) {
+                  warCell =
+                    remProj > 0.05 && p.still_on_team
+                      ? `${fmtWar(p.war_with_team)} (+${remProj.toFixed(1)})`
+                      : fmtWar(p.war_with_team);
+                } else if (remProj > 0.05) {
+                  warCell = `+${remProj.toFixed(1)} proj`;
+                } else if (p.projected_war != null && Math.abs(p.projected_war) >= 0.05) {
+                  warCell = `${Number(p.projected_war).toFixed(1)} proj`;
+                } else if (fv) {
+                  warCell = `FV ${fv}`;
+                }
+
+                const metaParts: string[] = [];
+                const isActiveProj =
+                  p.still_on_team && (remProj > 0.05 || (fwdSurp != null && Math.abs(fwdSurp) >= 50_000));
+                if (p.seasons_with_team > 0) {
+                  metaParts.push(`${p.seasons_with_team}y`);
+                } else if (fv) {
+                  // Never duplicate "FV XX" under name when it appears in WAR / FV column
+                  metaParts.push('Prospect');
+                } else if (p.contract_absorbed) {
+                  metaParts.push('Absorbed');
+                } else if (isActiveProj) {
+                  metaParts.push('MLB');
+                } else {
+                  metaParts.push('MiLB');
+                }
+                if (isActiveProj && !fv) {
+                  metaParts.push('Active');
+                }
+
+                const href = p.has_player_page && p.mlb_id
+                  ? `/players/${p.mlb_id}`
+                  : p.prospect_id
+                  ? `/prospects/${p.prospect_id}`
+                  : null;
+                const rowBg = idx % 2 === 1 ? 'bg-[#f8fafc]' : 'bg-white';
+                const valCls =
+                  totalVal > 40_000
+                    ? 'text-gain'
+                    : totalVal < -40_000
+                    ? 'text-loss'
+                    : 'text-slate-600';
+
+                return (
+                  <tr key={`${p.mlb_id ?? idx}-${p.name}`} className={`${rowBg} hover:bg-slate-100/70`}>
+                    <td
+                      className={`sticky left-0 z-10 ${rowBg} border-b border-slate-200/90 border-r border-slate-200 px-2 py-1 max-w-[146px] sm:max-w-[210px]`}
+                    >
+                      {href ? (
+                        <Link
+                          to={href}
+                          className="block text-[12.5px] font-semibold text-navy-700 hover:underline truncate leading-tight"
+                        >
+                          {p.name}
+                        </Link>
+                      ) : (
+                        <span className="block text-[12.5px] font-semibold text-slate-800 truncate leading-tight">
+                          {p.name}
+                        </span>
+                      )}
+                      <div className="text-[10px] text-slate-500 leading-tight truncate mt-0.5">
+                        {metaParts.join(' · ')}
+                      </div>
+                    </td>
+                    <td className={`border-b border-slate-200/90 px-2 py-1 text-right font-mono font-bold whitespace-nowrap ${valCls}`}>
+                      {fmtDollars(totalVal, true)}
+                    </td>
+                    <td className="border-b border-slate-200/90 px-2 py-1 text-right font-mono text-slate-800 whitespace-nowrap">
+                      {warCell}
+                    </td>
+                    {isHybrid && (
+                      <td className="border-b border-slate-200/90 px-2 py-1 text-right font-mono text-slate-600 whitespace-nowrap">
+                        {realSurp != null ? fmtDollars(realSurp, true) : '—'}
+                      </td>
+                    )}
+                    {isHybrid && (
+                      <td className="border-b border-slate-200/90 px-2 py-1 text-right font-mono text-slate-600 whitespace-nowrap">
+                        {fwdSurp != null ? fmtDollars(fwdSurp, true) : '—'}
+                      </td>
+                    )}
+                    {showSalaryCol && (
+                      <td className="border-b border-slate-200/90 px-2 py-1 text-right font-mono text-slate-600 whitespace-nowrap">
+                        {salPaid && salPaid > 0 ? fmtDollars(salPaid) : '—'}
+                      </td>
+                    )}
+                  </tr>
+                );
+              })}
+
+              {transfers.map((tr, i) => {
+                const isRec = tr.direction === 'received';
+                return (
+                  <tr key={`cash-${i}`} className="bg-slate-50/80" title={tr.note || undefined}>
+                    <td className="sticky left-0 z-10 bg-slate-50 border-b border-slate-200/90 border-r border-slate-200 px-2 py-1 text-[11.5px] font-medium text-slate-700 whitespace-nowrap">
+                      {isRec ? `Cash from ${tr.from_team}` : `Cash to ${tr.to_team}`}
+                    </td>
+                    <td
+                      className={`border-b border-slate-200/90 px-2 py-1 text-right font-mono font-bold whitespace-nowrap ${
+                        isRec ? 'text-gain' : 'text-loss'
+                      }`}
+                    >
+                      {isRec ? `+${fmtDollars(tr.amount)}` : `-${fmtDollars(tr.amount)}`}
+                    </td>
+                    <td
+                      colSpan={totalColCount - 2}
+                      className="border-b border-slate-200/90 px-2 py-1 text-right text-[11px] text-slate-400 whitespace-nowrap"
+                    >
+                      Cash transfer
+                    </td>
+                  </tr>
+                );
+              })}
+
+              {transfers.length === 0 && receivedCash && (
+                <tr className="bg-slate-50/60">
+                  <td colSpan={totalColCount} className="border-b border-slate-200/90 px-2 py-1 text-[11px] text-slate-500">
+                    Includes undisclosed cash considerations (excluded from net surplus).
+                  </td>
+                </tr>
+              )}
+            </tbody>
+            {showFooterTotal && (
+              <tfoot>
+                <tr className="bg-slate-100 font-bold text-slate-900">
+                  <td className="sticky left-0 z-10 bg-slate-100 border-b border-slate-300 border-r border-slate-200 px-2 py-1.5 text-[11px] uppercase tracking-wider text-slate-600 whitespace-nowrap">
+                    Total ({side.players_received.length})
+                  </td>
+                  <td
+                    className={`border-b border-slate-300 px-2 py-1.5 text-right font-mono whitespace-nowrap ${
+                      sideSurplus > 40_000
+                        ? 'text-gain'
+                        : sideSurplus < -40_000
+                        ? 'text-loss'
+                        : 'text-slate-900'
                     }`}
                   >
-                    {isRec ? `+${fmtDollars(tr.amount)}` : `-${fmtDollars(tr.amount)}`}
-                  </span>
-                </div>
-              );
-            });
-          }
-          if (receivedCash) {
-            return (
-              <div className="py-2.5 border-t border-hairline text-xs text-slate-600">
-                <div className="flex items-center gap-2">
-                  <span className="px-1 py-px border border-slate-300 font-mono text-[10px]">$</span>
-                  <span>Cash considerations received</span>
-                </div>
-                <p className="text-[11px] text-slate-400 mt-1">
-                  Includes undisclosed cash considerations (excluded from net surplus).
-                </p>
-              </div>
-            );
-          }
-          return null;
-        })()}
+                    {fmtDollars(sideSurplus, true)}
+                  </td>
+                  <td className="border-b border-slate-300 px-2 py-1.5 text-right font-mono whitespace-nowrap">
+                    {hasAnyRealized
+                      ? fmtWar(sideWar)
+                      : remProjWar > 0.05
+                      ? `+${remProjWar.toFixed(1)} proj`
+                      : '—'}
+                  </td>
+                  {isHybrid && (
+                    <td className="border-b border-slate-300 px-2 py-1.5 text-right font-mono text-slate-700 whitespace-nowrap">
+                      {hasAnyRealized ? fmtDollars((side as any).total_realized_surplus, true) : '—'}
+                    </td>
+                  )}
+                  {isHybrid && (
+                    <td className="border-b border-slate-300 px-2 py-1.5 text-right font-mono text-slate-700 whitespace-nowrap">
+                      {Math.abs((side as any).total_forward_tv || 0) >= 50_000
+                        ? fmtDollars((side as any).total_forward_tv, true)
+                        : '—'}
+                    </td>
+                  )}
+                  {showSalaryCol && (
+                    <td className="border-b border-slate-300 px-2 py-1.5 text-right font-mono text-slate-700 whitespace-nowrap">
+                      {sideSalary > 0 ? fmtDollars(sideSalary) : '—'}
+                    </td>
+                  )}
+                </tr>
+              </tfoot>
+            )}
+          </table>
+        </div>
+        {isHybrid && (
+          <div
+            aria-hidden="true"
+            className="md:hidden pointer-events-none absolute top-0 right-0 bottom-0 w-5 bg-gradient-to-l from-white/90 to-transparent"
+          />
+        )}
       </div>
-    </div>
+    </section>
   );
 }
 
@@ -957,8 +749,6 @@ export default function TradeDetail() {
   const [trade, setTrade] = useState<PastTradeDetailType | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [showAllBreakdowns, setShowAllBreakdowns] = useState(false);
-  const [showFormulaTip, setShowFormulaTip] = useState(false);
   const [cardExportStatus, setCardExportStatus] = useState<'idle' | 'busy' | 'copied' | 'downloaded'>('idle');
   const shareCardRef = useRef<HTMLDivElement | null>(null);
 
@@ -1005,30 +795,11 @@ export default function TradeDetail() {
     return (bSurp || 0) - (aSurp || 0);
   });
 
-  const s0 = sortedSides[0];
-  const s1 = sortedSides[1];
-  const s0War = isProjected ? (s0?.projected_total_war ?? s0?.total_war ?? 0) : (s0?.total_war ?? 0);
-  const s1War = isProjected ? (s1?.projected_total_war ?? s1?.total_war ?? 0) : (s1?.total_war ?? 0);
-  const warLeader = s0War >= s1War ? s0?.team : s1?.team;
-  const warGap = Math.abs(s0War - s1War);
 
   const surplusGap = Math.abs(
     isProjected ? (trade.projected_surplus_diff ?? trade.surplus_diff ?? 0) : (trade.surplus_diff ?? 0)
   );
   const isClose = surplusGap < 2_500_000;
-
-  // Shared per-season WAR scale across all players in the trade so mini-bars are directly comparable
-  let warScaleMax = 2.5;
-  for (const side of sortedSides) {
-    for (const p of side.players_received || []) {
-      for (const yw of p.yearly_war || []) {
-        warScaleMax = Math.max(warScaleMax, Math.abs(Number(yw.war || 0)));
-      }
-      for (const yw of p.projected_yearly_war || []) {
-        warScaleMax = Math.max(warScaleMax, Math.abs(Number(yw.war || 0)));
-      }
-    }
-  }
 
   const getExportFilename = () => {
     const yr = trade.year || (trade.date ? trade.date.slice(0, 4) : 'trade');
@@ -1093,15 +864,51 @@ export default function TradeDetail() {
     }
   };
 
+  const totalRealizedWar = sortedSides.reduce(
+    (acc, s) => acc + Number(s.total_war || 0),
+    0
+  );
+  const totalRemProjWar = sortedSides.reduce(
+    (acc, s) => acc + getSideProjectedRemainingWar(s),
+    0
+  );
+  const hasRealizedGames = sortedSides.some((s) =>
+    s.players_received.some((p) => p.seasons_with_team > 0 || Math.abs(p.war_with_team || 0) >= 0.05)
+  );
+  const hasRemainingValue = sortedSides.some(
+    (s) =>
+      Math.abs((s as any).total_forward_tv || 0) >= 50_000 ||
+      s.players_received.some(
+        (p) =>
+          (p.still_on_team && Math.abs(p.forward_trade_value || 0) >= 50_000) ||
+          (!!p.prospect_fv && p.seasons_with_team === 0 && Math.abs(p.prospect_value || 0) >= 50_000)
+      )
+  );
+  const tradeMode: TradeTableMode = !hasRealizedGames
+    ? 'unplayed'
+    : hasRemainingValue || totalRemProjWar > 0.05
+    ? 'hybrid'
+    : 'completed';
+  const hasAnySalary = sortedSides.some(
+    (s) => (s.total_salary || 0) > 0 || s.players_received.some((p) => (p.salary_with_team || 0) > 0)
+  );
+  const showSalaryCol = tradeMode !== 'unplayed' || hasAnySalary;
+
   return (
-    <div className="max-w-6xl mx-auto px-4 sm:px-6 py-7">
-      <div className="flex items-center justify-between gap-3 mb-4">
-        <button
-          onClick={() => (window.history.length > 1 ? navigate(-1) : navigate('/trades'))}
-          className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 hover:text-ink transition-colors"
-        >
-          <span>&larr;</span> Past Trades
-        </button>
+    <div className="max-w-6xl mx-auto px-0 md:px-6 py-2.5 md:py-6">
+      {/* Compact Top Bar: Back + Date on Left; Share Card on Right */}
+      <div className="px-2.5 md:px-0 flex items-center justify-between gap-2 pb-2">
+        <div className="flex items-baseline gap-2 min-w-0 text-[11.5px]">
+          <button
+            type="button"
+            onClick={() => (window.history.length > 1 ? navigate(-1) : navigate('/trades'))}
+            className="font-semibold text-accent-blue hover:underline whitespace-nowrap shrink-0"
+          >
+            &larr; Past Trades
+          </button>
+          <span className="text-slate-300">&middot;</span>
+          <span className="font-mono text-slate-500 truncate">{fmtDate(trade.date)}</span>
+        </div>
 
         {/* Desktop Share Card Actions */}
         <div className="hidden md:inline-flex items-center gap-1.5 shrink-0">
@@ -1110,17 +917,14 @@ export default function TradeDetail() {
             onClick={handleCopyCard}
             disabled={cardExportStatus === 'busy'}
             data-testid="past-trade-copy-card-btn"
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-sm bg-navy-700 hover:bg-navy-800 disabled:opacity-60 text-xs font-semibold text-white transition-colors"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-sm bg-navy-700 hover:bg-navy-800 disabled:opacity-60 text-xs font-semibold text-white transition-colors"
           >
-            <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-              <path strokeLinecap="round" strokeLinejoin="round" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
-            </svg>
             {cardExportStatus === 'busy'
               ? 'Rendering…'
               : cardExportStatus === 'copied'
               ? 'Copied!'
               : cardExportStatus === 'downloaded'
-              ? 'Downloaded PNG'
+              ? 'Saved PNG'
               : 'Copy Card'}
           </button>
           <button
@@ -1128,28 +932,20 @@ export default function TradeDetail() {
             onClick={handleDownloadCard}
             disabled={cardExportStatus === 'busy'}
             data-testid="past-trade-download-card-btn"
-            title="Download PNG Share Card"
-            aria-label="Download PNG Share Card"
-            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-sm border border-slate-300 bg-white hover:bg-slate-100 disabled:opacity-60 text-xs font-semibold text-slate-800 transition-colors"
+            className="inline-flex items-center gap-1 px-2 py-1 rounded-sm border border-slate-300 bg-white hover:bg-slate-100 disabled:opacity-60 text-xs font-semibold text-slate-800 transition-colors"
           >
-            <svg className="w-3.5 h-3.5 text-slate-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-              <path strokeLinecap="round" strokeLinejoin="round" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5 5m0 0l5-5m-5 5V3" />
-            </svg>
             PNG
           </button>
         </div>
 
-        {/* Mobile Share Card Action */}
+        {/* Mobile Compact Share Card Action */}
         <button
           type="button"
           onClick={handleMobileShareCard}
           disabled={cardExportStatus === 'busy'}
           data-testid="past-trade-mobile-share-card-btn"
-          className="md:hidden inline-flex items-center gap-1.5 min-h-[38px] px-3 rounded-sm bg-navy-700 hover:bg-navy-800 disabled:opacity-60 text-xs font-semibold text-white transition-colors shrink-0"
+          className="md:hidden text-[11.5px] font-semibold text-navy-700 hover:underline disabled:opacity-50 whitespace-nowrap shrink-0"
         >
-          <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-            <path strokeLinecap="round" strokeLinejoin="round" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
-          </svg>
           {cardExportStatus === 'busy'
             ? 'Rendering…'
             : cardExportStatus === 'downloaded'
@@ -1158,157 +954,72 @@ export default function TradeDetail() {
         </button>
       </div>
 
-      {/* Editorial Ledger Header */}
-      <div className="border-t-2 border-navy-700 pt-4 pb-5">
-        <div className="flex flex-wrap items-center gap-2 mb-1.5 text-xs">
-          <span className="font-mono text-slate-500">{fmtDate(trade.date)}</span>
-          {trade.ws_championship_years && trade.ws_championship_years.length > 0 && (
-            <span className="text-[10px] font-mono uppercase tracking-wider px-1.5 py-px border border-amber-300 bg-amber-50 text-amber-800 font-semibold">
-              ★ WS Champ {trade.ws_championship_years.join(', ')}
-            </span>
-          )}
-          {trade.has_ptbnl && (
-            <span className="text-[10px] font-mono uppercase tracking-wider px-1.5 py-px border border-slate-200 text-slate-500">
-              PTBNL
-            </span>
-          )}
-          {trade.n_teams > 2 && (
-            <span className="text-[10px] font-mono uppercase tracking-wider px-1.5 py-px border border-slate-300 text-slate-600">
-              {trade.n_teams}-Team
-            </span>
-          )}
-        </div>
-
-        <h1 className="text-2xl sm:text-[28px] font-extrabold text-slate-900 tracking-tight font-display leading-none mb-2">
+      {/* Flat Compact Title + 1-Line Hairline Summary Strip (Zero Editorial Verdict Cards) */}
+      <div className="px-2.5 md:px-0 pb-3 border-b border-slate-200">
+        <h1 className="text-[18px] md:text-[24px] font-extrabold text-slate-900 tracking-tight font-display leading-tight">
           {sortedSides.map((s) => s.team_name).join(' / ')}
         </h1>
-
-        <p className="text-[13.5px] text-slate-600 leading-relaxed max-w-4xl mb-5">
+        <p className="hidden md:block text-[13px] text-slate-600 leading-snug mt-1 max-w-4xl">
           {trade.description}
         </p>
 
-        {/* Crisp 4-Column Verdict Strip */}
-        {(() => {
-          const isOneSided = sortedSides.length < 2;
-          return (
-            <>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 pt-3.5 border-t border-hairline">
-                <div>
-                  <div className="text-[10px] text-slate-400 uppercase tracking-wider font-semibold">
-                    {isOneSided ? 'Transaction Type' : 'Trade Winner'}
-                  </div>
-                  <div className="text-sm sm:text-base font-bold text-ink mt-0.5">
-                    {isOneSided
-                      ? 'One-Sided / PTBNL'
-                      : !isClose && trade.winner_name
-                      ? trade.winner_name
-                      : 'Even'}
-                  </div>
-                </div>
-
-                <div className="relative">
-                  <div className="flex items-center gap-1 text-[10px] text-slate-400 uppercase tracking-wider font-semibold">
-                    <span>{isOneSided ? 'Recorded Surplus' : 'Surplus Advantage'}</span>
-                    <button
-                      type="button"
-                      onClick={() => setShowFormulaTip((v) => !v)}
-                      onBlur={() => setShowFormulaTip(false)}
-                      aria-label="How Cumulative Value is calculated"
-                      className="inline-flex items-center justify-center p-1.5 -m-1.5 text-slate-400 hover:text-navy-700 transition-colors"
-                    >
-                      <span className="inline-flex items-center justify-center w-4 h-4 rounded-full border border-slate-300 text-[9px] font-mono leading-none">
-                        i
-                      </span>
-                    </button>
-                  </div>
-                  {showFormulaTip && (
-                    <div className="absolute left-0 top-6 z-20 w-64 sm:w-72 p-2.5 bg-white border border-slate-200 shadow-md text-[11px] text-slate-600 leading-snug font-sans normal-case tracking-normal">
-                      <span className="font-semibold text-ink">
-                        Cumulative Value = Realized Surplus + Forward Trade Value
-                      </span>{' '}
-                      accrued strictly while on the acquiring club (forward TV is $0 once a player departs or hits Free Agency).
-                    </div>
-                  )}
-                  <div className="text-sm sm:text-base font-mono font-semibold text-gain tabular-nums mt-0.5">
-                    {isOneSided
-                      ? fmtDollars(s0 ? (isProjected ? (s0.projected_total_surplus ?? s0.total_surplus) : s0.total_surplus) : 0, true)
-                      : isClose
-                      ? 'Even'
-                      : `+${fmtDollars(surplusGap)}`}
-                  </div>
-                </div>
-
-                <div>
-                  <div className="text-[10px] text-slate-400 uppercase tracking-wider font-semibold">
-                    {isOneSided ? 'Acquiring Club' : 'WAR Advantage'}
-                  </div>
-                  <div className="text-sm sm:text-base font-mono font-semibold tabular-nums mt-0.5 text-ink">
-                    {isOneSided
-                      ? s0?.team || '—'
-                      : warGap < 0.05 || !warLeader
-                      ? 'Even'
-                      : `${warLeader} +${warGap.toFixed(1)} WAR`}
-                  </div>
-                </div>
-
-                <div>
-                  <div className="text-[10px] text-slate-400 uppercase tracking-wider font-semibold">
-                    {isOneSided ? 'Recorded WAR' : 'Combined Trade WAR'}
-                  </div>
-                  <div className="text-sm sm:text-base font-mono font-semibold text-ink tabular-nums mt-0.5">
-                    {fmtWar(isProjected ? (trade.projected_total_war ?? trade.total_trade_war) : trade.total_trade_war)} WAR
-                  </div>
-                </div>
-              </div>
-              {isOneSided && (
-                <p className="mt-2.5 text-xs text-slate-500">
-                  Single-side transaction record (e.g., PTBNL completion or cash purchase); the outgoing return was logged under a separate transaction date.
-                </p>
-              )}
-            </>
-          );
-        })()}
-
+        {/* Crisp 1-Line Hairline Summary Strip */}
+        <div className="mt-2 pt-2 border-t border-slate-200 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11.5px] font-mono tabular-nums">
+          {sortedSides.length >= 2 && (
+            <span className="whitespace-nowrap">
+              <span className="font-sans text-[10px] uppercase tracking-wider text-slate-500 mr-1.5">
+                Net Surplus
+              </span>
+              <strong className={!isClose ? 'text-gain' : 'text-slate-700'}>
+                {!isClose && trade.winner
+                  ? `${trade.winner} +${fmtDollars(surplusGap)}`
+                  : 'Even'}
+              </strong>
+            </span>
+          )}
+          {hasRealizedGames && (
+            <span className="whitespace-nowrap">
+              <span className="font-sans text-[10px] uppercase tracking-wider text-slate-500 mr-1.5">
+                Realized WAR
+              </span>
+              <strong className="text-slate-900">{fmtWar(totalRealizedWar)}</strong>
+            </span>
+          )}
+          {totalRemProjWar > 0.05 && (
+            <span className="whitespace-nowrap">
+              <span className="font-sans text-[10px] uppercase tracking-wider text-slate-500 mr-1.5">
+                Proj. Rem. WAR
+              </span>
+              <strong className="text-slate-900">+{totalRemProjWar.toFixed(1)}</strong>
+            </span>
+          )}
+        </div>
       </div>
 
-      {/* Compact Publication-Grade WAR Timeline */}
-      <CumulativeWarChart sides={sortedSides} />
-
-      {/* Ledger Utility Row: Expand All toggle + watermark */}
-      <div className="flex items-center justify-between gap-2 mb-2 text-[11px]">
-        <button
-          type="button"
-          onClick={() => setShowAllBreakdowns((v) => !v)}
-          className="text-navy-700 hover:underline underline-offset-2 font-medium transition-colors"
-        >
-          {showAllBreakdowns ? 'Hide full breakdown' : 'Show full breakdown'}
-        </button>
-        <span className="font-mono text-slate-400 select-none">baseballvalues.com</span>
-      </div>
-
-      {/* Unified Side-by-Side Club Ledgers */}
-      <div
-        className={`border border-hairline grid grid-cols-1 divide-y md:divide-y-0 md:divide-x divide-hairline ${
-          sortedSides.length >= 3 ? 'lg:grid-cols-3' : 'md:grid-cols-2'
-        }`}
-      >
+      {/* TABLE-FIRST: Team Player Breakdowns Immediately Above the Fold */}
+      <div className="mt-4 space-y-5">
         {sortedSides.map((side) => (
           <SideLedger
             key={side.team}
             side={side}
             receivedCash={cashReceiver === side.team}
             isProjectedTrade={isProjected}
-            isLeader={!isClose && side.team === trade.winner}
-            warScaleMax={warScaleMax}
-            forceExpanded={showAllBreakdowns}
+            tradeMode={tradeMode}
+            showSalaryCol={showSalaryCol}
           />
         ))}
       </div>
+
       {trade.has_cash && !sortedSides.some((s) => ((s as any).cash_transfers || []).length > 0) && !cashReceiver && (
-        <p className="text-xs text-slate-500 mt-3">
+        <p className="px-2.5 md:px-0 text-[11.5px] text-slate-500 mt-2.5">
           Includes undisclosed cash considerations (excluded from net surplus).
         </p>
       )}
+
+      {/* CHART-SECOND: Cumulative WAR Trajectory Below Team Tables */}
+      <div className="px-2.5 md:px-0 mt-5">
+        <CumulativeWarChart sides={sortedSides} />
+      </div>
 
       {/* OFF-SCREEN PRESENTATION-ONLY PAST TRADE SHARE CARD */}
       <div
