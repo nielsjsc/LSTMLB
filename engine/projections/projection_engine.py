@@ -2094,7 +2094,7 @@ def marcel_pitcher_projections(
                 continue
 
             gs_rate = total_gs / total_g
-            is_starter = (gs_rate >= 0.5) or (total_gs >= 10 and total_ip >= 60.0)
+            is_starter = (gs_rate >= 0.5) or (gs_rate >= 0.40 and total_gs >= 10 and total_ip >= 60.0)
 
             if is_starter and total_ip >= sp_min_ip:
                 player_roles[pid] = 'SP'
@@ -2116,7 +2116,7 @@ def marcel_pitcher_projections(
             if total_g == 0:
                 continue
             gs_rate = total_gs / total_g
-            is_starter = (gs_rate >= 0.5) or (total_gs >= 10 and total_ip >= 60.0)
+            is_starter = (gs_rate >= 0.5) or (gs_rate >= 0.40 and total_gs >= 10 and total_ip >= 60.0)
 
             if is_starter and total_ip >= sp_min_ip:
                 player_roles[pid] = 'SP'
@@ -2149,7 +2149,7 @@ def marcel_pitcher_projections(
                 last = phist.sort_values('Season').iloc[-1]
                 if last['G'] > 0:
                     gs_rate = last['GS'] / last['G']
-                    is_sp_last = (gs_rate >= 0.5) or (last['GS'] >= 10 and last['IP'] >= 60.0)
+                    is_sp_last = (gs_rate >= 0.5) or (gs_rate >= 0.40 and last['GS'] >= 10 and last['IP'] >= 60.0)
                     player_roles[pid] = 'SP' if is_sp_last else 'RP'
                     qualifying_ids.add(pid)
 

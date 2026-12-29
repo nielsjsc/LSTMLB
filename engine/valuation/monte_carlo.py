@@ -1099,7 +1099,14 @@ def calculate_trade_values(
     # so <0.60 WAR pre-arb RPs retain realistic breakout dispersion while >=0.60 WAR RPs are bit-for-bit untouched.
     rp_low_mask = (role_codes == 2)[:, None] & (ref_war < 0.60)
     talent_mod = np.where(rp_low_mask, np.maximum(talent_mod, 0.42 + 0.58 * (0.60 / 1.4)), talent_mod)
-    sigma_it = player_sigma[:, None] * pt_full * talent_mod                                  # (N, T)
+    sp_mask_2d = (role_codes == 1)[:, None]
+    rp_mask_2d = (role_codes == 2)[:, None]
+    rp_est_w = np.clip((np.maximum(ref_war, 0.0) - 0.35) / 0.13, 0.0, 1.0)
+    rp_pt_eff = pt_full + rp_est_w * (np.maximum(pt_full, 0.85) - pt_full)
+    rp_tmod_eff = talent_mod + rp_est_w * (np.maximum(talent_mod, 0.85) - talent_mod)
+    pt_eff_sig = np.where(sp_mask_2d, np.maximum(pt_full, 0.72), np.where(rp_mask_2d, rp_pt_eff, pt_full))
+    tmod_eff = np.where(sp_mask_2d, np.maximum(talent_mod, 0.82), np.where(rp_mask_2d, rp_tmod_eff, talent_mod))
+    sigma_it = player_sigma[:, None] * pt_eff_sig * tmod_eff                                 # (N, T)
 
     yr_ref_idx = 1 if T > 1 else 0
     proj_wecon_0 = np.maximum(0.0, ref_war[:, yr_ref_idx] + econ_delta[:, yr_ref_idx])
@@ -1157,8 +1164,11 @@ def calculate_trade_values(
         sig_up_emp = sig_up_emp * ((1.0 - unproven_w) + unproven_w * fv_up_mult)
         sig_dn_emp = sig_dn_emp * ((1.0 - unproven_w) + unproven_w * fv_dn_mult)
 
-        # Gate permanent spread smoothly for low-WAR players so sub-replacement scrubs get zero vega
-        viab_gate = np.clip((np.maximum(ref_war, 0.0) - 0.35) / 0.85, 0.0, 1.0) * pt_full  # (N, T)
+        # Gate permanent spread smoothly for low-WAR players so sub-replacement scrubs get zero vega,
+        # while giving SPs a realistic variance floor so swingman/mid-rotation arms retain upside dispersion.
+        vg_raw = np.clip((np.maximum(ref_war, 0.0) - 0.35) / 0.85, 0.0, 1.0)
+        vg_sp = np.maximum(vg_raw, 0.72) * np.maximum(pt_full, 0.72)
+        viab_gate = np.where((role_codes == 1)[:, None], vg_sp, vg_raw * pt_full)  # (N, T)
         perm_scale = np.sqrt(w_perm)[:, None] * viab_gate                          # (N, T)
         s_dn_it = perm_scale * sig_dn_emp[:, None]                                 # (N, T)
         s_up_it = perm_scale * sig_up_emp[:, None]                                 # (N, T)
@@ -1193,16 +1203,21 @@ def calculate_trade_values(
                     excess = max(0.0, raw_up - 0.38) * age_taper
                     if is_signed_i and sz < 0.5:
                         excess *= 0.85
-                    rp_sig_up[i_rp] = (0.38 + excess) if raw_up >= 0.38 else raw_up
-                    rp_sig_dn[i_rp] = float(np.clip(0.40 + 0.02 * max(0.0, sz), 0.36, 0.44))
+                    base_up_rp = (0.38 + excess) if raw_up >= 0.38 else raw_up
+                    base_dn_rp = float(np.clip(0.40 + 0.02 * max(0.0, sz), 0.36, 0.44))
+                    w_rp_i = float(np.clip((max(0.0, float(ref_war[i_rp, yr_ref_idx])) - 0.35) / 0.13, 0.0, 1.0))
+                    rp_sig_up[i_rp] = base_up_rp + w_rp_i * (max(0.55, base_up_rp) - base_up_rp)
+                    rp_sig_dn[i_rp] = base_dn_rp + w_rp_i * (max(0.48, base_dn_rp) - base_dn_rp)
                 else:
                     fv_i = float(peak_fv_arr[i_rp])
                     rp_sig_up[i_rp] = 0.48 if (fv_i >= 45.0 and age_i <= 26.0) else 0.36
                     rp_sig_dn[i_rp] = 0.40
 
-            # Floor low-end RP permanent-upside viability at 0.60 (strictly affecting < 0.41 WAR RPs;
-            # >= 0.41 WAR RPs are bit-for-bit identical to the prior ramp, and >= 0.60 WAR is 1.0 * pt_full).
-            rp_viab = np.clip((np.maximum(ref_war, 0.0) - 0.12) / 0.48, 0.60, 1.0) * pt_full
+            # Floor RP permanent-upside viability for established MLB relievers (>= 0.35 WAR),
+            # ramping smoothly from 0.22 -> 0.37 WAR so <= 0.20 WAR mop-up RPs keep tight vega bounds.
+            rp_viab_base = np.clip((np.maximum(ref_war, 0.0) - 0.12) / 0.48, 0.60, 1.0) * pt_full
+            rp_viab_hi = np.clip((np.maximum(ref_war, 0.0) - 0.12) / 0.48, 0.85, 1.0) * np.maximum(pt_full, 0.85)
+            rp_viab = rp_viab_base + rp_est_w * (rp_viab_hi - rp_viab_base)
             rp_s_dn_it = rp_viab * rp_sig_dn[:, None]
             rp_s_up_it = rp_viab * rp_sig_up[:, None]
             rp_perm = np.where(
@@ -1302,30 +1317,32 @@ def calculate_trade_values(
             eta_def = eta_def - eta_def.mean(axis=1, keepdims=True)
             raw_z_perm_rate = (delta_wrc / 100.0) * 0.117 * 600.0 / rpw + 0.35 * eta_def  # (n_v3, M)
 
-            # Pedigree + age right-tail scaling for unproven (< 300 PA) OR low-WAR (< 1.0 WAR) batters:
-            # Prevents MLB-survivor V3 quantiles from turning unpedigreed 0.3 WAR AAAA backups
-            # (Millas, Tawa, Vilade, Brannigan, Tena) into $4M-$7M call options while preserving
-            # realistic breakout width for young former Top-100 / 50+ FV bats (Alcantara, Williams).
+            # B4 Rate-Space calibration: smooth PA (200->1000) & WAR (1.0->2.75 Pre-Arb, 0.6->1.6 Arb)
+            # taper with stale-FV decay (300->700 PA) so sub-2.5 WAR Pre-Arb bats don't suffer 2.2x
+            # S-curve convexity inflation while >= 2.75 WAR regulars & stars stay untouched.
             c_vol_v3 = career_vol_arr[v3_idx]                                  # (n_v3,)
             age_v3 = base_age_arr[v3_idx]                                      # (n_v3,)
             fv_v3 = peak_fv_arr[v3_idx]                                        # (n_v3,)
-            unp_w_v3 = np.clip((300.0 - c_vol_v3) / 200.0, 0.0, 1.0)           # 1.0 at <=100 PA, 0.0 at >=300 PA
+            unp_w_v3 = np.clip((1000.0 - c_vol_v3) / 800.0, 0.0, 1.0)          # 1.0 at <=200 PA, 0.0 at >=1000 PA
             yr_next_idx = min(1, T - 1)
             is_prearb_next = st_codes[v3_idx, yr_next_idx] == _ST_PREARB
             war_ref_v3 = np.maximum(ref_war[v3_idx, yr_ref_idx], 0.0)
             low_war_v3 = np.where(
                 is_prearb_next,
-                np.clip((1.20 - war_ref_v3) / 0.45, 0.0, 1.0),
-                np.clip((1.00 - war_ref_v3) / 0.60, 0.0, 1.0),
+                np.clip((2.75 - war_ref_v3) / 1.75, 0.0, 1.0),
+                np.clip((1.60 - war_ref_v3) / 1.00, 0.0, 1.0),
             )
             taper_gate = np.maximum(unp_w_v3, low_war_v3)                      # (n_v3,)
-            is_pedigreed_young = (age_v3 <= 24.5) & (fv_v3 >= 50.0)
-            is_mid_pedigree = (age_v3 <= 24.5) & (fv_v3 >= 45.0)
-            target_right_mult = np.where(
-                is_pedigreed_young,
-                0.68,
-                np.where(is_mid_pedigree, 0.50, 0.25),
+            fv_fresh = np.clip((700.0 - c_vol_v3) / 400.0, 0.0, 1.0)
+            is_top_ped = (age_v3 <= 25.5) & (fv_v3 >= 55.0)
+            is_pedigreed_young = (age_v3 <= 25.5) & (fv_v3 >= 50.0)
+            is_mid_pedigree = (age_v3 <= 25.5) & (fv_v3 >= 45.0)
+            raw_right_mult = np.where(
+                is_top_ped,
+                0.42,
+                np.where(is_pedigreed_young, 0.30, np.where(is_mid_pedigree, 0.24, 0.18)),
             )
+            target_right_mult = 0.18 + fv_fresh * (raw_right_mult - 0.18)
             eff_right_mult = (1.0 - taper_gate) + taper_gate * target_right_mult
             z_perm_rate = np.where(
                 raw_z_perm_rate > 0.0,
@@ -1333,19 +1350,20 @@ def calculate_trade_values(
                 raw_z_perm_rate,
             )
             z_perm_rate = z_perm_rate - z_perm_rate.mean(axis=1, keepdims=True)
-            # Cap extreme unproven/low-WAR permanent rate SD (e.g. 1-AB AAAA bats like Brannigan SD=1.96 -> 0.50)
-            max_sd_cap = np.where(
-                is_pedigreed_young,
-                1.05,
-                np.where(is_mid_pedigree, 0.80, 0.50),
+            raw_sd_cap = np.where(
+                is_top_ped,
+                0.70,
+                np.where(is_pedigreed_young, 0.58, np.where(is_mid_pedigree, 0.48, 0.42)),
             )
+            max_sd_cap = 0.42 + fv_fresh * (raw_sd_cap - 0.42)
             cur_sd = np.maximum(np.std(z_perm_rate, axis=1), 1e-6)
             sd_scale = np.where(
                 taper_gate > 0.0,
                 np.minimum(1.0, (1.0 - taper_gate) + taper_gate * (max_sd_cap / cur_sd)),
                 1.0,
             )
-            z_perm_rate = z_perm_rate * sd_scale[:, None]                      # (n_v3, M), zero-mean
+            perm_damp_mult = (1.0 - taper_gate) + taper_gate * 0.72
+            z_perm_rate = z_perm_rate * sd_scale[:, None] * perm_damp_mult[:, None]  # (n_v3, M), zero-mean
 
             # Rate-space transient AR(1) (constant full-600-PA rate volatility, zero 1/sqrt(pt) blowup);
             # apply 0.50x transient taper strictly to unpedigreed low-WAR (<1.00 WAR) Pre-Arb
@@ -1784,10 +1802,10 @@ def calculate_trade_values(
             arb_share = _CODE_TO_ARB_SHARE[arb_code]
             floor_sal = arb_floor_by_code[arb_code][m_arb, t].copy()  # (n_arb,)
             if arb_code in (_ST_ARB1, _ST_ARB2):
-                is_bat_arb = (role_codes[m_arb] == 0)
+                is_bat_or_sp_arb = (role_codes[m_arb] != 2)
                 w_ramp = np.clip((ref_war[m_arb, t] - 0.60) / 1.00, 0.0, 1.0)
                 low_mult = 0.65 if arb_code == _ST_ARB1 else 0.70
-                floor_sal = np.where(is_bat_arb, floor_sal * (low_mult + (1.0 - low_mult) * w_ramp), floor_sal)
+                floor_sal = np.where(is_bat_or_sp_arb, floor_sal * (low_mult + (1.0 - low_mult) * w_ramp), floor_sal)
 
             if t == 0:
                 r_f = rem_frac_arr[m_arb]
@@ -1814,8 +1832,13 @@ def calculate_trade_values(
                     0.75 * prev_arb_sal[m_arb] * (arb_share / np.maximum(p_share_m, 0.16)) + 0.25 * based_on_exp,
                     0.0,
                 )
-                proposed_arb = np.maximum(
+                eff_floor = np.where(
+                    is_cont_arb,
+                    np.maximum(prearb_min_vec[t] * 1.25, prev_arb_sal[m_arb] * 0.90),
                     floor_sal[:, None],
+                )
+                proposed_arb = np.maximum(
+                    eff_floor,
                     np.maximum(
                         np.maximum(0.55 * based_on_prev + 0.45 * based_on_exp, arb_step),
                         prev_arb_sal[m_arb] * 0.80,
@@ -1949,20 +1972,29 @@ def calculate_trade_values(
             prev_arb_share = np.where(control_alive, arb_share_t[:, None], 0.0)
             prev_prod_val = prod_val[:, :, t]
 
-    # Offseason t=1 continuation-value tender decision for non-guaranteed Arb players:
-    # Since t=0 has rem_frac <= 0.02 (~$0), npv_surplus.mean(axis=1) is the exact unconditional
-    # continuation value E[surplus_1 + V_2+]. If negative for an Arb-eligible player at t=1,
-    # the club non-tenders rather than locking in negative expected surplus (e.g. Jack Suwinski).
+    # Offseason t=1 soft termination-pay option floor for non-guaranteed Arb players:
+    # In MLB, Arb contracts are non-guaranteed until Opening Day (30-day termination pay ~20% sal_1).
+    # For negative-mean Arb candidates, floor bust paths at -0.20 * sal_1 so positive upside
+    # distribution survives; only zero out all 1,000 paths if expected value remains <= 0.
     if T > 1 and is_offseason_i.any():
         is_arb_t1 = np.isin(st_codes[:, 1], [_ST_ARB1, _ST_ARB2, _ST_ARB3, _ST_ARB4])
-        nontender_t1 = is_offseason_i & is_arb_t1 & (npv_surplus.mean(axis=1) < 0.0)
-        if nontender_t1.any():
-            npv_surplus[nontender_t1] = 0.0
-            alive_prob[nontender_t1, 1:] = 0.0
-            e_nom_pre_haz[nontender_t1, 1:] = 0.0
-            e_nom_prod[nontender_t1, 1:] = 0.0
-            e_pv_prod[nontender_t1, 1:] = 0.0
-            e_pv_sal[nontender_t1, 1:] = 0.0
+        nontender_cand = is_offseason_i & is_arb_t1 & (npv_surplus.mean(axis=1) < 0.0)
+        if nontender_cand.any():
+            term_floor = -0.20 * e_pv_sal[nontender_cand, 1][:, None]
+            opt_npv = np.maximum(npv_surplus[nontender_cand], term_floor)
+            still_neg = opt_npv.mean(axis=1) <= 0.0
+            idx_cand = np.where(nontender_cand)[0]
+            keep_idx = idx_cand[~still_neg]
+            kill_idx = idx_cand[still_neg]
+            if len(keep_idx) > 0:
+                npv_surplus[keep_idx] = opt_npv[~still_neg]
+            if len(kill_idx) > 0:
+                npv_surplus[kill_idx] = 0.0
+                alive_prob[kill_idx, 1:] = 0.0
+                e_nom_pre_haz[kill_idx, 1:] = 0.0
+                e_nom_prod[kill_idx, 1:] = 0.0
+                e_pv_prod[kill_idx, 1:] = 0.0
+                e_pv_sal[kill_idx, 1:] = 0.0
 
     # ── 3. Certainty-Equivalent Risk Aversion + Cup-of-Coffee Debut Smoothing ─
     raw_mean = npv_surplus.mean(axis=1)

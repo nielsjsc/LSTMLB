@@ -1271,7 +1271,7 @@ def causal_kalman_pitcher_projections(
             if tot_g <= 0:
                 continue
             gs_rate = tot_gs / tot_g
-            is_starter = (gs_rate >= 0.5) or (tot_gs >= 10 and tot_ip >= 60.0)
+            is_starter = (gs_rate >= 0.5) or (gs_rate >= 0.40 and tot_gs >= 10 and tot_ip >= 60.0)
             if is_starter and tot_ip >= sp_min_ip:
                 player_roles[int(pid)] = "SP"
                 qualifying_ids.add(int(pid))
@@ -1292,7 +1292,8 @@ def causal_kalman_pitcher_projections(
                     continue
             last = phist.sort_values("Season").iloc[-1]
             if float(last["G"]) > 0:
-                is_sp_last = (float(last["GS"]) / float(last["G"]) >= 0.5) or (float(last["GS"]) >= 10 and float(last["IP"]) >= 60.0)
+                gs_r_last = float(last["GS"]) / float(last["G"])
+                is_sp_last = (gs_r_last >= 0.5) or (gs_r_last >= 0.40 and float(last["GS"]) >= 10 and float(last["IP"]) >= 60.0)
                 player_roles[int(pid)] = "SP" if is_sp_last else "RP"
                 qualifying_ids.add(int(pid))
 

@@ -816,14 +816,24 @@ def _ip_to_gs_g(
 ) -> tuple[int, int]:
     if ip <= 0:
         return 0, 0
-    if gs_rate >= 0.5:
-        gs = min(round(ip / LG_IP_PER_GS * gs_rate), FULL_SEASON_STARTS_SP)
-        relief_g = round(ip / LG_IP_PER_GS * (1.0 - gs_rate)) if gs_rate < 1.0 else 0
+    ip_rp = ip_per_g_rp if (ip_per_g_rp is not None and ip_per_g_rp > 0) else LG_IP_PER_G_RP
+    gs_r = float(np.clip(gs_rate, 0.0, 1.0))
+    if gs_r >= 0.5:
+        gs = min(round(ip / LG_IP_PER_GS * gs_r), FULL_SEASON_STARTS_SP)
+        rem_ip = max(0.0, ip - gs * LG_IP_PER_GS)
+        relief_g = round(rem_ip / ip_rp) if gs_r < 1.0 else 0
         g = gs + relief_g
+    elif gs_r > 0.0:
+        # Swingman / opener-hybrid: partition IP across starter apps (~4.5 IP/GS) and relief apps (~ip_rp)
+        # so GS and G remain physically bounded instead of dividing SP-scale IP by 1.05 IP/G.
+        ip_start = 4.5
+        avg_ip_per_g = gs_r * ip_start + (1.0 - gs_r) * ip_rp
+        g = min(round(ip / max(avg_ip_per_g, 0.85)), 75)
+        gs = min(round(g * gs_r), FULL_SEASON_STARTS_SP)
+        g = max(g, gs)
     else:
-        ip_per_g = ip_per_g_rp if (ip_per_g_rp is not None and ip_per_g_rp > 0) else LG_IP_PER_G_RP
-        g = round(ip / ip_per_g)
-        gs = round(g * gs_rate)
+        g = min(round(ip / ip_rp), 80)
+        gs = 0
     return max(0, int(gs)), max(1, int(g))
 
 
