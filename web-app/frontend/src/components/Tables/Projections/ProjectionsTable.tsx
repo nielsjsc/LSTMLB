@@ -67,8 +67,43 @@ const ProjectionsTable: React.FC<ProjectionsTableProps> = ({
   loading = false,
 }) => {
   const columns: ReferenceColumn<ProjectionRow>[] = useMemo(() => {
+    const desktopMetaCols: ReferenceColumn<ProjectionRow>[] = [
+      {
+        key: 'team',
+        label: 'Tm',
+        sortKey: 'team',
+        align: 'center',
+        desktopOnly: true,
+        render: (p) => (
+          <span className="font-mono font-semibold text-slate-700">
+            {(p.team || 'FA').toUpperCase()}
+          </span>
+        ),
+      },
+      {
+        key: 'position',
+        label: 'Pos',
+        sortKey: 'position',
+        align: 'center',
+        desktopOnly: true,
+        render: (p) => <span className="text-slate-600">{p.position || '—'}</span>,
+      },
+      {
+        key: 'age',
+        label: 'Age',
+        sortKey: 'age',
+        desktopOnly: true,
+        render: (p) => (
+          <span className="font-mono text-slate-600">
+            {p.age != null ? Math.round(p.age) : '—'}
+          </span>
+        ),
+      },
+    ];
+
     if (playerType === 'hitter') {
       return [
+        ...desktopMetaCols,
         {
           key: 'war_bat',
           label: 'WAR',
@@ -210,6 +245,7 @@ const ProjectionsTable: React.FC<ProjectionsTableProps> = ({
     }
 
     return [
+      ...desktopMetaCols,
       {
         key: 'war_pit',
         label: 'WAR',

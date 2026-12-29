@@ -9,6 +9,8 @@ export interface ReferenceColumn<T> {
   headerTitle?: string;
   minWidth?: string;
   cellClassName?: string;
+  /** Render only on desktop (`>= md`); automatically hides mobile stacked meta line on desktop */
+  desktopOnly?: boolean;
   render: (row: T, index: number) => React.ReactNode;
 }
 
@@ -38,8 +40,10 @@ export interface ReferenceTableProps<T> {
   glossaryItems?: GlossaryItem[];
   emptyMessage?: string;
   loading?: boolean;
-  /** Cap frozen column width on mobile (default 142px) */
+  /** Cap frozen column width on mobile (default 148px) */
   frozenMaxWidthClass?: string;
+  /** Explicitly hide frozen cell's compact sub-line on desktop (`>= md`) */
+  hideMetaOnDesktop?: boolean;
   onRowLinkClick?: (row: T) => void;
 }
 
@@ -57,13 +61,15 @@ function ReferenceTable<T>({
   glossaryItems,
   emptyMessage = 'No matching players.',
   loading = false,
-  frozenMaxWidthClass = 'max-w-[148px] sm:max-w-[190px] md:max-w-[230px]',
+  frozenMaxWidthClass = 'max-w-[148px] sm:max-w-[190px] md:max-w-[240px]',
+  hideMetaOnDesktop,
   onRowLinkClick,
 }: ReferenceTableProps<T>) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const [scrolledLeft, setScrolledLeft] = useState(false);
   const [hasMoreRight, setHasMoreRight] = useState(false);
   const [glossaryOpen, setGlossaryOpen] = useState(false);
+  const shouldHideMetaDesktop = hideMetaOnDesktop ?? columns.some((c) => c.desktopOnly);
 
   const updateScrollState = useCallback(() => {
     const el = scrollRef.current;
@@ -95,19 +101,19 @@ function ReferenceTable<T>({
           onScroll={updateScrollState}
           className="overflow-x-auto w-full"
         >
-          <table className="w-full border-separate border-spacing-0 text-[12px] tabular-nums">
+          <table className="w-full border-separate border-spacing-0 text-[12px] md:text-[13px] tabular-nums">
             <thead>
               <tr>
                 {/* Frozen Left Header: Rk · Player */}
                 <th
                   scope="col"
                   onClick={frozenSortKey && onSort ? () => onSort(frozenSortKey) : undefined}
-                  className={`sticky left-0 z-20 bg-slate-100 border-t-2 border-navy-700 border-b border-slate-300 px-1.5 py-1.5 text-left text-[10.5px] font-semibold uppercase tracking-wider text-slate-600 whitespace-nowrap select-none ${frozenMaxWidthClass} ${
+                  className={`sticky left-0 z-20 bg-slate-100 border-t-2 border-navy-700 border-b border-slate-300 px-1.5 md:px-2.5 py-1.5 md:py-2 text-left text-[10.5px] md:text-[11px] font-semibold uppercase tracking-wider text-slate-600 whitespace-nowrap select-none ${frozenMaxWidthClass} ${
                     frozenSortKey && onSort ? 'cursor-pointer hover:text-navy-700' : ''
                   } ${
                     scrolledLeft
                       ? 'border-r border-slate-300 shadow-[2px_0_4px_rgba(15,23,42,0.06)]'
-                      : 'border-r border-slate-200/80'
+                      : 'border-r border-slate-200/80 md:border-r-0 md:shadow-none'
                   }`}
                 >
                   {frozenHeader}
@@ -123,6 +129,7 @@ function ReferenceTable<T>({
                       : col.align === 'center'
                       ? 'text-center'
                       : 'text-right';
+                  const visCls = col.desktopOnly ? 'hidden md:table-cell' : '';
                   return (
                     <th
                       key={col.key}
@@ -130,7 +137,7 @@ function ReferenceTable<T>({
                       title={col.headerTitle}
                       onClick={sortable ? () => onSort!(col.sortKey!) : undefined}
                       style={col.minWidth ? { minWidth: col.minWidth } : undefined}
-                      className={`bg-slate-100 border-t-2 border-navy-700 border-b border-slate-300 px-2 py-1.5 text-[10.5px] font-semibold uppercase tracking-wider whitespace-nowrap select-none ${alignCls} ${
+                      className={`bg-slate-100 border-t-2 border-navy-700 border-b border-slate-300 px-2 md:px-2.5 py-1.5 md:py-2 text-[10.5px] md:text-[11px] font-semibold uppercase tracking-wider whitespace-nowrap select-none ${alignCls} ${visCls} ${
                         isActive ? 'text-navy-700' : 'text-slate-600'
                       } ${sortable ? 'cursor-pointer hover:text-navy-700' : ''}`}
                     >
@@ -165,28 +172,32 @@ function ReferenceTable<T>({
                     >
                       {/* Frozen Left Data Cell */}
                       <td
-                        className={`sticky left-0 z-10 ${rowBg} border-b border-slate-200/90 px-1.5 py-1 align-middle ${frozenMaxWidthClass} ${
+                        className={`sticky left-0 z-10 ${rowBg} border-b border-slate-200/90 px-1.5 md:px-2.5 py-1 md:py-1.5 align-middle ${frozenMaxWidthClass} ${
                           scrolledLeft
                             ? 'border-r border-slate-300 shadow-[2px_0_4px_rgba(15,23,42,0.06)]'
-                            : 'border-r border-slate-200/80'
+                            : 'border-r border-slate-200/80 md:border-r-0 md:shadow-none'
                         }`}
                       >
-                        <div className="flex items-baseline gap-0.5 min-w-0 leading-tight">
+                        <div className="flex items-baseline gap-0.5 md:gap-1.5 min-w-0 leading-tight">
                           {frozen.rank !== undefined && frozen.rank !== null && frozen.rank !== '' && (
-                            <span className="text-[10px] font-mono text-slate-400 shrink-0 min-w-[12px]">
+                            <span className="text-[10px] md:text-[11px] font-mono text-slate-400 shrink-0 min-w-[12px] md:min-w-[18px]">
                               {frozen.rank}
                             </span>
                           )}
                           <Link
                             to={frozen.to}
                             onClick={onRowLinkClick ? () => onRowLinkClick(row) : undefined}
-                            className="text-[12.5px] font-semibold text-navy-700 hover:underline truncate"
+                            className="text-[12.5px] md:text-[13px] font-semibold text-navy-700 hover:underline truncate"
                           >
                             {frozen.name}
                           </Link>
                         </div>
                         {frozen.meta && (
-                          <div className="text-[10px] text-slate-500 leading-tight truncate mt-0.5 pl-[14px]">
+                          <div
+                            className={`text-[10px] text-slate-500 leading-tight truncate mt-0.5 pl-[14px] ${
+                              shouldHideMetaDesktop ? 'md:hidden' : ''
+                            }`}
+                          >
                             {frozen.meta}
                           </div>
                         )}
@@ -199,10 +210,11 @@ function ReferenceTable<T>({
                             : col.align === 'center'
                             ? 'text-center'
                             : 'text-right';
+                        const visCls = col.desktopOnly ? 'hidden md:table-cell' : '';
                         return (
                           <td
                             key={col.key}
-                            className={`border-b border-slate-200/90 px-2 py-1 align-middle whitespace-nowrap ${alignCls} ${
+                            className={`border-b border-slate-200/90 px-2 md:px-2.5 py-1 md:py-1.5 align-middle whitespace-nowrap ${alignCls} ${visCls} ${
                               col.cellClassName || ''
                             }`}
                           >

@@ -284,10 +284,10 @@ export default function PastTrades() {
           Past Trades
         </h1>
 
-        {/* Compact 2-Line Utility Bar */}
-        <div className="px-2.5 md:px-0 py-1.5 md:py-2 bg-slate-50 md:bg-white border-b border-slate-200 md:border-b-0 space-y-1.5">
-          {/* Row 1: Team + Year + Sort + Notable checkbox */}
-          <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none">
+        {/* Utility Bar: 2 compact rows on mobile, single 1-row toolbar on desktop */}
+        <div className="px-2.5 md:px-0 py-1.5 md:py-2 bg-slate-50 md:bg-white border-b border-slate-200 md:border-b-0 space-y-1.5 md:space-y-0 md:flex md:items-center md:gap-2">
+          {/* Mobile Row 1 / Desktop Left Controls */}
+          <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none md:overflow-visible">
             <select
               aria-label="Filter by team"
               value={teamFilter}
@@ -333,7 +333,7 @@ export default function PastTrades() {
               <option value="max_prospect_fv">Top FV</option>
             </select>
 
-            <label className="inline-flex items-center gap-1 text-[11.5px] text-slate-700 font-medium whitespace-nowrap cursor-pointer select-none shrink-0 ml-0.5">
+            <label className="inline-flex items-center gap-1 text-[11.5px] md:text-xs text-slate-700 font-medium whitespace-nowrap cursor-pointer select-none shrink-0 ml-0.5">
               <input
                 type="checkbox"
                 checked={notableOnly}
@@ -344,8 +344,8 @@ export default function PastTrades() {
             </label>
           </div>
 
-          {/* Row 2: Slim Search + Count + Reset */}
-          <div className="flex items-center gap-2">
+          {/* Mobile Row 2 / Desktop Right Controls */}
+          <div className="flex items-center gap-2 md:flex-1 md:min-w-0">
             <input
               type="text"
               placeholder="Search player or team..."
@@ -355,7 +355,7 @@ export default function PastTrades() {
               className="h-8 py-0 flex-1 min-w-0 max-w-[240px] px-2 border border-slate-300 rounded-sm bg-white text-[16px] md:text-xs text-slate-900 placeholder-slate-400 focus:outline-none focus:border-navy-600"
             />
 
-            <span className="text-[11px] text-slate-500 tabular-nums whitespace-nowrap ml-auto">
+            <span className="text-[11px] md:text-xs text-slate-500 tabular-nums whitespace-nowrap ml-auto">
               {loading ? '…' : `${total.toLocaleString()} trades`}
             </span>
 
@@ -363,7 +363,7 @@ export default function PastTrades() {
               <button
                 type="button"
                 onClick={handleReset}
-                className="text-[11px] font-semibold text-brand-600 hover:underline whitespace-nowrap shrink-0"
+                className="text-[11px] md:text-xs font-semibold text-brand-600 hover:underline whitespace-nowrap shrink-0"
               >
                 Reset
               </button>

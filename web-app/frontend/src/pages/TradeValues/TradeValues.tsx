@@ -141,15 +141,15 @@ const TradeValues = () => {
   return (
     <div className="bg-white">
       <div className="max-w-7xl mx-auto px-0 md:px-6 md:pt-4">
-        {/* Compact 2-Line Reference Utility Bar */}
-        <div className="px-2.5 md:px-0 py-1.5 md:py-2 bg-slate-50 md:bg-white border-b border-slate-200 md:border-b-0 space-y-1.5">
-          {/* Desktop Title Row (hidden on mobile where Row 2 nav already highlights Values) */}
-          <h1 className="hidden md:block text-[22px] font-extrabold text-slate-900 tracking-tight font-display leading-none mb-1">
-            Trade Values
-          </h1>
+        {/* Desktop Title Row (hidden on mobile where Row 2 nav already highlights Values) */}
+        <h1 className="hidden md:block text-[22px] font-extrabold text-slate-900 tracking-tight font-display leading-none mb-2">
+          Trade Values
+        </h1>
 
-          {/* Line 1: Compact Native Selects (Type/Tier, Pos, Team, Ctrl) */}
-          <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none">
+        {/* Utility Bar: 2 compact rows on mobile, single 1-row toolbar on desktop */}
+        <div className="px-2.5 md:px-0 py-1.5 md:py-2 bg-slate-50 md:bg-white border-b border-slate-200 md:border-b-0 space-y-1.5 md:space-y-0 md:flex md:items-center md:gap-2">
+          {/* Mobile Line 1 / Desktop Left Controls */}
+          <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none md:overflow-visible">
             <select
               aria-label="Asset type"
               value={tierValue}
@@ -215,8 +215,8 @@ const TradeValues = () => {
             </select>
           </div>
 
-          {/* Line 2: Slim Search + Count + Reset */}
-          <div className="flex items-center gap-2">
+          {/* Mobile Line 2 / Desktop Right Controls */}
+          <div className="flex items-center gap-2 md:flex-1 md:min-w-0">
             <input
               type="text"
               value={searchInput}
@@ -227,7 +227,7 @@ const TradeValues = () => {
             />
 
             {data && (
-              <span className="text-[11px] text-slate-500 tabular-nums whitespace-nowrap ml-auto">
+              <span className="text-[11px] md:text-xs text-slate-500 tabular-nums whitespace-nowrap ml-auto">
                 {loading ? '…' : `${data.total_count.toLocaleString()} players`}
               </span>
             )}
@@ -236,7 +236,7 @@ const TradeValues = () => {
               <button
                 type="button"
                 onClick={handleReset}
-                className="text-[11px] font-semibold text-brand-600 hover:underline whitespace-nowrap shrink-0"
+                className="text-[11px] md:text-xs font-semibold text-brand-600 hover:underline whitespace-nowrap shrink-0"
               >
                 Reset
               </button>

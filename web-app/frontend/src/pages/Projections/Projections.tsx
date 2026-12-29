@@ -138,15 +138,20 @@ const ProjectionsPage = () => {
   return (
     <div className="bg-white">
       <div className="max-w-7xl mx-auto px-0 md:px-6 md:pt-4">
-        {/* Compact 2-Line Utility Bar */}
-        <div className="px-2.5 md:px-0 py-1.5 md:py-2 bg-slate-50 md:bg-white border-b border-slate-200 md:border-b-0 space-y-1.5">
-          {/* Line 1: Hitters/Pitchers toggle + Year + Pos + Team */}
-          <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none">
+        {/* Desktop Title (hidden on mobile where Row 2 nav highlights Projections) */}
+        <h1 className="hidden md:block text-[22px] font-extrabold text-slate-900 tracking-tight font-display leading-none mb-2">
+          {year} MLB Projections
+        </h1>
+
+        {/* Utility Bar: 2 compact rows on mobile, single 1-row toolbar on desktop */}
+        <div className="px-2.5 md:px-0 py-1.5 md:py-2 bg-slate-50 md:bg-white border-b border-slate-200 md:border-b-0 space-y-1.5 md:space-y-0 md:flex md:flex-wrap md:items-center md:gap-2">
+          {/* Mobile Line 1 / Desktop Left Controls */}
+          <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none md:overflow-visible">
             <div className="inline-flex h-8 rounded-sm border border-slate-300 bg-white overflow-hidden shrink-0">
               <button
                 type="button"
                 onClick={() => handleTypeSwitch('hitter')}
-                className={`px-2 py-0 text-[12px] font-semibold transition-colors ${
+                className={`px-2 md:px-2.5 py-0 text-[12px] font-semibold transition-colors ${
                   playerType === 'hitter'
                     ? 'bg-navy-700 text-white'
                     : 'text-slate-600 hover:text-slate-900'
@@ -157,7 +162,7 @@ const ProjectionsPage = () => {
               <button
                 type="button"
                 onClick={() => handleTypeSwitch('pitcher')}
-                className={`px-2 py-0 text-[12px] font-semibold transition-colors ${
+                className={`px-2 md:px-2.5 py-0 text-[12px] font-semibold transition-colors ${
                   playerType === 'pitcher'
                     ? 'bg-navy-700 text-white'
                     : 'text-slate-600 hover:text-slate-900'
@@ -187,6 +192,7 @@ const ProjectionsPage = () => {
               ))}
             </select>
 
+            {/* Mobile Position Select */}
             <select
               aria-label="Position"
               value={position || ''}
@@ -194,7 +200,7 @@ const ProjectionsPage = () => {
                 trackEvent('table_filter', { page: 'projections', filter_type: 'pos', value: e.target.value || 'all' });
                 updateParams({ pos: e.target.value || undefined, page: undefined });
               }}
-              className="h-8 py-0 bg-white border border-slate-300 rounded-sm px-1.5 text-[16px] md:text-xs font-medium text-slate-800 focus:outline-none focus:border-navy-600 shrink-0"
+              className="md:hidden h-8 py-0 bg-white border border-slate-300 rounded-sm px-1.5 text-[16px] font-medium text-slate-800 focus:outline-none focus:border-navy-600 shrink-0"
             >
               <option value="">Pos</option>
               {positions.map((pos) => (
@@ -203,6 +209,39 @@ const ProjectionsPage = () => {
                 </option>
               ))}
             </select>
+
+            {/* Desktop 1-Click Position Strip */}
+            <div className="hidden md:inline-flex h-8 rounded-sm border border-slate-300 bg-white overflow-hidden shrink-0 divide-x divide-slate-200">
+              <button
+                type="button"
+                onClick={() => {
+                  trackEvent('table_filter', { page: 'projections', filter_type: 'pos', value: 'all' });
+                  updateParams({ pos: undefined, page: undefined });
+                }}
+                className={`px-2 py-0 text-xs font-semibold transition-colors ${
+                  !position ? 'bg-navy-700 text-white' : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
+                }`}
+              >
+                All
+              </button>
+              {positions.map((pos) => (
+                <button
+                  key={pos}
+                  type="button"
+                  onClick={() => {
+                    trackEvent('table_filter', { page: 'projections', filter_type: 'pos', value: pos });
+                    updateParams({ pos: position === pos ? undefined : pos, page: undefined });
+                  }}
+                  className={`px-2 py-0 text-xs font-semibold transition-colors ${
+                    position === pos
+                      ? 'bg-navy-700 text-white'
+                      : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
+                  }`}
+                >
+                  {pos}
+                </button>
+              ))}
+            </div>
 
             <select
               aria-label="Team"
@@ -222,8 +261,8 @@ const ProjectionsPage = () => {
             </select>
           </div>
 
-          {/* Line 2: Slim Search + Min G/IP + Count + Reset */}
-          <div className="flex items-center gap-1.5">
+          {/* Mobile Line 2 / Desktop Right Controls */}
+          <div className="flex items-center gap-1.5 md:flex-1 md:min-w-0">
             <input
               type="text"
               value={searchInput}
@@ -249,7 +288,7 @@ const ProjectionsPage = () => {
             />
 
             {data && (
-              <span className="text-[11px] text-slate-500 tabular-nums whitespace-nowrap ml-auto">
+              <span className="text-[11px] md:text-xs text-slate-500 tabular-nums whitespace-nowrap ml-auto">
                 {loading ? '…' : `${data.total_count.toLocaleString()} ${playerType === 'hitter' ? 'hitters' : 'pitchers'}`}
               </span>
             )}
@@ -258,7 +297,7 @@ const ProjectionsPage = () => {
               <button
                 type="button"
                 onClick={handleReset}
-                className="text-[11px] font-semibold text-brand-600 hover:underline whitespace-nowrap shrink-0"
+                className="text-[11px] md:text-xs font-semibold text-brand-600 hover:underline whitespace-nowrap shrink-0"
               >
                 Reset
               </button>

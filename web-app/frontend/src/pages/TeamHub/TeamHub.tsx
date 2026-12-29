@@ -65,7 +65,7 @@ const TeamsDirectory = () => {
   }, []);
 
   const handleSort = (key: string) => {
-    const ascDefault = key === 'name';
+    const ascDefault = key === 'name' || key === 'division';
     if (sortBy === key) {
       setSortDir((d) => (d === 'desc' ? 'asc' : 'desc'));
     } else {
@@ -96,8 +96,8 @@ const TeamsDirectory = () => {
     });
 
     all.sort((a, b) => {
-      if (sortBy === 'name') {
-        const cmp = a.name.localeCompare(b.name);
+      if (sortBy === 'name' || sortBy === 'division') {
+        const cmp = String((a as any)[sortBy] || '').localeCompare(String((b as any)[sortBy] || ''));
         return sortDir === 'asc' ? cmp : -cmp;
       }
       const av = Number((a as any)[sortBy] ?? 0);
@@ -109,6 +109,14 @@ const TeamsDirectory = () => {
 
   const columns: ReferenceColumn<EnrichedTeamRow>[] = useMemo(
     () => [
+      {
+        key: 'division',
+        label: 'Div',
+        sortKey: 'division',
+        align: 'left',
+        desktopOnly: true,
+        render: (t) => <span className="text-slate-600">{t.division}</span>,
+      },
       {
         key: 'net_surplus',
         label: 'Net Surp',
@@ -193,23 +201,25 @@ const TeamsDirectory = () => {
               <TableSkeleton rows={15} cols={5} />
             </div>
           ) : groupMode === 'all' ? (
-            <ReferenceTable
-              rows={enrichedTeams}
-              rowKey={(t) => t.team}
-              frozenHeader="Rk · Team"
-              frozenSortKey="name"
-              renderFrozenCell={(t, idx) => ({
-                rank: idx + 1,
-                name: t.name,
-                to: `/teams/${t.team}`,
-                meta: `${t.team} · ${t.division}`,
-              })}
-              columns={columns}
-              sortBy={sortBy}
-              sortDirection={sortDir}
-              onSort={handleSort}
-              glossaryLead="MLB net surplus, farm system value, controlled WAR & payroll commitments"
-            />
+            <div className="md:max-w-4xl">
+              <ReferenceTable
+                rows={enrichedTeams}
+                rowKey={(t) => t.team}
+                frozenHeader="Rk · Team"
+                frozenSortKey="name"
+                renderFrozenCell={(t, idx) => ({
+                  rank: idx + 1,
+                  name: t.name,
+                  to: `/teams/${t.team}`,
+                  meta: `${t.team} · ${t.division}`,
+                })}
+                columns={columns}
+                sortBy={sortBy}
+                sortDirection={sortDir}
+                onSort={handleSort}
+                glossaryLead="MLB net surplus, farm system value, controlled WAR & payroll commitments"
+              />
+            </div>
           ) : (
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 px-0 md:px-0 pt-2">
               {DIVISIONS.map((div) => {
@@ -307,8 +317,8 @@ const TeamDetail = ({ teamCode }: { teamCode: string }) => {
     const list = [...(mlbData?.players ?? [])];
     const { key, dir } = rosterSort;
     list.sort((a, b) => {
-      if (key === 'name') {
-        const cmp = a.name.localeCompare(b.name);
+      if (key === 'name' || key === 'position') {
+        const cmp = String((a as any)[key] || '').localeCompare(String((b as any)[key] || ''));
         return dir === 'asc' ? cmp : -cmp;
       }
       const av = (a as any)[key];
@@ -325,8 +335,8 @@ const TeamDetail = ({ teamCode }: { teamCode: string }) => {
     const all = [...(hitPros?.players ?? []), ...(pitPros?.players ?? [])];
     const { key, dir } = farmSort;
     all.sort((a, b) => {
-      if (key === 'name') {
-        const cmp = a.name.localeCompare(b.name);
+      if (key === 'name' || key === 'position') {
+        const cmp = String((a as any)[key] || '').localeCompare(String((b as any)[key] || ''));
         return dir === 'asc' ? cmp : -cmp;
       }
       const av = (a as any)[key];
@@ -352,6 +362,25 @@ const TeamDetail = ({ teamCode }: { teamCode: string }) => {
 
   const rosterCols: ReferenceColumn<TradeValueRankings>[] = useMemo(
     () => [
+      {
+        key: 'position',
+        label: 'Pos',
+        sortKey: 'position',
+        align: 'center',
+        desktopOnly: true,
+        render: (p) => <span className="text-slate-600">{p.position || '—'}</span>,
+      },
+      {
+        key: 'age',
+        label: 'Age',
+        sortKey: 'age',
+        desktopOnly: true,
+        render: (p) => (
+          <span className="font-mono text-slate-600">
+            {p.age != null ? Math.round(p.age) : '—'}
+          </span>
+        ),
+      },
       {
         key: 'trade_value',
         label: 'TV',
@@ -423,6 +452,25 @@ const TeamDetail = ({ teamCode }: { teamCode: string }) => {
 
   const farmCols: ReferenceColumn<Prospect>[] = useMemo(
     () => [
+      {
+        key: 'position',
+        label: 'Pos',
+        sortKey: 'position',
+        align: 'center',
+        desktopOnly: true,
+        render: (pr) => <span className="text-slate-600">{pr.position || '—'}</span>,
+      },
+      {
+        key: 'age',
+        label: 'Age',
+        sortKey: 'age',
+        desktopOnly: true,
+        render: (pr) => (
+          <span className="font-mono text-slate-600">
+            {pr.age != null ? Math.floor(pr.age) : '—'}
+          </span>
+        ),
+      },
       {
         key: 'fv',
         label: 'FV',

@@ -78,6 +78,37 @@ const TradeValuesTable: React.FC<TradeValuesTableProps> = ({
   const columns: ReferenceColumn<TradeValueRankings>[] = useMemo(
     () => [
       {
+        key: 'team',
+        label: 'Tm',
+        sortKey: 'team',
+        align: 'center',
+        desktopOnly: true,
+        render: (p) => (
+          <span className="font-mono font-semibold text-slate-700">
+            {(p.team || 'FA').toUpperCase()}
+          </span>
+        ),
+      },
+      {
+        key: 'position',
+        label: 'Pos',
+        sortKey: 'position',
+        align: 'center',
+        desktopOnly: true,
+        render: (p) => <span className="text-slate-600">{p.position || '—'}</span>,
+      },
+      {
+        key: 'age',
+        label: 'Age',
+        sortKey: 'age',
+        desktopOnly: true,
+        render: (p) => (
+          <span className="font-mono text-slate-600">
+            {p.age != null ? Math.round(p.age) : '—'}
+          </span>
+        ),
+      },
+      {
         key: 'trade_value',
         label: 'TV',
         sortKey: 'trade_value',

@@ -996,8 +996,16 @@ export default function TradeDetail() {
         </div>
       </div>
 
-      {/* TABLE-FIRST: Team Player Breakdowns Immediately Above the Fold */}
-      <div className="mt-4 space-y-5">
+      {/* TABLE-FIRST: Team Player Breakdowns Immediately Above the Fold (Side-by-Side on Desktop) */}
+      <div
+        className={
+          tradeMode === 'hybrid'
+            ? 'mt-4 space-y-5'
+            : sortedSides.length >= 3
+            ? 'mt-4 space-y-5 lg:space-y-0 lg:grid lg:grid-cols-3 lg:gap-5'
+            : 'mt-4 space-y-5 md:space-y-0 md:grid md:grid-cols-2 md:gap-6'
+        }
+      >
         {sortedSides.map((side) => (
           <SideLedger
             key={side.team}
