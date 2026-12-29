@@ -4,6 +4,7 @@ import {
   getProjections,
   getProspects,
   getTradeValueRankings,
+  getTeamsSummary,
   getPastTrades,
   getPlayers,
   getAllProspects,
@@ -120,6 +121,14 @@ export function useTradeValues(params: {
         sortDirection: params.sortDirection ?? 'desc',
       }),
     placeholderData: keepPreviousData,
+  });
+}
+
+export function useTeamsSummary() {
+  return useQuery({
+    queryKey: ['teamsSummary'] as const,
+    queryFn: () => getTeamsSummary(),
+    staleTime: 1000 * 60 * 10,
   });
 }
 

@@ -752,9 +752,8 @@ const TradeValueChart: React.FC<Props> = ({ data }) => {
           </>
         ) : (
           <div className="flex flex-wrap items-center justify-between w-full gap-2">
-            <span className="text-[10.5px] font-sans text-slate-400">
-              <span className="sm:hidden">Tap any point or marker to inspect valuations</span>
-              <span className="hidden sm:inline">Hover or click any point or event marker to inspect valuations &amp; transactions</span>
+            <span className="hidden sm:inline text-[10.5px] font-sans text-slate-400">
+              Hover or click any point or event marker to inspect valuations &amp; transactions
             </span>
             {eventKnots.length > 0 && (
               <div className="hidden sm:flex items-center gap-3 text-[10px] font-sans text-slate-400">

@@ -613,6 +613,107 @@ def get_trade_value_rankings(
         raise HTTPException(status_code=500, detail=str(e))
 
 
+@router.get("/teams-summary")
+def get_teams_summary(db: Session = Depends(get_db)):
+    """Aggregate MLB surplus, control WAR, payroll, and farm value across all 30 MLB clubs."""
+    try:
+        mlb_rows = (
+            db.query(
+                Player.team,
+                Player.mlbam_id,
+                Player.trade_value,
+                Player.control_war,
+                Player.control_salary_cost,
+            )
+            .filter(
+                Player.year == CURRENT_YEAR,
+                Player.projection_type == "ros",
+                Player.trade_value.isnot(None),
+                Player.team.isnot(None),
+            )
+            .all()
+        )
+        teams_agg: Dict[str, Dict[str, Any]] = {}
+        seen_mlb: set[int] = set()
+        for r in mlb_rows:
+            code = str(r.team or "").strip().upper()
+            if not code or code == "FA":
+                continue
+            mid = int(r.mlbam_id) if r.mlbam_id is not None else None
+            if mid is not None:
+                if mid in seen_mlb:
+                    continue
+                seen_mlb.add(mid)
+            slot = teams_agg.setdefault(
+                code,
+                {
+                    "team": code,
+                    "net_surplus": 0.0,
+                    "farm_value": 0.0,
+                    "control_war": 0.0,
+                    "payroll": 0.0,
+                    "mlb_count": 0,
+                    "farm_count": 0,
+                },
+            )
+            slot["net_surplus"] += float(r.trade_value or 0.0)
+            slot["control_war"] += float(r.control_war or 0.0)
+            slot["payroll"] += float(r.control_salary_cost or 0.0)
+            slot["mlb_count"] += 1
+
+        pros_rows = (
+            db.query(Prospect.org, Prospect.mlbam_id, Prospect.trade_value, Prospect.has_mlb, Prospect.org_rank)
+            .filter(
+                Prospect.year == PROSPECT_DEFAULT_YEAR,
+                Prospect.trade_value.isnot(None),
+                Prospect.trade_value > 0,
+            )
+            .all()
+        )
+        seen_pros: set[int] = set()
+        for pr in pros_rows:
+            code = str(pr.org or "").strip().upper()
+            if not code:
+                continue
+            if pr.has_mlb and pr.org_rank is None:
+                continue
+            mid = int(pr.mlbam_id) if pr.mlbam_id is not None else None
+            if mid is not None:
+                if mid in seen_pros:
+                    continue
+                seen_pros.add(mid)
+            slot = teams_agg.setdefault(
+                code,
+                {
+                    "team": code,
+                    "net_surplus": 0.0,
+                    "farm_value": 0.0,
+                    "control_war": 0.0,
+                    "payroll": 0.0,
+                    "mlb_count": 0,
+                    "farm_count": 0,
+                },
+            )
+            slot["farm_value"] += float(pr.trade_value or 0.0)
+            slot["farm_count"] += 1
+
+        teams_list = sorted(
+            teams_agg.values(),
+            key=lambda x: x["net_surplus"],
+            reverse=True,
+        )
+        for item in teams_list:
+            item["net_surplus"] = round(item["net_surplus"], 1)
+            item["farm_value"] = round(item["farm_value"], 1)
+            item["control_war"] = round(item["control_war"], 1)
+            item["payroll"] = round(item["payroll"], 1)
+
+        return {"teams": teams_list}
+    except Exception as e:
+        logger.error(f"Error getting teams summary: {str(e)}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+
 # ═══════════════════════════════════════════════════════════════════════════════
 #  PAST TRADES — Pre-computed trade evaluations
 # ═══════════════════════════════════════════════════════════════════════════════

@@ -997,6 +997,26 @@ export const getTradeValueRankings = async (
   return response.json();
 };
 
+export interface TeamSummaryRow {
+  team: string;
+  net_surplus: number;
+  farm_value: number;
+  control_war: number;
+  payroll: number;
+  mlb_count: number;
+  farm_count: number;
+}
+
+export const getTeamsSummary = async (): Promise<{ teams: TeamSummaryRow[] }> => {
+  const response = await fetch(`${API_BASE}/trades/teams-summary`, {
+    headers: createApiHeaders(),
+  });
+  if (!response.ok) {
+    throw new Error('Failed to fetch teams summary');
+  }
+  return response.json();
+};
+
 // ── Trade Value History (per-player timeline) ─────────────────────────────
 export interface TradeValuePoint {
   year: number;
