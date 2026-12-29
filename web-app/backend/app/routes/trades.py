@@ -346,7 +346,7 @@ def get_trade_value_rankings(
     page_size: int = Query(50, ge=1, le=100),
     sort_by: str = Query(
         "trade_value",
-        pattern="^(name|team|position|age|trade_value|trade_value_p10|trade_value_p90|variance_spread|control_war|avg_war|control_salary_cost|avg_salary_cost|control_through|years_control|projected_15yr_war|projected_15yr_value|past_career_war|past_career_value|control_production_value)$",
+        pattern="^(name|team|position|age|trade_value|trade_value_p10|trade_value_p90|variance_spread|projected_war_y1|wrc_plus|fip|era|control_war|avg_war|control_salary_cost|avg_salary_cost|control_through|years_control|projected_15yr_war|projected_15yr_value|past_career_war|past_career_value|control_production_value)$",
     ),
     sort_direction: str = Query("desc", pattern="^(asc|desc)$"),
 ):
@@ -368,6 +368,41 @@ def get_trade_value_rankings(
             .all()
         )
         mlb_ids: set[int] = {int(p.mlbam_id) for p in mlb_rows_all if p.mlbam_id is not None}
+
+        # Pull Year-1 (CURRENT_YEAR + 1 = 2027) ROS projections for '27 WAR, wRC+, FIP, ERA & status
+        y1_year = CURRENT_YEAR + 1
+        y1_rows = (
+            db.query(
+                Player.mlbam_id,
+                Player.war_bat,
+                Player.war_pit,
+                Player.wrc_plus,
+                Player.fip,
+                Player.era,
+                Player.status,
+            )
+            .filter(
+                Player.year == y1_year,
+                Player.projection_type == "ros",
+                Player.mlbam_id.isnot(None),
+            )
+            .all()
+        )
+        y1_map: Dict[int, Dict[str, Any]] = {}
+        for r in y1_rows:
+            mid_y1 = int(r.mlbam_id)
+            y1_w = (
+                (float(r.war_bat or 0.0) + float(r.war_pit or 0.0))
+                if (r.war_bat is not None or r.war_pit is not None)
+                else None
+            )
+            y1_map[mid_y1] = {
+                "projected_war_y1": round(y1_w, 2) if y1_w is not None else None,
+                "wrc_plus": r.wrc_plus,
+                "fip": r.fip,
+                "era": r.era,
+                "status": r.status,
+            }
 
         combined: List[Dict[str, Any]] = []
 
@@ -416,6 +451,7 @@ def get_trade_value_rankings(
                 if not _matches_age_filter(p.age, age_operator, age_value):
                     continue
 
+                y1 = y1_map.get(mid) if mid is not None else None
                 combined.append({
                     "id": p.mlbam_id,
                     "mlbam_id": p.mlbam_id,
@@ -423,6 +459,7 @@ def get_trade_value_rankings(
                     "team": p.team,
                     "position": p.position,
                     "player_role": p.player_role,
+                    "status": (y1["status"] if (y1 and y1.get("status")) else p.status),
                     "age": p.age,
                     "trade_value": p.trade_value,
                     "trade_value_p10": p.trade_value_p10,
@@ -433,6 +470,10 @@ def get_trade_value_rankings(
                         if (p.trade_value_p90 is not None and p.trade_value_p10 is not None)
                         else None
                     ),
+                    "projected_war_y1": y1["projected_war_y1"] if y1 else None,
+                    "wrc_plus": y1["wrc_plus"] if y1 else p.wrc_plus,
+                    "fip": y1["fip"] if y1 else p.fip,
+                    "era": y1["era"] if y1 else p.era,
                     "control_war": p.control_war,
                     "avg_war": p.avg_war,
                     "control_salary_cost": p.control_salary_cost,
@@ -508,6 +549,7 @@ def get_trade_value_rankings(
                     "team": pr.org,
                     "position": pr.position,
                     "player_role": pr.player_role,
+                    "status": None,
                     "age": int(pr.age) if pr.age is not None else None,
                     "trade_value": pr.trade_value,
                     "trade_value_p10": pr.trade_value_p10,
@@ -518,6 +560,10 @@ def get_trade_value_rankings(
                         if (pr.trade_value_p90 is not None and pr.trade_value_p10 is not None)
                         else None
                     ),
+                    "projected_war_y1": None,
+                    "wrc_plus": None,
+                    "fip": None,
+                    "era": None,
                     "control_war": None,
                     "avg_war": None,
                     "control_salary_cost": None,

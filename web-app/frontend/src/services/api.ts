@@ -659,6 +659,7 @@ export interface Prospect {
   minIp?: number,
   minG?: number,
   search?: string,
+  includeGraduated: boolean = false,
 ): Promise<ProspectResponse> => {
   const params = new URLSearchParams();
   params.append('player_type', playerType);
@@ -666,6 +667,7 @@ export interface Prospect {
   params.append('page', page.toString());
   params.append('page_size', pageSize.toString());
   params.append('view', view);
+  if (includeGraduated) params.append('include_graduated', 'true');
   if (team) params.append('team', team);
   if (position) params.append('position', position);
   if (search && search.trim()) params.append('search', search.trim());
@@ -896,12 +898,17 @@ export interface TradeValueRankings {
   team: string;
   position: string;
   player_role?: string | null;
+  status?: string | null;
   age?: number | null;
   trade_value: number;
   trade_value_p10?: number | null;
   trade_value_p50?: number | null;
   trade_value_p90?: number | null;
   variance_spread?: number | null;
+  projected_war_y1?: number | null;
+  wrc_plus?: number | null;
+  fip?: number | null;
+  era?: number | null;
   control_war: number | null;
   avg_war: number | null;
   control_salary_cost: number | null;

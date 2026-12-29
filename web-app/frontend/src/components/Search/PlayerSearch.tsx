@@ -206,8 +206,8 @@ const PlayerSearch: React.FC<{ enableShortcut?: boolean }> = ({ enableShortcut =
           onBlur={() => setIsFocused(false)}
           onChange={(e) => handleSearch(e.target.value)}
           onKeyDown={handleKeyDown}
-          placeholder="Find player or prospect..."
-          className="w-full pl-8 pr-8 py-1.5 rounded-sm text-xs bg-navy-800/80 border border-navy-600 text-white placeholder-navy-200
+          placeholder="Search players..."
+          className="w-full pl-7 pr-6 py-1 rounded-sm text-[16px] md:text-xs leading-tight bg-navy-800/80 border border-navy-600 text-white placeholder-navy-200
                      focus:outline-none focus:ring-1 focus:ring-white/30 focus:border-white/40 focus:bg-navy-800 transition-colors"
         />
         {enableShortcut && !isFocused && !query && (
@@ -218,7 +218,7 @@ const PlayerSearch: React.FC<{ enableShortcut?: boolean }> = ({ enableShortcut =
       </div>
 
       {showDropdown && (
-        <div className="absolute right-0 z-50 w-full sm:w-80 mt-1.5 bg-white border border-slate-200 rounded-sm shadow-lg overflow-hidden max-h-80 overflow-y-auto">
+        <div className="absolute right-0 z-50 w-[min(calc(100vw-24px),320px)] sm:w-80 mt-1 bg-white border border-slate-200 rounded-sm shadow-lg overflow-hidden max-h-80 overflow-y-auto">
           {searching && allFlat.length === 0 ? (
             <div className="px-3 py-3 text-xs text-slate-500 flex items-center gap-2">
               <span className="w-3.5 h-3.5 rounded-full border-2 border-slate-200 border-t-navy-700 animate-spin" />

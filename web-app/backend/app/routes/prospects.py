@@ -44,6 +44,7 @@ def get_prospects(
     min_pa: Optional[int] = Query(None, ge=0),
     min_ip: Optional[float] = Query(None, ge=0),
     min_g: Optional[int] = Query(None, ge=0),
+    include_graduated: bool = Query(False, description="Include graduated MLB debutants on the current prospect board"),
     db: Session = Depends(get_db),
 ) -> dict:
     try:
@@ -111,6 +112,10 @@ def get_prospects(
         # pre-debut prospects (0 MLB games) so debuted rookies never appear twice.
         if slim:
             query = query.filter(Prospect.has_mlb == False)  # noqa: E712
+        elif year == PROSPECT_DEFAULT_YEAR and not include_graduated:
+            # Exclude graduated preseason duplicates (has_mlb=True & org_rank IS NULL)
+            # so the active 2026 board renders a unique 1..N Top 100 sequence.
+            query = query.filter(or_(Prospect.has_mlb == False, Prospect.org_rank.isnot(None)))  # noqa: E712
 
         if team:
             query = query.filter(func.upper(Prospect.org) == team.upper())
@@ -351,6 +356,7 @@ def get_prospects(
                         "slider": p.slider,
                         "curve": p.curve,
                         "change": p.changeup,
+                        "changeup": p.changeup,
                         "command": p.command,
                     })
                 if view in ("stats", "all_stats"):

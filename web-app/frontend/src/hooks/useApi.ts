@@ -63,6 +63,7 @@ export function useProspects(params: {
   minPa?: number;
   minIp?: number;
   minG?: number;
+  includeGraduated?: boolean;
 }) {
   return useQuery({
     queryKey: ['prospects', params] as const,
@@ -81,6 +82,7 @@ export function useProspects(params: {
         params.minIp,
         params.minG,
         params.search,
+        params.includeGraduated ?? false,
       ),
     placeholderData: keepPreviousData,
   });

@@ -1,13 +1,9 @@
-import React from 'react';
-import { Link } from 'react-router-dom';
-import { TradeValueRankingsResponse } from '../../../services/api';
-import InfoTooltip from '../../InfoTooltip';
-import TeamLogo from '../../TeamLogo';
-import MobilePlayerRow from '../../MobilePlayerRow';
+import React, { useMemo } from 'react';
+import { TradeValueRankings, TradeValueRankingsResponse } from '../../../services/api';
+import ReferenceTable, { GlossaryItem, ReferenceColumn } from '../../ReferenceTable';
 
 interface TradeValuesTableProps {
   data: TradeValueRankingsResponse;
-  level?: 'all' | 'mlb' | 'prospects';
   currentPage: number;
   pageSize?: number;
   totalPages: number;
@@ -15,35 +11,61 @@ interface TradeValuesTableProps {
   onSort: (key: string) => void;
   sortBy: string;
   sortDirection: 'asc' | 'desc';
+  loading?: boolean;
 }
 
-const fmtMillions = (value: number | undefined | null, signed = false) => {
-  if (value === undefined || value === null || isNaN(value)) return '—';
-  const m = value / 1_000_000;
+const fmtMillions = (v: number | null | undefined, signed = false) => {
+  if (v === null || v === undefined || isNaN(v)) return '—';
+  const m = v / 1_000_000;
   const abs = Math.abs(m).toFixed(1);
   if (m < -0.04) return `-$${abs}M`;
   if (signed && m > 0.04) return `+$${abs}M`;
   return `$${abs}M`;
 };
 
-const HEADERS: Array<{ key: string; label: string; align: 'left' | 'right'; sortable: boolean }> = [
-  { key: 'name', label: 'Player', align: 'left', sortable: true },
-  { key: 'team', label: 'Team', align: 'left', sortable: true },
-  { key: 'position', label: 'Pos', align: 'left', sortable: true },
-  { key: 'age', label: 'Age', align: 'right', sortable: true },
-  { key: 'years_control', label: 'Ctrl', align: 'right', sortable: true },
-  { key: 'control_through', label: 'FA After', align: 'right', sortable: true },
-  { key: 'control_war', label: 'Ctrl WAR', align: 'right', sortable: true },
-  { key: 'control_production_value', label: 'Production', align: 'right', sortable: true },
-  { key: 'control_salary_cost', label: 'Contract', align: 'right', sortable: true },
-  { key: 'trade_value', label: 'Trade Value', align: 'right', sortable: true },
-  { key: 'trade_value_p10', label: 'P10 Floor', align: 'right', sortable: true },
-  { key: 'trade_value_p90', label: 'P90 Ceiling', align: 'right', sortable: true },
+const fmtWar = (v: number | null | undefined) => {
+  if (v === null || v === undefined || isNaN(v)) return '—';
+  return v.toFixed(1);
+};
+
+const fmtCtrl = (p: TradeValueRankings) => {
+  if (p.is_prospect) return p.eta ? `ETA ${String(p.eta).slice(-2)}` : 'MiLB';
+  if (p.years_control === null || p.years_control === undefined) return '—';
+  if (p.years_control === 0) return 'FA';
+  return `${p.years_control}y`;
+};
+
+const fmtRate = (p: TradeValueRankings) => {
+  if (p.is_prospect) return p.fv ? `FV ${p.fv}` : '—';
+  const isPit =
+    p.player_role === 'SP' ||
+    p.player_role === 'RP' ||
+    ((p.position || '').toUpperCase().includes('P') && p.wrc_plus == null);
+  if (isPit && p.fip != null) return `${p.fip.toFixed(2)} FIP`;
+  if (p.wrc_plus != null) return `${Math.round(p.wrc_plus)} wRC+`;
+  if (p.fip != null) return `${p.fip.toFixed(2)} FIP`;
+  return '—';
+};
+
+const fmtStatus = (p: TradeValueRankings) => {
+  if (p.is_prospect) return p.fv ? `FV ${p.fv}` : 'MiLB';
+  return p.status || '—';
+};
+
+const TRADE_VALUE_GLOSSARY: GlossaryItem[] = [
+  { term: 'TV', definition: 'Expected net surplus value (Field $ − Sal $, PV & risk adjusted).' },
+  { term: "'27 WAR", definition: 'Projected 2027 rest-of-season total WAR.' },
+  { term: 'Ctrl', definition: 'Remaining seasons of club control (or prospect ETA).' },
+  { term: 'Ctrl WAR', definition: 'Cumulative projected WAR across all remaining control years.' },
+  { term: 'WAR/yr', definition: 'Average projected WAR per remaining control year.' },
+  { term: "'27 Rate", definition: 'Projected 2027 wRC+ (hitters) or FIP (pitchers).' },
+  { term: 'Field $', definition: 'Projected on-field dollar value over control years.' },
+  { term: 'Sal $', definition: 'Projected contract / arbitration salary cost over control years.' },
+  { term: 'P10 / P90', definition: '10th and 90th percentile Monte Carlo trade value outcomes.' },
 ];
 
 const TradeValuesTable: React.FC<TradeValuesTableProps> = ({
   data,
-  level = 'all',
   currentPage,
   pageSize = 50,
   totalPages,
@@ -51,256 +73,161 @@ const TradeValuesTable: React.FC<TradeValuesTableProps> = ({
   onSort,
   sortBy,
   sortDirection,
+  loading = false,
 }) => {
-  const rankOffset = (currentPage - 1) * pageSize;
-  const isProspectsTab = level === 'prospects';
-
-  if (data.players.length === 0) {
-    return (
-      <div className="bg-white rounded-sm border border-slate-200 p-12 text-center text-sm text-slate-500">
-        No players match the current filters.
-      </div>
-    );
-  }
+  const columns: ReferenceColumn<TradeValueRankings>[] = useMemo(
+    () => [
+      {
+        key: 'trade_value',
+        label: 'TV',
+        sortKey: 'trade_value',
+        headerTitle: 'Expected Trade Value (Net Surplus)',
+        render: (p) => {
+          const tv = p.trade_value;
+          const color =
+            tv > 40_000 ? 'text-gain' : tv < -40_000 ? 'text-loss' : 'text-slate-600';
+          return <span className={`font-mono font-bold ${color}`}>{fmtMillions(tv, true)}</span>;
+        },
+      },
+      {
+        key: 'projected_war_y1',
+        label: "'27 WAR",
+        sortKey: 'projected_war_y1',
+        headerTitle: 'Projected 2027 WAR',
+        render: (p) => (
+          <span className="font-mono text-slate-900 font-medium">{fmtWar(p.projected_war_y1)}</span>
+        ),
+      },
+      {
+        key: 'years_control',
+        label: 'Ctrl',
+        sortKey: 'years_control',
+        headerTitle: 'Remaining Years of Control',
+        render: (p) => <span className="font-mono text-slate-600">{fmtCtrl(p)}</span>,
+      },
+      {
+        key: 'control_war',
+        label: 'Ctrl WAR',
+        sortKey: 'control_war',
+        headerTitle: 'Total Projected WAR Over Control',
+        render: (p) => <span className="font-mono text-slate-700">{fmtWar(p.control_war)}</span>,
+      },
+      {
+        key: 'avg_war',
+        label: 'WAR/yr',
+        sortKey: 'avg_war',
+        headerTitle: 'Average Projected WAR per Control Year',
+        render: (p) => <span className="font-mono text-slate-600">{fmtWar(p.avg_war)}</span>,
+      },
+      {
+        key: 'rate_27',
+        label: "'27 Rate",
+        headerTitle: 'Projected 2027 wRC+ (hitters) or FIP (pitchers)',
+        render: (p) => <span className="font-mono text-slate-700">{fmtRate(p)}</span>,
+      },
+      {
+        key: 'control_production_value',
+        label: 'Field $',
+        sortKey: 'control_production_value',
+        headerTitle: 'Projected On-Field Value Over Control',
+        render: (p) => (
+          <span className="font-mono text-slate-700">{fmtMillions(p.control_production_value)}</span>
+        ),
+      },
+      {
+        key: 'control_salary_cost',
+        label: 'Sal $',
+        sortKey: 'control_salary_cost',
+        headerTitle: 'Projected Remaining Salary Over Control',
+        render: (p) => (
+          <span className="font-mono text-slate-600">{fmtMillions(p.control_salary_cost)}</span>
+        ),
+      },
+      {
+        key: 'trade_value_p10',
+        label: 'P10',
+        sortKey: 'trade_value_p10',
+        headerTitle: '10th Percentile Trade Value',
+        render: (p) => (
+          <span className="font-mono text-slate-500">{fmtMillions(p.trade_value_p10, true)}</span>
+        ),
+      },
+      {
+        key: 'trade_value_p90',
+        label: 'P90',
+        sortKey: 'trade_value_p90',
+        headerTitle: '90th Percentile Trade Value',
+        render: (p) => (
+          <span className="font-mono text-slate-600">{fmtMillions(p.trade_value_p90, true)}</span>
+        ),
+      },
+      {
+        key: 'status',
+        label: 'Status',
+        align: 'left',
+        headerTitle: 'Contract Status or Prospect FV',
+        render: (p) => <span className="text-slate-600">{fmtStatus(p)}</span>,
+      },
+    ],
+    []
+  );
 
   return (
-    <div className="bg-white overflow-hidden">
-      {/* Mobile 2-Line Stacked Row List (< 768px) */}
-      <div className="md:hidden divide-y divide-slate-200/80 border-b border-slate-200">
-        {data.players.map((p, i) => {
-          const rank = rankOffset + i + 1;
-          const isProspect = Boolean(p.is_prospect || p.asset_type === 'prospect');
-          const rowVariant =
-            sortBy === 'variance_spread'
-              ? 'high_variance'
-              : sortBy === 'trade_value' && sortDirection === 'asc'
-              ? 'underwater'
-              : 'default';
-          return (
-            <MobilePlayerRow
-              key={p.mlbam_id ?? p.fg_id ?? i}
-              variant={rowVariant}
-              player={{
-                href: `/players/${p.mlbam_id || p.fg_id}`,
-                rank,
-                name: p.name,
-                team: p.team,
-                position: p.position,
-                age: p.age,
-                yearsControl: p.years_control,
-                tradeValue: p.trade_value,
-                tradeValueP10: p.trade_value_p10,
-                tradeValueP90: p.trade_value_p90,
-                varianceSpread: p.variance_spread,
-                controlWar: p.control_war,
-                controlSalaryCost: p.control_salary_cost,
-                isProspect,
-                fv: p.fv,
-                top100: p.top_100,
-                eta: p.eta,
-              }}
-            />
-          );
-        })}
-      </div>
+    <div>
+      <ReferenceTable
+        rows={data.players}
+        rowKey={(p, idx) => `${p.asset_type || 'mlb'}-${p.mlbam_id ?? p.fg_id ?? idx}`}
+        frozenHeader="Rk · Player"
+        frozenSortKey="name"
+        renderFrozenCell={(p, idx) => {
+          const rank = (currentPage - 1) * pageSize + idx + 1;
+          const team = (p.team || 'FA').toUpperCase();
+          const pos = p.position || '';
+          const ageStr = p.age != null ? `${Math.round(p.age)}` : '';
+          const metaParts = [team, pos, ageStr].filter(Boolean);
+          const to = p.is_prospect
+            ? p.mlbam_id
+              ? `/players/${p.mlbam_id}`
+              : `/prospects/${(p as any).id}`
+            : `/players/${p.mlbam_id || p.fg_id}`;
+          return {
+            rank,
+            name: p.name,
+            to,
+            meta: metaParts.join(' · '),
+          };
+        }}
+        columns={columns}
+        sortBy={sortBy}
+        sortDirection={sortDirection}
+        onSort={onSort}
+        loading={loading}
+        glossaryLead="TV = Field $ − Sal $ (PV & risk adj.)"
+        glossaryItems={TRADE_VALUE_GLOSSARY}
+        emptyMessage="No players match the current filters."
+      />
 
-      {/* Desktop Reference Table */}
-      <div className="hidden md:block overflow-x-auto border-t border-slate-200">
-        <table className="min-w-full border-collapse">
-          <thead>
-            <tr className="bg-slate-50 border-b border-slate-200">
-              <th className="pl-2 pr-1 py-2 text-right text-[10px] font-semibold text-slate-400 uppercase tracking-wider w-8">
-                #
-              </th>
-              {HEADERS.map((h) => {
-                const active = sortBy === h.key;
-                const isSticky = h.key === 'name';
-                const headerLabel =
-                  isProspectsTab && h.key === 'years_control'
-                    ? 'FV'
-                    : isProspectsTab && h.key === 'control_through'
-                    ? 'ETA'
-                    : h.label;
-                return (
-                  <th
-                    key={h.key}
-                    onClick={() => h.sortable && onSort(h.key)}
-                    className={`px-1.5 lg:px-2 py-2 text-[10px] font-semibold uppercase tracking-wider select-none whitespace-nowrap transition-colors ${
-                      h.align === 'right' ? 'text-right' : 'text-left'
-                    } ${isSticky ? 'sticky left-0 z-10 bg-slate-50 shadow-[1px_0_0_rgba(15,23,42,0.06)]' : ''} ${
-                      h.sortable ? 'cursor-pointer hover:text-slate-900 hover:bg-slate-100/70' : ''
-                    } ${active ? 'text-slate-900 bg-slate-100/80' : 'text-slate-500'}`}
-                  >
-                    <span className="inline-flex items-center gap-1">
-                      {h.align === 'right' && active && (
-                        <span className="text-brand-500">{sortDirection === 'asc' ? '↑' : '↓'}</span>
-                      )}
-                      <InfoTooltip term={h.key}>{headerLabel}</InfoTooltip>
-                      {h.align === 'left' && active && (
-                        <span className="text-brand-500">{sortDirection === 'asc' ? '↑' : '↓'}</span>
-                      )}
-                    </span>
-                  </th>
-                );
-              })}
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-100">
-            {data.players.map((p, i) => {
-              const rank = rankOffset + i + 1;
-              const isNeg = p.trade_value < 0;
-              const isEven = i % 2 === 1;
-              const isProspect = Boolean(p.is_prospect || p.asset_type === 'prospect');
-              const fvLabel = p.fv
-                ? `FV ${p.fv}${p.top_100 ? ` · #${p.top_100}` : ''}`
-                : p.top_100
-                ? `#${p.top_100}`
-                : '—';
-              const barPct = Math.min(100, Math.max(2, (Math.abs(p.trade_value) / 280_000_000) * 100));
-              return (
-                <tr
-                  key={p.mlbam_id ?? p.fg_id ?? i}
-                  className={`group hover:bg-slate-50 transition-colors text-xs ${
-                    isEven ? 'bg-slate-50/40' : 'bg-white'
-                  }`}
-                >
-                  <td className="pl-2 pr-1 py-1.5 text-right font-mono text-[11px] text-slate-400 tabular-nums">
-                    {rank}
-                  </td>
-                  <td
-                    className={`px-1.5 lg:px-2 py-1.5 whitespace-nowrap font-medium sticky left-0 z-[1] shadow-[1px_0_0_rgba(15,23,42,0.06)] transition-colors ${
-                      isEven ? 'bg-[#FBFDFE]' : 'bg-white'
-                    } group-hover:bg-slate-50`}
-                  >
-                    <div className="inline-flex items-center gap-1.5">
-                      <Link
-                        to={`/players/${p.mlbam_id || p.fg_id}`}
-                        className="text-slate-900 hover:text-accent-blue font-semibold transition-colors"
-                      >
-                        {p.name}
-                      </Link>
-                      {isProspect && (
-                        <span className="px-1.5 py-px text-[9.5px] font-mono font-semibold uppercase tracking-wider rounded-sm bg-slate-100 text-slate-600 border border-slate-200">
-                          MiLB
-                        </span>
-                      )}
-                    </div>
-                  </td>
-                  <td className="px-1.5 lg:px-2 py-1.5 whitespace-nowrap text-xs font-medium text-slate-600">
-                    {p.team && p.team !== 'FA' ? (
-                      <Link
-                        to={`/teams/${p.team.toUpperCase()}`}
-                        className="inline-flex items-center gap-1.5 hover:text-accent-blue"
-                      >
-                        <TeamLogo team={p.team} size={15} />
-                        <span>{p.team}</span>
-                      </Link>
-                    ) : (
-                      <span className="inline-flex items-center gap-1.5 text-slate-400">
-                        <TeamLogo team="FA" size={15} />
-                        <span>FA</span>
-                      </span>
-                    )}
-                  </td>
-                  <td className="px-1.5 lg:px-2 py-1.5 whitespace-nowrap text-slate-600">{p.position}</td>
-                  <td className="px-1.5 lg:px-2 py-1.5 whitespace-nowrap text-right tabular-nums text-slate-600">
-                    {p.age != null ? Math.floor(p.age) : '—'}
-                  </td>
-                  <td className="px-1.5 lg:px-2 py-1.5 whitespace-nowrap text-right tabular-nums text-slate-700">
-                    {isProspect ? (
-                      <span className="font-mono text-[11px] font-medium text-slate-700">{fvLabel}</span>
-                    ) : p.years_control != null ? (
-                      `${p.years_control}y`
-                    ) : (
-                      '—'
-                    )}
-                  </td>
-                  <td className="px-1.5 lg:px-2 py-1.5 whitespace-nowrap text-right tabular-nums text-slate-500">
-                    {isProspect ? (p.eta ? `ETA ${p.eta}` : '—') : p.control_through || '—'}
-                  </td>
-                  <td className="px-1.5 lg:px-2 py-1.5 whitespace-nowrap text-right tabular-nums font-medium text-slate-900">
-                    {isProspect ? (
-                      <span className="text-slate-400">—</span>
-                    ) : p.control_war != null ? (
-                      p.control_war.toFixed(1)
-                    ) : (
-                      '—'
-                    )}
-                  </td>
-                  <td className="px-1.5 lg:px-2 py-1.5 whitespace-nowrap text-right tabular-nums text-slate-700">
-                    {isProspect ? <span className="text-slate-400">—</span> : fmtMillions(p.control_production_value)}
-                  </td>
-                  <td className="px-1.5 lg:px-2 py-1.5 whitespace-nowrap text-right tabular-nums text-slate-600">
-                    {isProspect ? <span className="text-slate-400">—</span> : fmtMillions(p.control_salary_cost)}
-                  </td>
-                  <td
-                    className={`px-1.5 lg:px-2 py-1.5 whitespace-nowrap text-right tabular-nums font-semibold ${
-                      isNeg ? 'text-loss' : 'text-slate-900'
-                    }`}
-                  >
-                    <div className="inline-flex items-center justify-end gap-1.5">
-                      <div className="w-10 h-1.5 bg-slate-100 rounded-[1px] overflow-hidden hidden xl:block">
-                        <div
-                          className={`h-full rounded-[1px] ${isNeg ? 'bg-loss/80' : 'bg-gain/80'}`}
-                          style={{ width: `${barPct}%` }}
-                        />
-                      </div>
-                      <span className="w-14 text-right">{fmtMillions(p.trade_value, true)}</span>
-                    </div>
-                  </td>
-                  <td
-                    className={`px-1.5 lg:px-2 py-1.5 whitespace-nowrap text-right tabular-nums text-[11px] ${
-                      p.trade_value_p10 != null && p.trade_value_p10 < 0
-                        ? 'text-loss/80'
-                        : 'text-slate-600'
-                    }`}
-                  >
-                    {fmtMillions(p.trade_value_p10, true)}
-                  </td>
-                  <td
-                    className={`px-1.5 lg:px-2 pr-2.5 py-1.5 whitespace-nowrap text-right tabular-nums text-[11px] ${
-                      p.trade_value_p90 != null && p.trade_value_p90 < 0
-                        ? 'text-loss/80'
-                        : 'text-slate-600'
-                    }`}
-                  >
-                    {fmtMillions(p.trade_value_p90, true)}
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
-
-      {/* Pagination Footer */}
       {totalPages > 1 && (
-        <div className="flex items-center justify-between gap-3 px-4 py-3 bg-slate-50/70 border-t border-slate-200 text-xs">
-          <span className="text-slate-500 tabular-nums">
-            Showing <strong className="font-semibold text-slate-800">{rankOffset + 1}</strong>&ndash;
-            <strong className="font-semibold text-slate-800">
-              {Math.min(rankOffset + pageSize, data.total_count)}
-            </strong>{' '}
-            of <strong className="font-semibold text-slate-800">{data.total_count.toLocaleString()}</strong>
+        <div className="flex items-center justify-between px-3 py-2 border-b border-slate-200 bg-white text-xs text-slate-600">
+          <span className="tabular-nums">
+            Page <strong className="text-slate-900">{currentPage}</strong> of {totalPages}
           </span>
-
           <div className="flex items-center gap-1.5">
             <button
-              onClick={() => onPageChange(currentPage - 1)}
+              type="button"
+              onClick={() => onPageChange(Math.max(1, currentPage - 1))}
               disabled={currentPage <= 1}
-              className="px-2.5 py-1 rounded border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 disabled:opacity-35 disabled:cursor-not-allowed font-medium transition-colors"
+              className="px-2.5 py-1 border border-slate-300 rounded-sm bg-white text-slate-700 font-medium disabled:opacity-40 hover:bg-slate-50"
             >
-              &larr; Prev
+              Prev
             </button>
-            <span className="px-2 text-slate-500 tabular-nums">
-              Page {currentPage} of {totalPages}
-            </span>
             <button
-              onClick={() => onPageChange(currentPage + 1)}
+              type="button"
+              onClick={() => onPageChange(Math.min(totalPages, currentPage + 1))}
               disabled={currentPage >= totalPages}
-              className="px-2.5 py-1 rounded border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 disabled:opacity-35 disabled:cursor-not-allowed font-medium transition-colors"
+              className="px-2.5 py-1 border border-slate-300 rounded-sm bg-white text-slate-700 font-medium disabled:opacity-40 hover:bg-slate-50"
             >
-              Next &rarr;
+              Next
             </button>
           </div>
         </div>

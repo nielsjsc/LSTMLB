@@ -62,7 +62,7 @@ const ProjectionsPage = () => {
     if (debounceRef.current) clearTimeout(debounceRef.current);
     debounceRef.current = setTimeout(() => {
       updateParams({ q: val.trim() || undefined, page: undefined });
-    }, 240);
+    }, 220);
   };
 
   const handleTypeSwitch = (nextType: 'hitter' | 'pitcher') => {
@@ -137,26 +137,16 @@ const ProjectionsPage = () => {
 
   return (
     <div className="bg-white">
-      {/* Page Header Band */}
-      <div className="bg-slate-50 border-b border-slate-200">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 pt-5 pb-4">
-          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 mb-3.5">
-            <h1 className="text-2xl sm:text-[28px] font-extrabold text-slate-900 tracking-tight font-display leading-none">
-              {year} Projections
-            </h1>
-            {data && (
-              <div className="text-xs text-slate-500 tabular-nums shrink-0">
-                {loading ? 'Updating…' : `${data.total_count.toLocaleString()} players`}
-              </div>
-            )}
-          </div>
-
-          {/* Filter Row 1: Hitters/Pitchers, Year, Search, Team, Playing-Time Qualifier */}
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="inline-flex rounded-sm border border-slate-300 bg-white p-0.5">
+      <div className="max-w-7xl mx-auto px-0 md:px-6 md:pt-4">
+        {/* Compact 2-Line Utility Bar */}
+        <div className="px-2.5 md:px-0 py-1.5 md:py-2 bg-slate-50 md:bg-white border-b border-slate-200 md:border-b-0 space-y-1.5">
+          {/* Line 1: Hitters/Pitchers toggle + Year + Pos + Team */}
+          <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none">
+            <div className="inline-flex h-8 rounded-sm border border-slate-300 bg-white overflow-hidden shrink-0">
               <button
+                type="button"
                 onClick={() => handleTypeSwitch('hitter')}
-                className={`min-h-[34px] px-3 py-1.5 rounded-sm text-xs font-semibold transition-colors ${
+                className={`px-2 py-0 text-[12px] font-semibold transition-colors ${
                   playerType === 'hitter'
                     ? 'bg-navy-700 text-white'
                     : 'text-slate-600 hover:text-slate-900'
@@ -165,8 +155,9 @@ const ProjectionsPage = () => {
                 Hitters
               </button>
               <button
+                type="button"
                 onClick={() => handleTypeSwitch('pitcher')}
-                className={`min-h-[34px] px-3 py-1.5 rounded-sm text-xs font-semibold transition-colors ${
+                className={`px-2 py-0 text-[12px] font-semibold transition-colors ${
                   playerType === 'pitcher'
                     ? 'bg-navy-700 text-white'
                     : 'text-slate-600 hover:text-slate-900'
@@ -177,20 +168,17 @@ const ProjectionsPage = () => {
             </div>
 
             <select
+              aria-label="Projection year"
               value={year}
               onChange={(e) => {
                 const nextYr = Number(e.target.value);
-                trackEvent('table_filter', {
-                  page: 'projections',
-                  filter_type: 'year',
-                  value: nextYr,
-                });
+                trackEvent('table_filter', { page: 'projections', filter_type: 'year', value: nextYr });
                 updateParams({
                   year: nextYr === FIRST_PROJECTION_YEAR ? undefined : String(nextYr),
                   page: undefined,
                 });
               }}
-              className="bg-white border border-slate-300 rounded-sm px-2.5 py-1.5 text-xs font-semibold text-slate-800 focus:outline-none focus:border-navy-600 tabular-nums"
+              className="h-8 py-0 bg-white border border-slate-300 rounded-sm px-1.5 text-[16px] md:text-xs font-semibold text-slate-800 focus:outline-none focus:border-navy-600 tabular-nums shrink-0"
             >
               {YEARS.map((yr) => (
                 <option key={yr} value={yr}>
@@ -199,147 +187,113 @@ const ProjectionsPage = () => {
               ))}
             </select>
 
-            <div className="relative w-full sm:w-52">
-              <svg
-                className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
-                fill="none"
-                viewBox="0 0 24 24"
-                stroke="currentColor"
-                strokeWidth={2}
-              >
-                <path strokeLinecap="round" strokeLinejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
-              </svg>
-              <input
-                type="text"
-                value={searchInput}
-                onChange={(e) => handleSearchChange(e.target.value)}
-                placeholder="Filter by player..."
-                className="w-full pl-8 pr-3 py-1.5 rounded-sm border border-slate-300 bg-white text-xs text-slate-900 placeholder-slate-400 focus:outline-none focus:border-navy-600 transition-colors"
-              />
-            </div>
+            <select
+              aria-label="Position"
+              value={position || ''}
+              onChange={(e) => {
+                trackEvent('table_filter', { page: 'projections', filter_type: 'pos', value: e.target.value || 'all' });
+                updateParams({ pos: e.target.value || undefined, page: undefined });
+              }}
+              className="h-8 py-0 bg-white border border-slate-300 rounded-sm px-1.5 text-[16px] md:text-xs font-medium text-slate-800 focus:outline-none focus:border-navy-600 shrink-0"
+            >
+              <option value="">Pos</option>
+              {positions.map((pos) => (
+                <option key={pos} value={pos}>
+                  {pos}
+                </option>
+              ))}
+            </select>
 
             <select
+              aria-label="Team"
               value={team || ''}
               onChange={(e) => {
-                trackEvent('table_filter', {
-                  page: 'projections',
-                  filter_type: 'team',
-                  value: e.target.value || 'all',
-                });
+                trackEvent('table_filter', { page: 'projections', filter_type: 'team', value: e.target.value || 'all' });
                 updateParams({ team: e.target.value || undefined, page: undefined });
               }}
-              className="bg-white border border-slate-300 rounded-sm px-2.5 py-1.5 text-xs text-slate-700 focus:outline-none focus:border-navy-600"
+              className="h-8 py-0 bg-white border border-slate-300 rounded-sm px-1.5 text-[16px] md:text-xs font-medium text-slate-800 focus:outline-none focus:border-navy-600 shrink-0"
             >
-              <option value="">All Teams</option>
+              <option value="">Team</option>
               {TEAMS.map((t) => (
                 <option key={t} value={t}>
                   {t}
                 </option>
               ))}
             </select>
+          </div>
 
-            <div className="flex items-center gap-1.5 border border-slate-300 rounded-sm bg-white px-2 py-1">
-              <span className="text-[11px] font-semibold text-slate-500">
-                Min {playerType === 'hitter' ? 'G' : 'IP'}:
+          {/* Line 2: Slim Search + Min G/IP + Count + Reset */}
+          <div className="flex items-center gap-1.5">
+            <input
+              type="text"
+              value={searchInput}
+              onChange={(e) => handleSearchChange(e.target.value)}
+              placeholder="Filter player..."
+              aria-label="Filter players by name"
+              className="h-8 py-0 flex-1 min-w-0 max-w-[200px] px-2 border border-slate-300 rounded-sm bg-white text-[16px] md:text-xs text-slate-900 placeholder-slate-400 focus:outline-none focus:border-navy-600"
+            />
+
+            <input
+              type="number"
+              inputMode="numeric"
+              min={0}
+              value={playerType === 'hitter' ? minG ?? '' : minIp ?? ''}
+              onChange={(e) => {
+                const raw = e.target.value.trim();
+                const paramKey = playerType === 'hitter' ? 'minG' : 'minIp';
+                updateParams({ [paramKey]: raw || undefined, page: undefined });
+              }}
+              placeholder={playerType === 'hitter' ? 'Min G' : 'Min IP'}
+              aria-label={playerType === 'hitter' ? 'Minimum games' : 'Minimum innings pitched'}
+              className="h-8 py-0 w-[78px] px-2 border border-slate-300 rounded-sm bg-white text-[16px] md:text-xs text-slate-900 placeholder-slate-400 focus:outline-none focus:border-navy-600 tabular-nums shrink-0"
+            />
+
+            {data && (
+              <span className="text-[11px] text-slate-500 tabular-nums whitespace-nowrap ml-auto">
+                {loading ? '…' : `${data.total_count.toLocaleString()} ${playerType === 'hitter' ? 'hitters' : 'pitchers'}`}
               </span>
-              {playerType === 'hitter' ? (
-                <input
-                  type="number"
-                  min="0"
-                  max="162"
-                  value={minG ?? ''}
-                  onChange={(e) => updateParams({ minG: e.target.value || undefined, page: undefined })}
-                  placeholder="0"
-                  className="w-12 text-xs text-slate-800 focus:outline-none tabular-nums"
-                />
-              ) : (
-                <input
-                  type="number"
-                  min="0"
-                  max="250"
-                  step="1"
-                  value={minIp ?? ''}
-                  onChange={(e) => updateParams({ minIp: e.target.value || undefined, page: undefined })}
-                  placeholder="0"
-                  className="w-12 text-xs text-slate-800 focus:outline-none tabular-nums"
-                />
-              )}
-            </div>
+            )}
 
             {hasFilters && (
               <button
+                type="button"
                 onClick={handleReset}
-                className="ml-auto text-xs font-semibold text-slate-500 hover:text-slate-900 px-2 py-1 transition-colors"
+                className="text-[11px] font-semibold text-brand-600 hover:underline whitespace-nowrap shrink-0"
               >
                 Reset
               </button>
             )}
           </div>
-
-          {/* Filter Row 2: 1-Click Position Strip */}
-          <div className="flex flex-wrap items-center gap-1 mt-2.5 pt-2.5 border-t border-slate-200/80">
-            <span className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider mr-1.5">
-              Pos:
-            </span>
-            <button
-              onClick={() => updateParams({ pos: undefined, page: undefined })}
-              className={`px-2 py-0.5 rounded-sm text-xs font-semibold transition-colors ${
-                !position
-                  ? 'bg-slate-900 text-white'
-                  : 'text-slate-600 hover:bg-slate-200/70 hover:text-slate-900'
-              }`}
-            >
-              All
-            </button>
-            {positions.map((pos) => (
-              <button
-                key={pos}
-                onClick={() => {
-                  const nextPos = position === pos ? undefined : pos;
-                  trackEvent('table_filter', {
-                    page: 'projections',
-                    filter_type: 'position',
-                    value: nextPos || 'all',
-                  });
-                  updateParams({ pos: nextPos, page: undefined });
-                }}
-                className={`px-2 py-0.5 rounded-sm text-xs font-semibold transition-colors ${
-                  position === pos
-                    ? 'bg-slate-900 text-white'
-                    : 'text-slate-600 hover:bg-slate-200/70 hover:text-slate-900'
-                }`}
-              >
-                {pos}
-              </button>
-            ))}
-          </div>
         </div>
-      </div>
 
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 py-4">
-        {error && (
-          <div className="text-loss bg-red-50 mb-4 rounded-sm px-4 py-2.5 border border-red-200 text-xs">
-            {error instanceof Error ? error.message : 'Failed to fetch projections'}
-          </div>
-        )}
-
-        {!data && loading && <TableSkeleton rows={15} cols={10} />}
-
-        {data && (
-          <ProjectionsTable
-            data={data}
-            playerType={playerType}
-            currentPage={page}
-            pageSize={PAGE_SIZE}
-            totalPages={data.total_pages}
-            onPageChange={(nextPage) =>
-              updateParams({ page: nextPage > 1 ? String(nextPage) : undefined }, false)
-            }
-            onSort={handleSort}
-            sortBy={sortBy}
-            sortDirection={sortDirection}
-          />
-        )}
+        {/* Main Table */}
+        <div className="md:mt-2 pb-6">
+          {error ? (
+            <div className="px-3 py-6 text-xs text-loss">
+              Failed to load projections. Please refresh.
+            </div>
+          ) : !data ? (
+            <div className="px-3 py-4">
+              <TableSkeleton rows={14} cols={6} />
+            </div>
+          ) : (
+            <ProjectionsTable
+              data={data}
+              playerType={playerType}
+              currentPage={data.page}
+              pageSize={PAGE_SIZE}
+              totalPages={data.total_pages}
+              onPageChange={(nextPage) => {
+                updateParams({ page: nextPage === 1 ? undefined : String(nextPage) }, false);
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+              onSort={handleSort}
+              sortBy={sortBy}
+              sortDirection={sortDirection}
+              loading={loading}
+            />
+          )}
+        </div>
       </div>
     </div>
   );
