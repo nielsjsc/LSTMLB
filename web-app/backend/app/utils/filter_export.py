@@ -9,6 +9,18 @@ VALID_OPS = {"gt", "gte", "lt", "lte", "eq"}
 
 SIGNED_STATUSES = ("Signed", "Team Option", "Player Option", "Opt-Out")
 
+_EMPTY_SENTINELS = {"", "all", "none", "null", "undefined"}
+
+
+def clean_filter_str(val: Optional[str]) -> Optional[str]:
+    """Normalize empty / 'All' / 'undefined' / 'null' query param strings to None."""
+    if val is None:
+        return None
+    s = val.strip()
+    if s.lower() in _EMPTY_SENTINELS:
+        return None
+    return s
+
 
 def parse_fv_numeric(fv: Any) -> Optional[int]:
     """Parse numeric scouting grade from values like '55', '55+', 60."""

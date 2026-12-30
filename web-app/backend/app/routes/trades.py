@@ -19,6 +19,7 @@ from app.models.player import Player
 from app.models.prospect import Prospect
 from app.config import CURRENT_YEAR, PROSPECT_DEFAULT_YEAR, PROSPECT_YEAR_START, PROSPECT_YEAR_END
 from app.utils.filter_export import (
+    clean_filter_str,
     make_csv_response,
     matches_py_rule,
     normalize_status_bucket,
@@ -394,6 +395,15 @@ def get_trade_value_rankings(
 ):
     try:
         from app.database import fold_text
+
+        team = clean_filter_str(team)
+        position = clean_filter_str(position)
+        player_type = clean_filter_str(player_type)
+        control = clean_filter_str(control)
+        status = clean_filter_str(status)
+        surplus = clean_filter_str(surplus)
+        search = clean_filter_str(search)
+        rules = clean_filter_str(rules)
 
         parsed_rules: List[Tuple[str, str, float]] = []
         if rules:

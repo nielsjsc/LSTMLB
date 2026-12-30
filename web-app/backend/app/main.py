@@ -134,7 +134,8 @@ class CacheAndRateLimitMiddleware(BaseHTTPMiddleware):
             )
 
         path = request.url.path
-        is_cacheable = request.method == "GET" and path.startswith(_CACHEABLE_PREFIXES)
+        is_csv = (request.query_params.get("format") or "").lower() == "csv"
+        is_cacheable = request.method == "GET" and path.startswith(_CACHEABLE_PREFIXES) and not is_csv
         if not is_cacheable:
             return await call_next(request)
 

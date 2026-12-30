@@ -15,6 +15,7 @@ from app.models.player import Player
 from app.utils.filter_export import (
     apply_sql_rule,
     apply_sql_status_filter,
+    clean_filter_str,
     make_csv_response,
     parse_filter_rules,
 )
@@ -120,6 +121,13 @@ def get_projections(
     db: Session = Depends(get_db),
 ):
     try:
+        team = clean_filter_str(team)
+        position = clean_filter_str(position)
+        status = clean_filter_str(status)
+        surplus = clean_filter_str(surplus)
+        search = clean_filter_str(search)
+        rules = clean_filter_str(rules)
+
         query = db.query(Player).filter(
             Player.year == year,
             Player.projection_type == projection_type,

@@ -880,6 +880,15 @@ export const getPlayerMiLBStats = async (playerId: number): Promise<MiLBStatsRes
   rules?: string;
 }
 
+function cleanParam(v?: string): string | undefined {
+  if (!v) return undefined;
+  const s = v.trim();
+  if (!s || s.toLowerCase() === 'all' || s.toLowerCase() === 'undefined' || s.toLowerCase() === 'null') {
+    return undefined;
+  }
+  return s;
+}
+
 function buildProjectionsParams(p: ProjectionsFilterParams, format: 'json' | 'csv' = 'json'): URLSearchParams {
   const params = new URLSearchParams({
     year: p.year.toString(),
@@ -889,8 +898,12 @@ function buildProjectionsParams(p: ProjectionsFilterParams, format: 'json' | 'cs
     projection_type: p.projectionType ?? 'ros',
   });
   if (format === 'csv') params.append('format', 'csv');
-  if (p.team) params.append('team', p.team);
-  if (p.position) params.append('position', p.position);
+  const team = cleanParam(p.team);
+  const pos = cleanParam(p.position);
+  const status = cleanParam(p.status);
+  const surplus = cleanParam(p.surplus);
+  if (team) params.append('team', team);
+  if (pos) params.append('position', pos);
   if (p.search && p.search.trim()) params.append('search', p.search.trim());
   if (p.minG !== undefined && p.minG > 0) params.append('min_g', p.minG.toString());
   if (p.maxG !== undefined && p.maxG > 0) params.append('max_g', p.maxG.toString());
@@ -898,11 +911,11 @@ function buildProjectionsParams(p: ProjectionsFilterParams, format: 'json' | 'cs
   if (p.minGs !== undefined && p.minGs > 0) params.append('min_gs', p.minGs.toString());
   if (p.minAge !== undefined) params.append('min_age', p.minAge.toString());
   if (p.maxAge !== undefined) params.append('max_age', p.maxAge.toString());
-  if (p.status) params.append('status', p.status);
+  if (status) params.append('status', status);
   if (p.minWar !== undefined) params.append('min_war', p.minWar.toString());
   if (p.minWrcPlus !== undefined) params.append('min_wrc_plus', p.minWrcPlus.toString());
   if (p.maxFip !== undefined) params.append('max_fip', p.maxFip.toString());
-  if (p.surplus) params.append('surplus', p.surplus);
+  if (surplus) params.append('surplus', surplus);
   if (p.maxSalary !== undefined) params.append('max_salary', p.maxSalary.toString());
   if (p.rules) params.append('rules', p.rules);
   if (p.sortBy) params.append('sort_by', p.sortBy);
@@ -942,7 +955,7 @@ function buildProjectionsParams(p: ProjectionsFilterParams, format: 'json' | 'cs
           minIp,
         };
   const params = buildProjectionsParams(filterObj, 'json');
-  const response = await fetch(`${API_BASE}/projections?${params}`, {
+  const response = await fetch(`${API_BASE}/projections/?${params}`, {
     headers: createApiHeaders()
   });
   if (!response.ok) throw new Error('Failed to fetch projections');
@@ -952,7 +965,7 @@ function buildProjectionsParams(p: ProjectionsFilterParams, format: 'json' | 'cs
 export const exportProjectionsCsv = async (p: ProjectionsFilterParams): Promise<void> => {
   const params = buildProjectionsParams(p, 'csv');
   const fname = `baseballvalues-projections-${p.playerType}s-${p.year}.csv`;
-  await downloadCsvFromUrl(`${API_BASE}/projections?${params}`, fname, createApiHeaders());
+  await downloadCsvFromUrl(`${API_BASE}/projections/?${params}`, fname, createApiHeaders());
 };
 
 export const exportProspectsCsv = async (p: {
@@ -978,7 +991,7 @@ export const exportProspectsCsv = async (p: {
   if (p.search && p.search.trim()) params.append('search', p.search.trim());
   if (p.sortBy) params.append('sort_by', p.sortBy);
   await downloadCsvFromUrl(
-    `${API_BASE}/prospects?${params}`,
+    `${API_BASE}/prospects/?${params}`,
     `baseballvalues-prospects-${year}.csv`,
     createApiHeaders()
   );

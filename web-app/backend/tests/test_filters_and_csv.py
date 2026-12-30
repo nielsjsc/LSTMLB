@@ -90,22 +90,48 @@ class TestFiltersAndCsvExport(unittest.TestCase):
             self.assertGreater(p["hitting"]["hr"], 25)
             self.assertLess(p["hitting"]["k_pct_bat"], 0.18)
 
-        # Full-list CSV export returns ALL matching rows (> page_size=50) with UTF-8 BOM
-        csv_resp = get_projections(
+        # Full-list CSV export returns ALL matching rows (> page_size=50) matching JSON total_count
+        json_hit = get_projections(year=2027, player_type="hitter", page=1, page_size=50, db=self.db)
+        csv_resp = get_projections(year=2027, player_type="hitter", format="csv", page=1, page_size=50, db=self.db)
+        body = asyncio.run(_read_streaming_body(csv_resp))
+        self.assertTrue(body.startswith(b"\xef\xbb\xbf"))
+        rows = list(csv.reader(io.StringIO(body.decode("utf-8-sig"))))
+        self.assertGreater(len(rows) - 1, 50)
+        self.assertEqual(len(rows) - 1, json_hit["total_count"])
+        self.assertIn("Def", rows[0])
+        self.assertIn("Prod ($M)", rows[0])
+        self.assertNotIn("Fld", rows[0])
+
+        # Default unfiltered Pitchers CSV matches JSON total_count (> 50)
+        json_pit = get_projections(year=2027, player_type="pitcher", page=1, page_size=50, db=self.db)
+        csv_pit = get_projections(year=2027, player_type="pitcher", format="csv", page=1, page_size=50, db=self.db)
+        pit_rows = list(csv.reader(io.StringIO(asyncio.run(_read_streaming_body(csv_pit)).decode("utf-8-sig"))))
+        self.assertGreater(len(pit_rows) - 1, 50)
+        self.assertEqual(len(pit_rows) - 1, json_pit["total_count"])
+
+        # Position-filtered Hitters (C, OF) CSV matches JSON total_count
+        for pos in ("C", "OF"):
+            j_pos = get_projections(year=2027, player_type="hitter", position=pos, page=1, page_size=50, db=self.db)
+            c_pos = get_projections(year=2027, player_type="hitter", position=pos, format="csv", page=1, page_size=50, db=self.db)
+            r_pos = list(csv.reader(io.StringIO(asyncio.run(_read_streaming_body(c_pos)).decode("utf-8-sig"))))
+            self.assertGreater(len(r_pos) - 1, 50)
+            self.assertEqual(len(r_pos) - 1, j_pos["total_count"])
+
+        # "All" / "" / "undefined" sentinels never zero out CSV rows
+        csv_all = get_projections(
             year=2027,
             player_type="hitter",
+            team="All",
+            position="all",
+            status="All",
+            surplus="undefined",
             format="csv",
             page=1,
             page_size=50,
             db=self.db,
         )
-        body = asyncio.run(_read_streaming_body(csv_resp))
-        self.assertTrue(body.startswith(b"\xef\xbb\xbf"))
-        rows = list(csv.reader(io.StringIO(body.decode("utf-8-sig"))))
-        self.assertGreater(len(rows), 100)
-        self.assertIn("Def", rows[0])
-        self.assertIn("Prod ($M)", rows[0])
-        self.assertNotIn("Fld", rows[0])
+        all_rows = list(csv.reader(io.StringIO(asyncio.run(_read_streaming_body(csv_all)).decode("utf-8-sig"))))
+        self.assertEqual(len(all_rows) - 1, json_hit["total_count"])
 
     def test_trade_values_rules_and_csv_export(self):
         with self.assertRaises(HTTPException) as ctx:
@@ -139,7 +165,16 @@ class TestFiltersAndCsvExport(unittest.TestCase):
             self.assertGreaterEqual(p["trade_value_p90"], 40_000_000)
             self.assertGreaterEqual(p["g_bat_y1"], 100)
 
-        # Full-list CSV export (> page_size=50)
+        # Full-list CSV export (> page_size=50) matches JSON total_count
+        json_tv = get_trade_value_rankings(
+            db=self.db,
+            level="all",
+            format="json",
+            page=1,
+            page_size=50,
+            sort_by="trade_value",
+            sort_direction="desc",
+        )
         csv_resp = get_trade_value_rankings(
             db=self.db,
             level="all",
@@ -152,11 +187,28 @@ class TestFiltersAndCsvExport(unittest.TestCase):
         body = asyncio.run(_read_streaming_body(csv_resp))
         self.assertTrue(body.startswith(b"\xef\xbb\xbf"))
         rows = list(csv.reader(io.StringIO(body.decode("utf-8-sig"))))
-        self.assertGreater(len(rows), 100)
+        self.assertGreater(len(rows) - 1, 100)
+        self.assertEqual(len(rows) - 1, json_tv["total_count"])
         self.assertIn("Trade Value ($M)", rows[0])
         self.assertIn("Prod ($M)", rows[0])
 
     def test_prospects_and_past_trades_csv_export(self):
+        p_json = get_prospects(
+            player_type="all",
+            year=2026,
+            page=1,
+            page_size=25,
+            sort_by=None,
+            sort_direction="asc",
+            slim=False,
+            view="grades",
+            min_pa=None,
+            min_ip=None,
+            min_g=None,
+            include_graduated=False,
+            format="json",
+            db=self.db,
+        )
         p_csv = get_prospects(
             player_type="all",
             year=2026,
@@ -176,8 +228,17 @@ class TestFiltersAndCsvExport(unittest.TestCase):
         p_body = asyncio.run(_read_streaming_body(p_csv))
         self.assertTrue(p_body.startswith(b"\xef\xbb\xbf"))
         p_rows = list(csv.reader(io.StringIO(p_body.decode("utf-8-sig"))))
-        self.assertGreater(len(p_rows), 100)
+        self.assertGreater(len(p_rows) - 1, 100)
+        self.assertEqual(len(p_rows) - 1, p_json["count"])
 
+        t_json = get_past_trades(
+            page=1,
+            page_size=25,
+            sort_by="date",
+            sort_dir="desc",
+            format="json",
+            db=self.db,
+        )
         t_csv = get_past_trades(
             page=1,
             page_size=25,
@@ -189,7 +250,8 @@ class TestFiltersAndCsvExport(unittest.TestCase):
         t_body = asyncio.run(_read_streaming_body(t_csv))
         self.assertTrue(t_body.startswith(b"\xef\xbb\xbf"))
         t_rows = list(csv.reader(io.StringIO(t_body.decode("utf-8-sig"))))
-        self.assertGreater(len(t_rows), 50)
+        self.assertGreater(len(t_rows) - 1, 50)
+        self.assertEqual(len(t_rows) - 1, t_json["total"])
 
 
 if __name__ == "__main__":

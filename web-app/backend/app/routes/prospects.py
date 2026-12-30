@@ -16,7 +16,7 @@ from app.models.prospect import Prospect
 from app.models.player import Player
 from app.models.milb_stats import MiLBHittingStats, MiLBPitchingStats
 from app.config import CURRENT_YEAR, PROSPECT_YEARS, PROSPECT_DEFAULT_YEAR, PROSPECT_YEAR_START, PROSPECT_YEAR_END
-from app.utils.filter_export import make_csv_response
+from app.utils.filter_export import clean_filter_str, make_csv_response
 from sqlalchemy import and_
 from typing import Optional, List
 
@@ -50,6 +50,9 @@ def get_prospects(
     db: Session = Depends(get_db),
 ):
     try:
+        team = clean_filter_str(team)
+        position = clean_filter_str(position)
+        search = clean_filter_str(search)
         use_live_mlb = (year == PROSPECT_DEFAULT_YEAR) and (not slim)
 
         if use_live_mlb:
