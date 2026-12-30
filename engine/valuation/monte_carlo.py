@@ -1099,16 +1099,21 @@ def calculate_trade_values(
     # so <0.60 WAR pre-arb RPs retain realistic breakout dispersion while >=0.60 WAR RPs are bit-for-bit untouched.
     rp_low_mask = (role_codes == 2)[:, None] & (ref_war < 0.60)
     talent_mod = np.where(rp_low_mask, np.maximum(talent_mod, 0.42 + 0.58 * (0.60 / 1.4)), talent_mod)
+    yr_ref_idx = 1 if T > 1 else 0
     sp_mask_2d = (role_codes == 1)[:, None]
     rp_mask_2d = (role_codes == 2)[:, None]
-    rp_est_w = np.clip((np.maximum(ref_war, 0.0) - 0.35) / 0.13, 0.0, 1.0)
+    is_arb_rp_now = (role_codes == 2) & np.isin(
+        st_codes[:, yr_ref_idx], [_ST_ARB1, _ST_ARB2, _ST_ARB3, _ST_ARB4]
+    )
+    rp_est_w_pre = np.clip((np.maximum(ref_war, 0.0) - 0.35) / 0.13, 0.0, 1.0)
+    rp_est_w_arb = np.clip((np.maximum(ref_war, 0.0) - 0.22) / 0.15, 0.0, 1.0)
+    rp_est_w = np.where(is_arb_rp_now[:, None], rp_est_w_arb, rp_est_w_pre)
     rp_pt_eff = pt_full + rp_est_w * (np.maximum(pt_full, 0.85) - pt_full)
     rp_tmod_eff = talent_mod + rp_est_w * (np.maximum(talent_mod, 0.85) - talent_mod)
     pt_eff_sig = np.where(sp_mask_2d, np.maximum(pt_full, 0.72), np.where(rp_mask_2d, rp_pt_eff, pt_full))
     tmod_eff = np.where(sp_mask_2d, np.maximum(talent_mod, 0.82), np.where(rp_mask_2d, rp_tmod_eff, talent_mod))
     sigma_it = player_sigma[:, None] * pt_eff_sig * tmod_eff                                 # (N, T)
 
-    yr_ref_idx = 1 if T > 1 else 0
     proj_wecon_0 = np.maximum(0.0, ref_war[:, yr_ref_idx] + econ_delta[:, yr_ref_idx])
     peak3_gap_0 = np.maximum(0.0, peak_arr[:, 0] - proj_wecon_0)
 
@@ -1205,7 +1210,10 @@ def calculate_trade_values(
                         excess *= 0.85
                     base_up_rp = (0.38 + excess) if raw_up >= 0.38 else raw_up
                     base_dn_rp = float(np.clip(0.40 + 0.02 * max(0.0, sz), 0.36, 0.44))
-                    w_rp_i = float(np.clip((max(0.0, float(ref_war[i_rp, yr_ref_idx])) - 0.35) / 0.13, 0.0, 1.0))
+                    if is_arb_rp_now[i_rp]:
+                        w_rp_i = float(np.clip((max(0.0, float(ref_war[i_rp, yr_ref_idx])) - 0.22) / 0.15, 0.0, 1.0))
+                    else:
+                        w_rp_i = float(np.clip((max(0.0, float(ref_war[i_rp, yr_ref_idx])) - 0.35) / 0.13, 0.0, 1.0))
                     rp_sig_up[i_rp] = base_up_rp + w_rp_i * (max(0.55, base_up_rp) - base_up_rp)
                     rp_sig_dn[i_rp] = base_dn_rp + w_rp_i * (max(0.48, base_dn_rp) - base_dn_rp)
                 else:
@@ -2051,11 +2059,18 @@ def calculate_trade_values(
         is_current_or_graduated = (pinfo is not None) and (pinfo_yr >= current_year or is_graduated)
         has_ranked_pros = (
             is_current_or_graduated
-            and (float(pinfo.get("fv") or 0.0) >= 45.0 or pd.notna(pinfo.get("top_100")))
+            and (float(pinfo.get("fv") or 0.0) >= 40.0 or pd.notna(pinfo.get("top_100")))
         )
         # Symmetric impact threshold for unranked rookies (prevents AAAA batter-only FV 42.5 floor)
         unranked_2yr_thresh = 1.5 if role == "RP" else 2.5
-        if c_vol < cup_thresh and base_age_arr[i] <= 25.5 and proj_2yr_war >= 0.60:
+        max_blend_age = 27.5 if (c_vol < (130.0 if role == "Batter" else 50.0)) else 25.5
+        is_active_cup = (
+            (pinfo is not None)
+            and (pinfo_yr >= current_year)
+            and (float(pinfo.get("fv") or 0.0) >= 45.0)
+            and (c_vol < (100.0 if role == "Batter" else 50.0))
+        )
+        if c_vol < cup_thresh and base_age_arr[i] <= max_blend_age and (proj_2yr_war >= 0.60 or is_active_cup):
             eff_blend_vol = c_vol
             eff_fv = pinfo.get("fv") if pinfo is not None else None
             eff_top100 = pinfo.get("top_100") if pinfo is not None else None

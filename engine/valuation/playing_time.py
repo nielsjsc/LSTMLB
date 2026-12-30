@@ -403,9 +403,8 @@ def _estimate_ip_ceiling(
     pitcher = pitcher_all[pitcher_all["IP"] >= MIN_IP_THRESHOLD]
 
     if role == "SP":
-        # Credit trailing-season upper-minors (AAA/AA/A+) workload ONLY for debut-season
-        # low-sample MLB starters (pit_debut_yr >= max_hist_yr), never for post-debut
-        # AAA-demoted starters (e.g. Joe Boyle, Colton Gordon, Jordan Wicks).
+        career_mlb_gs = career_max_gs
+        ramp_yrs = max(0, int(projection_year) - int(max_hist_yr) - 1)
         max_yr_milb_ip = 0.0
         try:
             from engine.projections.milb_translations import get_milb_upper_ip
@@ -413,20 +412,15 @@ def _estimate_ip_ceiling(
         except Exception:
             max_yr_milb_ip = 0.0
 
-        if career_ip < 150.0 and (pitcher_all.empty or pit_debut_yr >= max_hist_yr):
-            if max_yr_milb_ip >= 20.0:
-                est_milb_gs = int(round(max_yr_milb_ip / 5.0))
-                career_max_gs = min(28, career_max_gs + est_milb_gs)
-
-        # Unpedigreed fringe starters (FIP > 4.40, < 18 career max GS) don't automatically ramp to 32 GS
-        if not has_pedigree and career_max_gs < 18 and proj_fip > 4.40:
+        # Unpedigreed fringe starters (FIP > 4.40, < 18 career MLB max GS) don't automatically ramp to 32 GS
+        if not has_pedigree and career_mlb_gs < 18 and proj_fip > 4.40:
             ramp = 1 if proj_fip <= 4.60 else 0
             esc = 4 if proj_fip <= 4.60 else 2
-            projected_starts = min(22, max(career_max_gs, 10) + esc + ramp * yr_offset)
+            projected_starts = min(22, max(career_mlb_gs, 10) + esc + ramp * ramp_yrs)
         else:
             projected_starts = min(
                 FULL_SEASON_STARTS_SP,
-                max(career_max_gs, 12) + STARTS_ESCALATION + STARTS_ANNUAL_RAMP * yr_offset,
+                max(career_mlb_gs, 12) + STARTS_ESCALATION + STARTS_ANNUAL_RAMP * ramp_yrs,
             )
 
         if pitcher.empty:
@@ -454,10 +448,27 @@ def _estimate_ip_ceiling(
 
             ceiling = ip_per_gs * projected_starts
 
-        # Skill modulation for sub-replacement / #6-#7 depth starters
-        if not has_pedigree and career_max_gs < 22 and proj_fip > 4.35:
+        # Skill modulation for sub-replacement / #6-#7 depth starters (strictly on true MLB starts)
+        if not has_pedigree and career_mlb_gs < 22 and proj_fip > 4.35:
             skill_mult = float(np.clip(1.0 - (proj_fip - 4.35) * 0.65, 0.50, 1.0))
             ceiling *= skill_mult
+
+        # Smooth low-MLB-IP SP workload cap (career_ip < 150.0), mirroring batter rookie_cap:
+        # prevents 12-74 IP rookie/depth SPs from jumping straight to 150-176 IP while leaving
+        # established >= 150 IP starters 100% untouched.
+        if career_ip < 150.0:
+            fv_num = float(fv) if fv is not None else 40.0
+            fv_scale = float(np.clip((fv_num - 40.0) / 20.0, 0.0, 1.0))
+            fip_scale = float(np.clip((4.65 - proj_fip) / 0.95, 0.0, 1.0))
+            yr_ramp = 18.0 if (has_pedigree or proj_fip <= 4.35) else 10.0
+            sp_rookie_cap = (
+                72.0
+                + 28.0 * fip_scale
+                + 22.0 * fv_scale
+                + 0.36 * career_ip
+                + yr_ramp * ramp_yrs
+            )
+            ceiling = min(ceiling, sp_rookie_cap)
 
         # Two-way pitcher workload cap (primary hitters with >= 200 PA in trailing 2 seasons
         # pitch on a managed / 6-man schedule rather than a full 32-GS starter workload).
@@ -818,11 +829,19 @@ def _ip_to_gs_g(
         return 0, 0
     ip_rp = ip_per_g_rp if (ip_per_g_rp is not None and ip_per_g_rp > 0) else LG_IP_PER_G_RP
     gs_r = float(np.clip(gs_rate, 0.0, 1.0))
-    if gs_r >= 0.5:
-        gs = min(round(ip / LG_IP_PER_GS * gs_r), FULL_SEASON_STARTS_SP)
-        rem_ip = max(0.0, ip - gs * LG_IP_PER_GS)
-        relief_g = round(rem_ip / ip_rp) if gs_r < 1.0 else 0
-        g = gs + relief_g
+    if gs_r >= 0.75:
+        # Primary starter: snap cleanly to pure starts (no phantom relief appearances)
+        gs = min(round(ip / LG_IP_PER_GS), 33)
+        g = gs
+    elif gs_r >= 0.50:
+        # True SP/RP hybrid: partition IP jointly instead of dumping leftover starter IP into ip_rp
+        avg_ip_per_g = gs_r * LG_IP_PER_GS + (1.0 - gs_r) * ip_rp
+        g = min(round(ip / max(avg_ip_per_g, 1.0)), 60)
+        gs = min(round(g * gs_r), FULL_SEASON_STARTS_SP)
+        relief_g = min(max(0, g - gs), 12)
+        if g - gs > 12:
+            gs = min(round(max(0.0, ip - relief_g * ip_rp) / LG_IP_PER_GS), FULL_SEASON_STARTS_SP)
+        g = max(gs + relief_g, gs)
     elif gs_r > 0.0:
         # Swingman / opener-hybrid: partition IP across starter apps (~4.5 IP/GS) and relief apps (~ip_rp)
         # so GS and G remain physically bounded instead of dividing SP-scale IP by 1.05 IP/G.

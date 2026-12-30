@@ -825,8 +825,8 @@ class MonteCarloConfig:
     # their pre-debut scouting distribution (w_MLB = clip(c_vol / thresh, 0.0, 1.0))
     ROOKIE_PROSPECT_BLEND_VOLUME = {
         "Batter": 600.0,   # Career MLB PA (includes signed rookies via gross-PV production anchor)
-        "SP": 90.0,        # Career MLB IP (untouched)
-        "RP": 40.0,        # Career MLB IP (untouched)
+        "SP": 160.0,       # Career MLB IP (~1 full starter season, matching 600 PA for batters)
+        "RP": 40.0,        # Career MLB IP
     }
 
     # Default buyout cost as a fraction of option salary when buyout is unspecified
