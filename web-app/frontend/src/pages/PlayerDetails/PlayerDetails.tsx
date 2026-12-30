@@ -1307,8 +1307,8 @@ const PlayerDetails: React.FC = () => {
     showContractBreakdown && { id: 'sec-contract', label: 'Valuation' },
     player.isProspectOnly && player.prospectData && { id: 'sec-milb', label: 'Scouting' },
     hasProspectMilbStats && { id: 'sec-milb-stats', label: 'MiLB Stats' },
-    hasProjectionsBlock && { id: 'sec-projections', label: 'Projections' },
     hasStatsBlock && { id: 'sec-stats', label: 'Stats' },
+    hasProjectionsBlock && { id: 'sec-projections', label: 'Projections' },
     tradeHistory.length > 0 && { id: 'sec-trajectory', label: 'Chart' },
     hasFielding && (historicalFielding.length > 0 || projectedFielding.length > 0) && {
       id: 'sec-fielding',
@@ -1869,43 +1869,7 @@ const PlayerDetails: React.FC = () => {
           </div>
         )}
 
-        {/* 2. Multi-Year Projections (Open by Default, Ordered by Primary Workload) */}
-        {hasProjectionsBlock && (
-          <div id="sec-projections" className="scroll-mt-16 md:scroll-mt-28 space-y-5">
-            {(() => {
-              const batProj =
-                hasCurrentHitting && projectedHitting.length > 0 ? (
-                  <CollapsibleSection
-                    key="proj-bat"
-                    title="Multi-Year Batting Projections"
-                    subtitle={`${projectedHitting[0]?.year}–${projectedHitting[projectedHitting.length - 1]?.year}`}
-                    defaultOpen={hittingDefaultOpen}
-                  >
-                    <CombinedHittingTable data={projectedHitting} hideXStats />
-                  </CollapsibleSection>
-                ) : null;
-              const pitProj =
-                hasCurrentPitching && projectedPitching.length > 0 ? (
-                  <CollapsibleSection
-                    key="proj-pit"
-                    title="Multi-Year Pitching Projections"
-                    subtitle={`${projectedPitching[0]?.year}–${projectedPitching[projectedPitching.length - 1]?.year}`}
-                    defaultOpen
-                  >
-                    <CombinedPitchingTable
-                      data={projectedPitching}
-                      hideXStats
-                      defaultSortDirection="asc"
-                      isSecondaryTwoWay={hasBattingBlock && !pitchingFirst}
-                    />
-                  </CollapsibleSection>
-                ) : null;
-              return pitchingFirst ? [pitProj, batProj] : [batProj, pitProj];
-            })()}
-          </div>
-        )}
-
-        {/* 3. Career MLB Statistics (Open by Default, Ordered by Primary Workload) */}
+        {/* 2. Career MLB Statistics (Open by Default, Ordered by Primary Workload) */}
         {hasStatsBlock && (
           <div id="sec-stats" className="scroll-mt-16 md:scroll-mt-28 space-y-5">
             {(() => {
@@ -1942,6 +1906,42 @@ const PlayerDetails: React.FC = () => {
                   </CollapsibleSection>
                 ) : null;
               return pitchingFirst ? [pitHist, batHist] : [batHist, pitHist];
+            })()}
+          </div>
+        )}
+
+        {/* 3. Multi-Year Projections (Open by Default, Ordered by Primary Workload) */}
+        {hasProjectionsBlock && (
+          <div id="sec-projections" className="scroll-mt-16 md:scroll-mt-28 space-y-5">
+            {(() => {
+              const batProj =
+                hasCurrentHitting && projectedHitting.length > 0 ? (
+                  <CollapsibleSection
+                    key="proj-bat"
+                    title="Multi-Year Batting Projections"
+                    subtitle={`${projectedHitting[0]?.year}–${projectedHitting[projectedHitting.length - 1]?.year}`}
+                    defaultOpen={hittingDefaultOpen}
+                  >
+                    <CombinedHittingTable data={projectedHitting} hideXStats />
+                  </CollapsibleSection>
+                ) : null;
+              const pitProj =
+                hasCurrentPitching && projectedPitching.length > 0 ? (
+                  <CollapsibleSection
+                    key="proj-pit"
+                    title="Multi-Year Pitching Projections"
+                    subtitle={`${projectedPitching[0]?.year}–${projectedPitching[projectedPitching.length - 1]?.year}`}
+                    defaultOpen
+                  >
+                    <CombinedPitchingTable
+                      data={projectedPitching}
+                      hideXStats
+                      defaultSortDirection="asc"
+                      isSecondaryTwoWay={hasBattingBlock && !pitchingFirst}
+                    />
+                  </CollapsibleSection>
+                ) : null;
+              return pitchingFirst ? [pitProj, batProj] : [batProj, pitProj];
             })()}
           </div>
         )}
