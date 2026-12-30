@@ -157,6 +157,14 @@ const InfoTooltip: React.FC<InfoTooltipProps> = ({
   const triggerRef = useRef<HTMLSpanElement>(null);
 
   const show = useCallback(() => {
+    // Hover-only on pointer/hover-capable devices; touch users use the Glossary sheet.
+    if (
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      !window.matchMedia('(hover: hover)').matches
+    ) {
+      return;
+    }
     const el = triggerRef.current;
     if (!el) return;
     const rect = el.getBoundingClientRect();

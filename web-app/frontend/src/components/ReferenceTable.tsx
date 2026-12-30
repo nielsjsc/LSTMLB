@@ -107,7 +107,7 @@ function ReferenceTable<T>({
         >
           <table
             className={`w-full border-separate border-spacing-0 text-[12px] ${
-              compactDesktop ? 'md:text-[12px]' : 'md:text-[13px]'
+              compactDesktop ? 'md:text-[11.5px]' : 'md:text-[12px]'
             } tabular-nums`}
           >
             <thead>
@@ -119,7 +119,7 @@ function ReferenceTable<T>({
                   className={`sticky left-0 z-20 bg-slate-100 border-t-2 border-navy-700 border-b border-slate-300 px-1.5 ${
                     compactDesktop
                       ? 'md:px-2 py-1.5 md:py-1.5 text-[10.5px] md:text-[10.5px]'
-                      : 'md:px-2.5 py-1.5 md:py-2 text-[10.5px] md:text-[11px]'
+                      : 'md:px-2 py-1.5 md:py-1.5 text-[10.5px] md:text-[10.5px]'
                   } text-left font-semibold uppercase tracking-wider text-slate-600 whitespace-nowrap select-none ${frozenMaxWidthClass} ${
                     frozenSortKey && onSort ? 'cursor-pointer hover:text-navy-700' : ''
                   } ${
@@ -152,7 +152,7 @@ function ReferenceTable<T>({
                       className={`bg-slate-100 border-t-2 border-navy-700 border-b border-slate-300 px-2 ${
                         compactDesktop
                           ? 'md:px-1.5 py-1.5 md:py-1.5 text-[10.5px] md:text-[10.5px]'
-                          : 'md:px-2.5 py-1.5 md:py-2 text-[10.5px] md:text-[11px]'
+                          : 'md:px-2 py-1.5 md:py-1.5 text-[10.5px] md:text-[10.5px]'
                       } font-semibold uppercase tracking-wider whitespace-nowrap select-none ${alignCls} ${visCls} ${
                         isActive ? 'text-navy-700' : 'text-slate-600'
                       } ${sortable ? 'cursor-pointer hover:text-navy-700' : ''} ${
@@ -191,7 +191,7 @@ function ReferenceTable<T>({
                       {/* Frozen Left Data Cell */}
                       <td
                         className={`sticky left-0 z-10 ${rowBg} border-b border-slate-200/90 px-1.5 ${
-                          compactDesktop ? 'md:px-2 py-1 md:py-1' : 'md:px-2.5 py-1 md:py-1.5'
+                          compactDesktop ? 'md:px-2 py-1 md:py-1' : 'md:px-2 py-1 md:py-1'
                         } align-middle ${frozenMaxWidthClass} ${
                           scrolledLeft
                             ? 'border-r border-slate-300 shadow-[2px_0_4px_rgba(15,23,42,0.06)]'
@@ -200,15 +200,15 @@ function ReferenceTable<T>({
                       >
                         <div className="flex items-baseline gap-0.5 md:gap-1.5 min-w-0 leading-tight">
                           {frozen.rank !== undefined && frozen.rank !== null && frozen.rank !== '' && (
-                            <span className="text-[10px] md:text-[11px] font-mono text-slate-400 shrink-0 min-w-[12px] md:min-w-[18px]">
+                            <span className="text-[10px] md:text-[10.5px] font-mono text-slate-400 shrink-0 min-w-[12px] md:min-w-[18px]">
                               {frozen.rank}
                             </span>
                           )}
                           <Link
                             to={frozen.to}
                             onClick={onRowLinkClick ? () => onRowLinkClick(row) : undefined}
-                            className={`text-[12.5px] ${
-                              compactDesktop ? 'md:text-[12px]' : 'md:text-[13px]'
+                            className={`text-[13px] ${
+                              compactDesktop ? 'md:text-[11.5px]' : 'md:text-[12px]'
                             } font-semibold text-navy-700 hover:underline truncate`}
                           >
                             {frozen.name}
@@ -216,7 +216,7 @@ function ReferenceTable<T>({
                         </div>
                         {frozen.meta && (
                           <div
-                            className={`text-[10px] text-slate-500 leading-tight truncate mt-0.5 pl-[14px] ${
+                            className={`text-[10.5px] text-slate-500 leading-tight truncate mt-0.5 pl-[14px] ${
                               shouldHideMetaDesktop ? 'md:hidden' : ''
                             }`}
                           >
@@ -237,7 +237,7 @@ function ReferenceTable<T>({
                           <td
                             key={col.key}
                             className={`border-b border-slate-200/90 px-2 ${
-                              compactDesktop ? 'md:px-1.5 py-1 md:py-1' : 'md:px-2.5 py-1 md:py-1.5'
+                              compactDesktop ? 'md:px-1.5 py-1 md:py-1' : 'md:px-2 py-1 md:py-1'
                             } align-middle whitespace-nowrap ${alignCls} ${visCls} ${
                               col.cellClassName || ''
                             }`}

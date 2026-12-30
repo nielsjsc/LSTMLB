@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { useParams, Link, useNavigate } from 'react-router-dom';
+import { useParams, useNavigate } from 'react-router-dom';
 import {
   getPlayerDetails,
   getTradeValueHistory,
@@ -31,15 +31,15 @@ import {
 import { getTeamColors, getTeamName } from '../../utils/teamColors';
 import TradeValueChart from '../../components/TradeValueChart';
 import TransactionHistory from '../../components/TransactionHistory';
-import PlayerBioSection from '../../components/PlayerBioSection';
 import PlayerTradeHistory from '../../components/PlayerTradeHistory';
 import PlayerCompareModal from '../../components/PlayerCompareModal';
 import InfoTooltip from '../../components/InfoTooltip';
-import TeamLogo from '../../components/TeamLogo';
 import MiLBStatsTable from '../../components/MiLBStatsTable';
 import TableSkeleton from '../../components/TableSkeleton';
 import { trackEvent } from '../../utils/analytics';
 import { downloadCsv } from '../../utils/csvExport';
+import PlayerHero from './components/PlayerHero';
+import MonteCarloPanel from './components/MonteCarloPanel';
 
 // ─── Formatters ──────────────────────────────────────────────
 const fmt = {
@@ -74,29 +74,6 @@ const shortStatusLabel = (status: string | null | undefined): string => {
   return s.length > 8 ? s.slice(0, 7) : s;
 };
 
-const MLB_HEADSHOT_URL = (mlbId: number) =>
-  `https://img.mlbstatic.com/mlb-photos/image/upload/w_213,q_auto:best,f_auto/v1/people/${mlbId}/headshot/67/current`;
-
-const PlayerHeadshot: React.FC<{ mlbId: number | null; name: string }> = ({
-  mlbId,
-  name,
-}) => {
-  const [imgError, setImgError] = useState(false);
-
-  if (!mlbId || imgError) return null;
-
-  return (
-    <div className="relative w-16 sm:w-20 aspect-[79/119] rounded-sm overflow-hidden shrink-0 border border-slate-200 bg-white">
-      <img
-        src={MLB_HEADSHOT_URL(mlbId)}
-        alt={name}
-        className="w-full h-full object-cover object-top"
-        onError={() => setImgError(true)}
-      />
-    </div>
-  );
-};
-
 // ─── Contract Control Schedule + Year-by-Year Valuation ──────
 const ContractValuationSection: React.FC<{
   currentYear: number;
@@ -116,6 +93,9 @@ const ContractValuationSection: React.FC<{
   faLatest,
   yearsControl,
   tradeValue,
+  tradeValueP10,
+  tradeValueP50,
+  tradeValueP90,
   prospectAdj,
   projections,
 }) => {
@@ -238,9 +218,6 @@ const ContractValuationSection: React.FC<{
     };
   }, [primaryRows, tailRows]);
 
-  const prosAdjVal = prospectAdj ?? 0;
-  const hasProspectBlend = Math.abs(prosAdjVal) >= 50_000;
-
   const faProbableProj = faProbable ? projections.find((p) => p.year === faProbable) : undefined;
   const faProbableStatus = (faProbableProj?.status || '').toLowerCase();
   const hasEarlyOptOut =
@@ -255,13 +232,32 @@ const ContractValuationSection: React.FC<{
     !hasEarlyOptOut &&
     faProbableStatus.includes('option');
 
+  const [showAllCols, setShowAllCols] = useState(false);
+  const mobileSecCol = showAllCols ? '' : 'hidden sm:table-cell';
+
   return (
-    <div className="space-y-3">
-      {/* Side-by-side Contract Schedule + Compact Trade Value Waterfall */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-        {/* Left: Visual Schedule Strip */}
-        <div className={primaryRows.length > 0 && totals.hasBreakdown && tradeValue != null ? 'lg:col-span-7' : 'lg:col-span-12'}>
-          <div className="flex flex-wrap justify-between items-baseline gap-2 mb-1.5">
+    <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+      {/* Monte Carlo Distribution + Value Bridge: Top above-the-fold on mobile (order-1), right column on desktop (lg:order-2) */}
+      {tradeValue != null && (
+        <div className="order-1 lg:order-2 lg:col-span-5">
+          <MonteCarloPanel
+            tradeValue={tradeValue}
+            p10={tradeValueP10}
+            p50={tradeValueP50}
+            p90={tradeValueP90}
+            totalEffProd={totals.totalEffProd}
+            totalEffSal={totals.totalEffSal}
+            prospectAdj={prospectAdj}
+            hasBreakdown={totals.hasBreakdown}
+            yearsControl={yrsCtrl}
+          />
+        </div>
+      )}
+
+      {/* Left Column on Desktop (lg:col-span-7): Contract Schedule + Year-by-Year Valuation Table */}
+      <div className={`order-2 lg:order-1 space-y-2.5 min-w-0 ${tradeValue != null ? 'lg:col-span-7' : 'lg:col-span-12'}`}>
+        <div>
+          <div className="flex flex-wrap justify-between items-center gap-2 mb-1.5">
             <span className="text-xs font-semibold text-slate-700 tabular-nums">
               {yrsCtrl > 0
                 ? hasEarlyOptOut
@@ -273,19 +269,30 @@ const ContractValuationSection: React.FC<{
                     }`
                 : 'Free Agent'}
             </span>
-            <div className="hidden md:flex items-center gap-2.5 text-[10px] text-slate-500">
-              <span className="inline-flex items-center gap-1">
-                <span className="w-2 h-2 rounded-xs bg-navy-700 inline-block" />
-                Controlled
-              </span>
-              <span className="inline-flex items-center gap-1">
-                <span className="w-2 h-2 rounded-xs bg-slate-100 border border-dashed border-slate-500 inline-block" />
-                Option
-              </span>
-              <span className="inline-flex items-center gap-1">
-                <span className="w-2 h-2 rounded-xs bg-amber-100 border border-amber-400 inline-block" />
-                FA
-              </span>
+            <div className="flex items-center gap-2">
+              {primaryRows.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setShowAllCols((v) => !v)}
+                  className="sm:hidden min-h-[36px] px-2.5 rounded-sm border border-slate-300 bg-white text-[12px] font-medium text-slate-700 hover:bg-slate-50"
+                >
+                  {showAllCols ? 'Compact view' : 'All columns'}
+                </button>
+              )}
+              <div className="hidden md:flex items-center gap-2.5 text-[10px] text-slate-500">
+                <span className="inline-flex items-center gap-1">
+                  <span className="w-2 h-2 rounded-xs bg-navy-700 inline-block" />
+                  Controlled
+                </span>
+                <span className="inline-flex items-center gap-1">
+                  <span className="w-2 h-2 rounded-xs bg-slate-100 border border-dashed border-slate-500 inline-block" />
+                  Option
+                </span>
+                <span className="inline-flex items-center gap-1">
+                  <span className="w-2 h-2 rounded-xs bg-amber-100 border border-amber-400 inline-block" />
+                  FA
+                </span>
+              </div>
             </div>
           </div>
 
@@ -361,45 +368,44 @@ const ContractValuationSection: React.FC<{
             />
           </div>
         </div>
-      </div>
 
-      {/* Open Year-by-Year Control Valuation Table (Safari-Safe Frozen Year Column) */}
+      {/* Open Year-by-Year Control Valuation Table (Mobile shows Year | Status | WAR | Net $ without scroll; toggle for All columns) */}
       {primaryRows.length > 0 && (
         <div className="relative">
           <div className="overflow-x-auto bg-white">
-            <table className="min-w-full border-separate border-spacing-0 text-[12px] tabular-nums">
+            <table className="min-w-full border-separate border-spacing-0 text-[12px] md:text-[11.5px] tabular-nums">
               <thead>
-                <tr className="bg-slate-100 text-[10.5px] uppercase tracking-wider text-slate-600">
-                  <th className="sticky left-0 z-20 bg-slate-100 border-b border-slate-300 border-r border-slate-200 px-2 py-1.5 text-left font-semibold whitespace-nowrap">
+                <tr className="bg-slate-100 text-[10.5px] md:text-[10px] uppercase tracking-wider text-slate-600">
+                  <th className="sticky left-0 z-20 min-w-[54px] bg-slate-100 border-b border-slate-300 border-r border-slate-200 px-1.5 py-1.5 text-left font-semibold whitespace-nowrap">
                     Year
                   </th>
-                  <th className="border-b border-slate-300 px-2 py-1.5 text-right font-semibold whitespace-nowrap">
+                  <th className={`${mobileSecCol} border-b border-slate-300 px-1.5 py-1.5 text-right font-semibold whitespace-nowrap`}>
                     Age
                   </th>
-                  <th className="border-b border-slate-300 px-2 py-1.5 text-left font-semibold whitespace-nowrap">
+                  <th className="border-b border-slate-300 px-1.5 py-1.5 text-left font-semibold whitespace-nowrap">
                     Status
                   </th>
-                  <th className="border-b border-slate-300 px-2 py-1.5 text-right font-semibold whitespace-nowrap">
+                  <th className="border-b border-slate-300 px-1.5 py-1.5 text-right font-semibold whitespace-nowrap">
                     WAR
                   </th>
                   {totals.hasBreakdown && (
                     <>
-                      <th className="border-b border-slate-300 px-2 py-1.5 text-right font-semibold whitespace-nowrap">
+                      <th className={`${mobileSecCol} border-b border-slate-300 px-1.5 py-1.5 text-right font-semibold whitespace-nowrap`}>
                         <InfoTooltip term="raw_production_value">Proj $</InfoTooltip>
                       </th>
-                      <th className="border-b border-slate-300 px-2 py-1.5 text-right font-semibold whitespace-nowrap">
+                      <th className={`${mobileSecCol} border-b border-slate-300 px-1.5 py-1.5 text-right font-semibold whitespace-nowrap`}>
                         <InfoTooltip term="tv_discount_adj">Disc/Risk</InfoTooltip>
                       </th>
                     </>
                   )}
-                  <th className="border-b border-slate-300 px-2 py-1.5 text-right font-semibold whitespace-nowrap">
-                    <InfoTooltip term="production_value">Adj $</InfoTooltip>
+                  <th className={`${mobileSecCol} border-b border-slate-300 px-1.5 py-1.5 text-right font-semibold whitespace-nowrap`}>
+                    <InfoTooltip term="production_value">Prod $</InfoTooltip>
                   </th>
-                  <th className="border-b border-slate-300 px-2 py-1.5 text-right font-semibold whitespace-nowrap">
+                  <th className={`${mobileSecCol} border-b border-slate-300 px-1.5 py-1.5 text-right font-semibold whitespace-nowrap`}>
                     <InfoTooltip term="salary_cost">Sal $</InfoTooltip>
                   </th>
-                  <th className="border-b border-slate-300 px-2 py-1.5 text-right font-semibold whitespace-nowrap">
-                    <InfoTooltip term="annual_surplus">Net $</InfoTooltip>
+                  <th className="border-b border-slate-300 px-1.5 py-1.5 text-right font-semibold whitespace-nowrap">
+                    <InfoTooltip term="annual_surplus">Surp $</InfoTooltip>
                   </th>
                 </tr>
               </thead>
@@ -421,45 +427,45 @@ const ContractValuationSection: React.FC<{
                   return (
                     <tr key={row.year} className={`${rowBg} hover:bg-slate-100/70 transition-colors`}>
                       <td
-                        className={`sticky left-0 z-10 ${rowBg} border-b border-slate-200/90 border-r border-slate-200 px-2 py-1 font-semibold text-slate-900 whitespace-nowrap`}
+                        className={`sticky left-0 z-10 min-w-[54px] ${rowBg} border-b border-slate-200/90 border-r border-slate-200 px-1.5 py-1 font-semibold text-slate-900 whitespace-nowrap`}
                       >
                         {row.year}
                       </td>
-                      <td className="border-b border-slate-200/90 px-2 py-1 text-right text-slate-600 whitespace-nowrap">
+                      <td className={`${mobileSecCol} border-b border-slate-200/90 px-1.5 py-1 text-right text-slate-600 whitespace-nowrap`}>
                         {row.age ? Math.round(row.age) : '—'}
                       </td>
-                      <td className="border-b border-slate-200/90 px-2 py-1 text-slate-600 font-mono text-[11px] whitespace-nowrap">
+                      <td className="border-b border-slate-200/90 px-1.5 py-1 text-slate-600 whitespace-nowrap">
                         {row.status || '—'}
                         {alivePct != null && (
                           <span
-                            className="ml-1 text-[10px] text-slate-400"
+                            className={`${mobileSecCol} ml-1 text-[10px] text-slate-400`}
                             title={`Club control probability in ${row.year}: ${alivePct}%`}
                           >
                             ({alivePct}%)
                           </span>
                         )}
                       </td>
-                      <td className="border-b border-slate-200/90 px-2 py-1 text-right font-semibold text-slate-900 whitespace-nowrap">
+                      <td className="border-b border-slate-200/90 px-1.5 py-1 text-right font-semibold text-slate-900 whitespace-nowrap">
                         {rowWar.toFixed(1)}
                       </td>
                       {totals.hasBreakdown && (
                         <>
-                          <td className="border-b border-slate-200/90 px-2 py-1 text-right font-mono text-slate-600 whitespace-nowrap">
+                          <td className={`${mobileSecCol} border-b border-slate-200/90 px-1.5 py-1 text-right text-slate-600 whitespace-nowrap`}>
                             {fmt.dollar(v?.raw_production_value ?? v?.production_value)}
                           </td>
                           <td
-                            className="border-b border-slate-200/90 px-2 py-1 text-right font-mono text-slate-500 whitespace-nowrap"
+                            className={`${mobileSecCol} border-b border-slate-200/90 px-1.5 py-1 text-right text-slate-500 whitespace-nowrap`}
                             title={`Future-Year Discounting: ${fmt.dollar(v?.tv_discount_adj ?? 0, true)} · Risk & Options: ${fmt.dollar((v?.tv_risk_adj ?? 0) + (v?.tv_variance_opt_adj ?? 0), true)}`}
                           >
                             {Math.abs(pvAndRisk) >= 50_000 ? fmt.dollar(pvAndRisk, true) : '—'}
                           </td>
                         </>
                       )}
-                      <td className="border-b border-slate-200/90 px-2 py-1 text-right font-mono font-medium text-slate-800 whitespace-nowrap">
+                      <td className={`${mobileSecCol} border-b border-slate-200/90 px-1.5 py-1 text-right font-medium text-slate-800 whitespace-nowrap`}>
                         {fmt.dollar(v?.production_value)}
                       </td>
                       <td
-                        className="border-b border-slate-200/90 px-2 py-1 text-right font-mono text-slate-600 whitespace-nowrap"
+                        className={`${mobileSecCol} border-b border-slate-200/90 px-1.5 py-1 text-right text-slate-600 whitespace-nowrap`}
                         title={
                           nomSal != null && Math.abs(nomSal - (v?.salary_cost ?? 0)) >= 50_000
                             ? `Scheduled salary: ${fmt.dollar(nomSal)}`
@@ -469,7 +475,7 @@ const ContractValuationSection: React.FC<{
                         {fmt.dollar(v?.salary_cost)}
                       </td>
                       <td
-                        className={`border-b border-slate-200/90 px-2 py-1 text-right font-mono font-semibold whitespace-nowrap ${
+                        className={`border-b border-slate-200/90 px-1.5 py-1 text-right font-semibold whitespace-nowrap ${
                           surp >= 0 ? 'text-gain' : 'text-loss'
                         }`}
                       >
@@ -481,27 +487,28 @@ const ContractValuationSection: React.FC<{
                 {tailRows.length > 0 && Math.abs(totals.tailSurp) >= 50_000 && (
                   <tr className="bg-amber-50/40 text-slate-600">
                     <td
-                      colSpan={3}
-                      className="border-b border-slate-200/90 px-2 py-1 text-[11px] font-medium whitespace-nowrap"
+                      colSpan={2}
+                      className="border-b border-slate-200/90 px-1.5 py-1 text-[11px] font-medium whitespace-nowrap"
                     >
                       Option / Opt-Out Tail ({tailRows[0].year}
                       {tailRows.length > 1 ? `–${tailRows[tailRows.length - 1].year}` : ''})
                     </td>
-                    <td className="border-b border-slate-200/90 px-2 py-1 text-right whitespace-nowrap">—</td>
+                    <td className={`${mobileSecCol} border-b border-slate-200/90 px-1.5 py-1 text-right whitespace-nowrap`}>—</td>
+                    <td className="border-b border-slate-200/90 px-1.5 py-1 text-right whitespace-nowrap">—</td>
                     {totals.hasBreakdown && (
                       <>
-                        <td className="border-b border-slate-200/90 px-2 py-1 text-right whitespace-nowrap">—</td>
-                        <td className="border-b border-slate-200/90 px-2 py-1 text-right whitespace-nowrap">—</td>
+                        <td className={`${mobileSecCol} border-b border-slate-200/90 px-1.5 py-1 text-right whitespace-nowrap`}>—</td>
+                        <td className={`${mobileSecCol} border-b border-slate-200/90 px-1.5 py-1 text-right whitespace-nowrap`}>—</td>
                       </>
                     )}
-                    <td className="border-b border-slate-200/90 px-2 py-1 text-right font-mono whitespace-nowrap">
+                    <td className={`${mobileSecCol} border-b border-slate-200/90 px-1.5 py-1 text-right whitespace-nowrap`}>
                       {fmt.dollar(totals.tailProd)}
                     </td>
-                    <td className="border-b border-slate-200/90 px-2 py-1 text-right font-mono whitespace-nowrap">
+                    <td className={`${mobileSecCol} border-b border-slate-200/90 px-1.5 py-1 text-right whitespace-nowrap`}>
                       {fmt.dollar(totals.tailSal)}
                     </td>
                     <td
-                      className={`border-b border-slate-200/90 px-2 py-1 text-right font-mono font-semibold whitespace-nowrap ${
+                      className={`border-b border-slate-200/90 px-1.5 py-1 text-right font-semibold whitespace-nowrap ${
                         totals.tailSurp >= 0 ? 'text-gain' : 'text-loss'
                       }`}
                     >
@@ -513,29 +520,30 @@ const ContractValuationSection: React.FC<{
               <tfoot>
                 <tr className="bg-slate-100 font-bold text-slate-900 tabular-nums">
                   <td
-                    colSpan={3}
-                    className="border-t border-slate-300 border-b border-slate-300 px-2 py-1.5 text-[11px] uppercase tracking-wider text-slate-700 whitespace-nowrap"
+                    colSpan={2}
+                    className="border-t border-slate-300 border-b border-slate-300 px-1.5 py-1.5 text-[10.5px] uppercase tracking-wider text-slate-700 whitespace-nowrap"
                   >
                     Control Total ({yrsCtrl}y)
                   </td>
-                  <td className="border-t border-slate-300 border-b border-slate-300 px-2 py-1.5 text-right whitespace-nowrap">
+                  <td className={`${mobileSecCol} border-t border-slate-300 border-b border-slate-300 px-1.5 py-1.5`} />
+                  <td className="border-t border-slate-300 border-b border-slate-300 px-1.5 py-1.5 text-right whitespace-nowrap">
                     {totals.war.toFixed(1)}
                   </td>
                   {totals.hasBreakdown && (
                     <>
-                      <td className="border-t border-slate-300 border-b border-slate-300 px-2 py-1.5 text-right font-mono whitespace-nowrap">
+                      <td className={`${mobileSecCol} border-t border-slate-300 border-b border-slate-300 px-1.5 py-1.5 text-right whitespace-nowrap`}>
                         {fmt.dollar(totals.rawProd)}
                       </td>
-                      <td className="border-t border-slate-300 border-b border-slate-300 px-2 py-1.5 text-right font-mono text-slate-600 whitespace-nowrap">
+                      <td className={`${mobileSecCol} border-t border-slate-300 border-b border-slate-300 px-1.5 py-1.5 text-right text-slate-600 whitespace-nowrap`}>
                         {fmt.dollar(totals.varOptAdj + totals.discAdj + totals.riskAdj, true)}
                       </td>
                     </>
                   )}
-                  <td className="border-t border-slate-300 border-b border-slate-300 px-2 py-1.5 text-right font-mono whitespace-nowrap">
+                  <td className={`${mobileSecCol} border-t border-slate-300 border-b border-slate-300 px-1.5 py-1.5 text-right whitespace-nowrap`}>
                     {fmt.dollar(totals.totalEffProd)}
                   </td>
                   <td
-                    className="border-t border-slate-300 border-b border-slate-300 px-2 py-1.5 text-right font-mono whitespace-nowrap"
+                    className={`${mobileSecCol} border-t border-slate-300 border-b border-slate-300 px-1.5 py-1.5 text-right whitespace-nowrap`}
                     title={
                       Math.abs(totals.rawSal - totals.totalEffSal) >= 50_000
                         ? `Scheduled salary (${yrsCtrl}y): ${fmt.dollar(totals.rawSal)}`
@@ -545,65 +553,25 @@ const ContractValuationSection: React.FC<{
                     {fmt.dollar(totals.totalEffSal)}
                   </td>
                   <td
-                    className={`border-t border-slate-300 border-b border-slate-300 px-2 py-1.5 text-right font-mono whitespace-nowrap ${
+                    className={`border-t border-slate-300 border-b border-slate-300 px-1.5 py-1.5 text-right whitespace-nowrap ${
                       totals.totalSurp >= 0 ? 'text-gain' : 'text-loss'
                     }`}
                   >
                     {fmt.dollar(totals.totalSurp, true)}
                   </td>
                 </tr>
-                {hasProspectBlend && tradeValue != null && (
-                  <>
-                    <tr className="bg-white text-slate-600 tabular-nums">
-                      <td
-                        colSpan={totals.hasBreakdown ? 8 : 6}
-                        className="border-b border-slate-200 px-2 py-1 text-[11px] font-medium whitespace-nowrap"
-                      >
-                        <InfoTooltip term="tv_prospect_adj">Prospect Value Blend</InfoTooltip>
-                      </td>
-                      <td className="border-b border-slate-200 px-2 py-1 text-right font-mono font-semibold text-slate-800 whitespace-nowrap">
-                        {fmt.dollar(prosAdjVal, true)}
-                      </td>
-                    </tr>
-                    <tr className="bg-slate-100 font-bold text-slate-900 tabular-nums">
-                      <td
-                        colSpan={totals.hasBreakdown ? 8 : 6}
-                        className="border-b border-slate-300 px-2 py-1.5 text-[11px] uppercase tracking-wider whitespace-nowrap"
-                      >
-                        Total Trade Value
-                      </td>
-                      <td
-                        className={`border-b border-slate-300 px-2 py-1.5 text-right font-mono whitespace-nowrap ${
-                          tradeValue >= 0 ? 'text-gain' : 'text-loss'
-                        }`}
-                      >
-                        {fmt.dollar(tradeValue, true)}
-                      </td>
-                    </tr>
-                  </>
-                )}
               </tfoot>
             </table>
           </div>
-          <div
-            aria-hidden="true"
-            className="md:hidden pointer-events-none absolute top-0 right-0 bottom-0 w-5 bg-gradient-to-l from-white/90 to-transparent"
-          />
+          {showAllCols && (
+            <div
+              aria-hidden="true"
+              className="md:hidden pointer-events-none absolute top-0 right-0 bottom-0 w-5 bg-gradient-to-l from-white/90 to-transparent"
+            />
+          )}
         </div>
       )}
-
-      {/* Plain muted 1-line accounting caption underneath the table */}
-      {primaryRows.length > 0 && totals.hasBreakdown && tradeValue != null && (
-        <p className="pt-1.5 text-[11px] text-slate-500 font-mono tabular-nums leading-snug">
-          Field {fmt.dollar(totals.totalEffProd)}{' '}
-          <span className="font-sans">(PV &amp; risk adj.)</span> &minus; Sal{' '}
-          {fmt.dollar(totals.totalEffSal)}
-          {hasProspectBlend ? ` + Prosp ${fmt.dollar(prosAdjVal, true)}` : ''} ={' '}
-          <span className={`font-semibold ${tradeValue >= 0 ? 'text-gain' : 'text-loss'}`}>
-            {fmt.dollar(tradeValue, true)}
-          </span>
-        </p>
-      )}
+      </div>
     </div>
   );
 };
@@ -1304,12 +1272,13 @@ const PlayerDetails: React.FC = () => {
   }, 0);
   const pitchingFirst = totalPitchingIp * 3 > totalHittingPa;
 
+  const hasUnifiedStatsBlock = hasStatsBlock || hasProjectionsBlock;
+
   const jumpSections = [
     showContractBreakdown && { id: 'sec-contract', label: 'Valuation' },
     player.isProspectOnly && player.prospectData && { id: 'sec-milb', label: 'Scouting' },
     hasProspectMilbStats && { id: 'sec-milb-stats', label: 'MiLB Stats' },
-    hasStatsBlock && { id: 'sec-stats', label: 'Stats' },
-    hasProjectionsBlock && { id: 'sec-projections', label: 'Projections' },
+    hasUnifiedStatsBlock && { id: 'sec-stats', label: hasProjectionsBlock ? 'Stats & Proj' : 'Stats' },
     tradeHistory.length > 0 && { id: 'sec-trajectory', label: 'Chart' },
     hasFielding && (historicalFielding.length > 0 || projectedFielding.length > 0) && {
       id: 'sec-fielding',
@@ -1324,6 +1293,23 @@ const PlayerDetails: React.FC = () => {
       label: 'Trades',
     },
   ].filter((x): x is { id: string; label: string } => Boolean(x));
+
+  const heroAge = !isHistorical ? cur?.age ?? player.prospectData?.age ?? null : null;
+  const vitalsLine = (() => {
+    const bio = playerInfo?.bio;
+    const parts: string[] = [];
+    if (heroAge != null) parts.push(`Age ${Math.round(heroAge)}`);
+    if (bio?.batSide && bio?.pitchHand) {
+      parts.push(`B/T: ${bio.batSide[0]}/${bio.pitchHand[0]}`);
+    }
+    if (bio?.height && bio?.weight) {
+      parts.push(`${bio.height}, ${bio.weight} lb`);
+    }
+    if (bio?.mlbDebutDate) {
+      parts.push(`Debut ${bio.mlbDebutDate.slice(0, 4)}`);
+    }
+    return parts.length > 0 ? parts.join(' · ') : null;
+  })();
 
   const handleExportPlayerCsv = () => {
     if (!player) return;
@@ -1391,496 +1377,36 @@ const PlayerDetails: React.FC = () => {
   };
 
   return (
-    <div className="bg-white">
-      {/* ════════════════════════════════════════════════════
-       *  FULL-WIDTH PLAYER HEADER BAND
-       *  ════════════════════════════════════════════════════ */}
-      <div className="bg-white md:bg-slate-50 md:border-b md:border-slate-200">
-        <div className="h-1 w-full" style={{ backgroundColor: colors.primary }} />
+    <div className="bg-white overflow-x-clip">
+      {/* PART 1: COMPACT RESPONSIVE HERO (<= 115px desktop, tight above-the-fold mobile) */}
+      <PlayerHero
+        player={player}
+        team={team}
+        teamName={teamName}
+        accentColor={colors.primary}
+        isHistorical={isHistorical}
+        isFreeAgent={isFreeAgent}
+        displayTradeValue={displayTradeValue}
+        y1War={y1ProjRow}
+        ctrlWar={projWar}
+        remSalary={v?.control_salary_cost}
+        yearsControl={v?.years_control}
+        age={heroAge}
+        latestProspectHist={latestProspectHist}
+        vitalsLine={vitalsLine}
+        simHref={simHref}
+        jumpSections={jumpSections}
+        onCompare={() => {
+          trackEvent('player_tab_switch', { tab: 'compare' });
+          setCompareOpen(true);
+        }}
+        onExportCsv={(player.projections?.length ?? 0) > 0 ? handleExportPlayerCsv : undefined}
+      />
 
-        {/* MOBILE HEADER (< 768px): Compact Flat Bio Header (<= 145px, zero placeholder shield, zero boxed cards/CTAs) */}
-        <div className="md:hidden px-2.5 pt-2 pb-1.5">
-          {/* Identity Row + Inline Actions */}
-          <div className="flex items-baseline justify-between gap-2">
-            <div className="flex items-baseline gap-1.5 min-w-0">
-              <h1 className="text-[18px] font-extrabold font-display text-slate-900 tracking-tight leading-tight truncate">
-                {player.name}
-              </h1>
-              <span className="text-[12px] font-bold font-display text-slate-400 shrink-0">
-                {player.position}
-              </span>
-            </div>
-            {!isHistorical && (simHref || !player.isProspectOnly) && (
-              <div className="flex items-center gap-1.5 text-[11.5px] font-semibold text-accent-blue whitespace-nowrap shrink-0">
-                {simHref && (
-                  <Link
-                    to={simHref}
-                    data-umami-event="simulate-trade-from-player"
-                    className="hover:underline"
-                  >
-                    Simulate &rarr;
-                  </Link>
-                )}
-                {simHref && !player.isProspectOnly && <span className="text-slate-300">&middot;</span>}
-                {!player.isProspectOnly && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      trackEvent('player_tab_switch', { tab: 'compare' });
-                      setCompareOpen(true);
-                    }}
-                    data-umami-event="player-compare"
-                    className="hover:underline"
-                  >
-                    Compare
-                  </button>
-                )}
-              </div>
-            )}
-          </div>
-
-          {/* Inline Metadata Line */}
-          <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 mt-0.5 text-[11.5px] text-slate-600 leading-tight">
-            {!isHistorical && Boolean(teamDivisions[teamLower]) ? (
-              <Link
-                to={`/teams/${team.toUpperCase()}`}
-                className="font-semibold text-navy-700 hover:underline"
-              >
-                {team.toUpperCase()}
-              </Link>
-            ) : (
-              <span className="font-semibold text-slate-700">
-                {isHistorical ? histMeta?.teams?.join(' · ') ?? teamName : team.toUpperCase()}
-              </span>
-            )}
-            {!isHistorical && (cur?.age || player.prospectData?.age) && (
-              <>
-                <span className="text-slate-300">&middot;</span>
-                <span className="tabular-nums">
-                  Age {cur?.age ? Math.round(cur.age) : Math.floor(player.prospectData!.age!)}
-                </span>
-              </>
-            )}
-            {!isHistorical && !player.isProspectOnly && v?.years_control != null && v.years_control > 0 && (
-              <>
-                <span className="text-slate-300">&middot;</span>
-                <span className="tabular-nums">{v.years_control}y ctrl</span>
-              </>
-            )}
-            {player.isProspectOnly && player.prospectData?.level && (
-              <>
-                <span className="text-slate-300">&middot;</span>
-                <span className="font-mono">{player.prospectData.level}</span>
-              </>
-            )}
-            {player.isProspectOnly && player.prospectData?.eta && (
-              <>
-                <span className="text-slate-300">&middot;</span>
-                <span className="font-mono tabular-nums">ETA {player.prospectData.eta}</span>
-              </>
-            )}
-            {!player.isProspectOnly && player.trade_value_rank != null && (
-              <>
-                <span className="text-slate-300">&middot;</span>
-                <Link
-                  to={`/tradevalues?page=${Math.max(1, Math.ceil(player.trade_value_rank / 50))}`}
-                  className="font-mono font-semibold text-navy-700 hover:underline tabular-nums"
-                >
-                  #{player.trade_value_rank} OVR
-                </Link>
-                {player.position_rank != null && player.primary_position && (
-                  <>
-                    <span className="text-slate-300">&middot;</span>
-                    <Link
-                      to={`/tradevalues?pos=${encodeURIComponent(player.primary_position)}&page=${Math.max(1, Math.ceil(player.position_rank / 50))}`}
-                      className="font-mono font-semibold text-navy-700 hover:underline tabular-nums"
-                    >
-                      #{player.position_rank} {player.primary_position}
-                    </Link>
-                  </>
-                )}
-              </>
-            )}
-          </div>
-
-          {/* Slim 4-Column Hairline Summary Strip */}
-          {!isHistorical ? (
-            !player.isProspectOnly ? (
-              <div className="mt-1.5 pt-1.5 border-t border-slate-200 grid grid-cols-4 divide-x divide-slate-200 tabular-nums">
-                <div className="pr-1.5 min-w-0">
-                  <div className="text-[9.5px] font-semibold uppercase tracking-wider text-slate-500 truncate">
-                    Trade Val
-                  </div>
-                  <div
-                    className={`text-[13px] font-mono font-bold leading-tight whitespace-nowrap ${
-                      isFreeAgent
-                        ? 'text-slate-500'
-                        : displayTradeValue == null
-                        ? 'text-slate-400'
-                        : displayTradeValue >= 0
-                        ? 'text-gain'
-                        : 'text-loss'
-                    }`}
-                  >
-                    {isFreeAgent ? 'FA' : fmt.dollar(displayTradeValue, true)}
-                  </div>
-                </div>
-                <div className="px-1.5 min-w-0">
-                  <div className="text-[9.5px] font-semibold uppercase tracking-wider text-slate-500 truncate">
-                    &apos;27 WAR
-                  </div>
-                  <div className="text-[13px] font-mono font-bold text-slate-900 leading-tight whitespace-nowrap">
-                    {fmt.war(y1ProjRow)}
-                  </div>
-                </div>
-                <div className="px-1.5 min-w-0">
-                  <div className="text-[9.5px] font-semibold uppercase tracking-wider text-slate-500 truncate">
-                    Ctrl WAR
-                  </div>
-                  <div className="text-[13px] font-mono font-bold text-slate-900 leading-tight whitespace-nowrap">
-                    {fmt.war(projWar)}
-                  </div>
-                </div>
-                <div className="pl-1.5 min-w-0">
-                  <div className="text-[9.5px] font-semibold uppercase tracking-wider text-slate-500 truncate">
-                    Rem. Sal
-                  </div>
-                  <div className="text-[13px] font-mono font-bold text-slate-800 leading-tight whitespace-nowrap">
-                    {fmt.dollar(v?.control_salary_cost)}
-                  </div>
-                </div>
-              </div>
-            ) : (
-              <div className="mt-1.5 pt-1.5 border-t border-slate-200 grid grid-cols-4 divide-x divide-slate-200 tabular-nums">
-                <div className="pr-1.5 min-w-0">
-                  <div className="text-[9.5px] font-semibold uppercase tracking-wider text-slate-500 truncate">
-                    Trade Val
-                  </div>
-                  <div className="text-[13px] font-mono font-bold text-gain leading-tight whitespace-nowrap">
-                    {fmt.dollar(displayTradeValue, true)}
-                  </div>
-                </div>
-                <div className="px-1.5 min-w-0">
-                  <div className="text-[9.5px] font-semibold uppercase tracking-wider text-slate-500 truncate">
-                    FV
-                  </div>
-                  <div className="text-[13px] font-mono font-bold text-slate-900 leading-tight whitespace-nowrap">
-                    {player.prospectData?.fv ?? '—'}
-                  </div>
-                </div>
-                <div className="px-1.5 min-w-0">
-                  <div className="text-[9.5px] font-semibold uppercase tracking-wider text-slate-500 truncate">
-                    Top 100
-                  </div>
-                  <div className="text-[13px] font-mono font-bold text-slate-900 leading-tight whitespace-nowrap">
-                    {latestProspectHist?.top_100 ? `#${latestProspectHist.top_100}` : '—'}
-                  </div>
-                </div>
-                <div className="pl-1.5 min-w-0">
-                  <div className="text-[9.5px] font-semibold uppercase tracking-wider text-slate-500 truncate">
-                    Org Rk
-                  </div>
-                  <div className="text-[13px] font-mono font-bold text-slate-900 leading-tight whitespace-nowrap">
-                    {latestProspectHist?.org_rank ? `#${latestProspectHist.org_rank}` : '—'}
-                  </div>
-                </div>
-              </div>
-            )
-          ) : (
-            histMeta && (
-              <div className="mt-1.5 pt-1.5 border-t border-slate-200 grid grid-cols-2 divide-x divide-slate-200 tabular-nums">
-                <div className="pr-2">
-                  <div className="text-[9.5px] font-semibold uppercase tracking-wider text-slate-500">
-                    Career WAR
-                  </div>
-                  <div className="text-[13px] font-mono font-bold text-slate-900 leading-tight">
-                    {histMeta.career_war.toFixed(1)}
-                  </div>
-                </div>
-                <div className="pl-2">
-                  <div className="text-[9.5px] font-semibold uppercase tracking-wider text-slate-500">
-                    Career Surplus
-                  </div>
-                  <div
-                    className={`text-[13px] font-mono font-bold leading-tight ${
-                      (histMeta.career_surplus ?? 0) >= 0 ? 'text-gain' : 'text-loss'
-                    }`}
-                  >
-                    {fmt.dollar(histMeta.career_surplus, true)}
-                  </div>
-                </div>
-              </div>
-            )
-          )}
-
-          {/* 1-Line Non-Sticky Jump Strip */}
-          {jumpSections.length > 1 && (
-            <div className="mt-2 pt-1 flex items-center gap-2 text-[11.5px] font-semibold text-navy-700 overflow-x-auto scrollbar-none">
-              {jumpSections.map((sec, idx) => (
-                <React.Fragment key={sec.id}>
-                  {idx > 0 && <span className="text-slate-300">&middot;</span>}
-                  <a href={`#${sec.id}`} className="hover:underline whitespace-nowrap">
-                    {sec.label}
-                  </a>
-                </React.Fragment>
-              ))}
-              {(player.projections?.length ?? 0) > 0 && (
-                <button
-                  type="button"
-                  onClick={handleExportPlayerCsv}
-                  className="ml-auto px-2 py-0.5 rounded-sm border border-slate-300 bg-white text-[11px] font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0"
-                >
-                  Export CSV
-                </button>
-              )}
-            </div>
-          )}
-        </div>
-
-        {/* DESKTOP HEADER (>= 768px) */}
-        <div className="hidden md:block max-w-7xl mx-auto px-4 sm:px-6 py-3">
-          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-            {/* Left: Identity */}
-            <div className="flex items-start gap-4 sm:gap-5 min-w-0">
-              <PlayerHeadshot mlbId={player.mlbam_id} name={player.name} />
-
-              <div className="min-w-0">
-                {/* Name + Prominent Position */}
-                <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
-                  <h1 className="text-2xl sm:text-[32px] font-extrabold font-display text-slate-900 tracking-tight leading-tight">
-                    {player.name}
-                  </h1>
-                  <span className="text-base sm:text-lg font-bold font-display text-slate-400 tracking-wide">
-                    {player.position}
-                  </span>
-                </div>
-
-                {/* Team Line */}
-                <div className="flex flex-wrap items-center gap-2 mt-1 mb-2">
-                  {!isHistorical && Boolean(teamDivisions[teamLower]) ? (
-                    <Link
-                      to={`/teams/${team.toUpperCase()}`}
-                      className="inline-flex items-center gap-1.5 text-sm font-semibold text-slate-700 hover:text-accent-blue transition-colors"
-                    >
-                      <TeamLogo team={team} size={18} />
-                      <span>{teamName}</span>
-                    </Link>
-                  ) : (
-                    <span className="text-sm font-semibold text-slate-700">
-                      {isHistorical ? histMeta?.teams?.join(' · ') ?? teamName : teamName}
-                    </span>
-                  )}
-                  {player.isProspectOnly && (
-                    <>
-                      <span className="text-slate-300">&middot;</span>
-                      <span className="text-xs font-semibold text-navy-700">Prospect</span>
-                    </>
-                  )}
-                  {isHistorical && histMeta && (
-                    <span className="text-xs text-slate-500 tabular-nums">
-                      ({histMeta.first_year}&ndash;{histMeta.last_year})
-                    </span>
-                  )}
-                </div>
-
-                {/* Compact Vitals & Major Awards */}
-                {playerInfo ? (
-                  <PlayerBioSection
-                    info={playerInfo}
-                    age={
-                      !isHistorical
-                        ? cur?.age ?? player.prospectData?.age ?? null
-                        : null
-                    }
-                  />
-                ) : (
-                  !isHistorical &&
-                  (cur?.age || player.prospectData?.age) && (
-                    <p className="text-xs text-slate-500 tabular-nums">
-                      Age {cur?.age ? Math.round(cur.age) : Math.floor(player.prospectData!.age!)}
-                    </p>
-                  )
-                )}
-              </div>
-            </div>
-
-            {/* Right: Valuation Summary + Actions */}
-            <div className="flex flex-col lg:items-end gap-2.5 pt-4 border-t border-slate-200/80 lg:pt-0 lg:border-t-0 shrink-0">
-              {!isHistorical ? (
-                <>
-                  {/* Primary Surplus Headline + Rank */}
-                  <div className="flex flex-wrap items-baseline lg:justify-end gap-x-3 gap-y-0.5">
-                    {isFreeAgent ? (
-                      <span className="text-xl font-bold text-slate-500 leading-none">
-                        Free Agent
-                      </span>
-                    ) : (
-                      <>
-                        <span
-                          className={`text-3xl font-extrabold tabular-nums leading-none ${
-                            displayTradeValue == null
-                              ? 'text-slate-400'
-                              : displayTradeValue >= 0
-                              ? 'text-gain'
-                              : 'text-loss'
-                          }`}
-                        >
-                          {fmt.dollar(displayTradeValue, true)}
-                        </span>
-                        <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                          <InfoTooltip term="trade_value">Trade Surplus</InfoTooltip>
-                        </span>
-                      </>
-                    )}
-                    {player.trade_value_rank != null && (
-                      <span className="text-xs font-mono font-semibold text-navy-700 tabular-nums inline-flex items-center gap-1">
-                        <Link
-                          to={`/tradevalues?page=${Math.max(1, Math.ceil(player.trade_value_rank / 50))}`}
-                          className="hover:underline"
-                          title="View on Overall Trade Values leaderboard"
-                        >
-                          #{player.trade_value_rank} OVR
-                        </Link>
-                        {player.position_rank != null && player.primary_position && (
-                          <>
-                            <span className="text-slate-300">·</span>
-                            <Link
-                              to={`/tradevalues?pos=${encodeURIComponent(player.primary_position)}&page=${Math.max(1, Math.ceil(player.position_rank / 50))}`}
-                              className="hover:underline"
-                              title={`View on ${player.primary_position} Trade Values leaderboard`}
-                            >
-                              #{player.position_rank} {player.primary_position}
-                            </Link>
-                          </>
-                        )}
-                      </span>
-                    )}
-                  </div>
-
-                  {/* Tight Secondary Valuation Metrics Line */}
-                  {!player.isProspectOnly ? (
-                    <div className="flex flex-wrap items-center lg:justify-end gap-x-2.5 gap-y-1 text-xs text-slate-600 tabular-nums">
-                      <span>
-                        <strong className="font-semibold text-slate-900">{fmt.war(projWar)}</strong>{' '}
-                        <InfoTooltip term="control_war">WAR</InfoTooltip> ({v?.years_control ?? 0}y)
-                      </span>
-                      <span className="text-slate-300">&middot;</span>
-                      <span>
-                        <strong className="font-semibold text-slate-900">
-                          {fmt.dollar(v?.control_production_value)}
-                        </strong>{' '}
-                        Prod
-                      </span>
-                      <span className="text-slate-300">&middot;</span>
-                      <span>
-                        <strong className="font-semibold text-slate-900">
-                          {fmt.dollar(v?.control_salary_cost)}
-                        </strong>{' '}
-                        Cost
-                      </span>
-                    </div>
-                  ) : (
-                    player.prospectData && (
-                      <div className="flex flex-wrap items-center lg:justify-end gap-x-2.5 gap-y-1 text-xs text-slate-600 tabular-nums">
-                        <span>
-                          FV <strong className={`font-mono font-bold ${fvColor(player.prospectData.fv)}`}>{player.prospectData.fv}</strong>
-                        </span>
-                        {latestProspectHist?.top_100 && (
-                          <>
-                            <span className="text-slate-300">&middot;</span>
-                            <span>
-                              Top 100 <strong className="font-semibold text-slate-900">#{latestProspectHist.top_100}</strong>
-                            </span>
-                          </>
-                        )}
-                        {latestProspectHist?.org_rank && (
-                          <>
-                            <span className="text-slate-300">&middot;</span>
-                            <span>
-                              Org <strong className="font-semibold text-slate-900">#{latestProspectHist.org_rank}</strong>
-                            </span>
-                          </>
-                        )}
-                        {player.prospectData.level && (
-                          <>
-                            <span className="text-slate-300">&middot;</span>
-                            <span>{player.prospectData.level}</span>
-                          </>
-                        )}
-                      </div>
-                    )
-                  )}
-
-                  {/* Compact Action Buttons */}
-                  <div className="flex items-center gap-2 pt-0.5">
-                    {!player.isProspectOnly && (
-                      <button
-                        onClick={() => {
-                trackEvent('player_tab_switch', { tab: 'compare' });
-                setCompareOpen(true);
-              }}
-                        data-umami-event="player-compare"
-                        className="px-3 py-1.5 rounded-sm border border-slate-300 bg-white hover:bg-slate-100 text-xs font-semibold text-slate-700 transition-colors"
-                      >
-                        Compare
-                      </button>
-                    )}
-                    {simHref && (
-                      <Link
-                        to={simHref}
-                        data-umami-event="simulate-trade-from-player"
-                        className="px-3.5 py-1.5 rounded-sm bg-navy-700 hover:bg-navy-800 text-xs font-semibold text-white transition-colors"
-                      >
-                        Simulate Trade &rarr;
-                      </Link>
-                    )}
-                  </div>
-                </>
-              ) : (
-                histMeta && (
-                  <div className="flex flex-col lg:items-end gap-1.5 tabular-nums">
-                    <div className="flex items-baseline gap-2">
-                      <span className="text-3xl font-extrabold text-slate-900 leading-none">
-                        {histMeta.career_war.toFixed(1)}
-                      </span>
-                      <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                        Career WAR
-                      </span>
-                    </div>
-                    <div className="flex flex-wrap items-center gap-x-2.5 text-xs text-slate-600">
-                      {histMeta.career_salary != null && (
-                        <span>
-                          <strong className="font-semibold text-slate-900">
-                            {fmt.dollar(histMeta.career_salary)}
-                          </strong>{' '}
-                          Earned
-                        </span>
-                      )}
-                      {histMeta.career_surplus != null && (
-                        <>
-                          <span className="text-slate-300">&middot;</span>
-                          <span
-                            className={
-                              histMeta.career_surplus >= 0 ? 'text-gain font-semibold' : 'text-loss font-semibold'
-                            }
-                          >
-                            {fmt.dollar(histMeta.career_surplus, true)} Surplus
-                          </span>
-                        </>
-                      )}
-                    </div>
-                  </div>
-                )
-              )}
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Desktop Sticky Section Jump Nav (>= 768px) */}
+      {/* Desktop Sticky Section Jump Nav (>= 768px, anchored cleanly to 44px navbar) */}
       {jumpSections.length > 1 && (
-        <div className="hidden md:block sticky top-[54px] z-20 bg-white/95 backdrop-blur-sm border-b border-slate-200">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 py-2 flex items-center gap-1 overflow-x-auto">
+        <div className="hidden md:block sticky top-[44px] z-20 bg-white/95 backdrop-blur-sm border-b border-slate-200">
+          <div className="max-w-7xl mx-auto px-6 py-1.5 flex items-center gap-1 overflow-x-auto">
             {jumpSections.map((sec) => (
               <a
                 key={sec.id}
@@ -1904,18 +1430,30 @@ const PlayerDetails: React.FC = () => {
       )}
 
       {/* ════════════════════════════════════════════════════
-       *  UNIFIED TAB-FREE VERTICAL BODY (MOBILE + DESKTOP)
-       *  Table-first, chart-second continuous reference scroll
+       *  FOUR-PART RESPONSIVE PLAYER BODY
+       *  Part 2: Valuation & Monte Carlo | Part 3: Unified Stats & Proj | Part 4: Trajectory & Context
        *  ════════════════════════════════════════════════════ */}
-      <div className="max-w-7xl mx-auto px-2.5 md:px-6 pt-4 pb-6 space-y-6">
+      <div className="max-w-7xl mx-auto px-2.5 md:px-6 pt-3 pb-6 space-y-5">
         {/* Mini Scouting Strip at Top for Graduated Prospect-Influenced MLB Players Only */}
         {showMiniScoutingTop && player.prospectData && (
           <MiniScoutingProfile prospectData={player.prospectData} />
         )}
 
+        {/* Ungraduated Prospect Monte Carlo Distribution (Above the Fold on Mobile) */}
+        {player.isProspectOnly && displayTradeValue != null && (
+          <div className="max-w-xl">
+            <MonteCarloPanel
+              tradeValue={displayTradeValue}
+              p10={player.prospectData?.trade_value_p10}
+              p90={player.prospectData?.trade_value_p90}
+              isProspectOnly
+            />
+          </div>
+        )}
+
         {/* 1a. Ungraduated Prospect Scouting Profile + MiLB Stats (Top, Deduplicated) */}
         {player.isProspectOnly && player.prospectData && (
-          <div id="sec-milb" className="scroll-mt-16 md:scroll-mt-28">
+          <div id="sec-milb" className="scroll-mt-14 md:scroll-mt-24">
             <CollapsibleSection title="Scouting Grades & History" defaultOpen>
               <ProspectProfile prospectData={player.prospectData} />
             </CollapsibleSection>
@@ -1923,7 +1461,7 @@ const PlayerDetails: React.FC = () => {
         )}
 
         {hasProspectMilbStats && milbStats && (
-          <div id="sec-milb-stats" className="scroll-mt-16 md:scroll-mt-28">
+          <div id="sec-milb-stats" className="scroll-mt-14 md:scroll-mt-24">
             <CollapsibleSection title="Minor League Statistics" defaultOpen>
               <div className="pt-1">
                 <MiLBStatsTable stats={milbStats} />
@@ -1932,9 +1470,9 @@ const PlayerDetails: React.FC = () => {
           </div>
         )}
 
-        {/* 1b. Contract & Year-by-Year Valuation Breakdown (Open by Default) */}
+        {/* PART 2: Contract & Year-by-Year Valuation + Monte Carlo Visual (Open by Default) */}
         {showContractBreakdown && (
-          <div id="sec-contract" className="scroll-mt-16 md:scroll-mt-28">
+          <div id="sec-contract" className="scroll-mt-14 md:scroll-mt-24">
             <CollapsibleSection title="Contract & Year-by-Year Valuation" defaultOpen>
               <ContractValuationSection
                 currentYear={CURRENT_YEAR}
@@ -1953,79 +1491,63 @@ const PlayerDetails: React.FC = () => {
           </div>
         )}
 
-        {/* 2. Career MLB Statistics (Open by Default, Ordered by Primary Workload) */}
-        {hasStatsBlock && (
-          <div id="sec-stats" className="scroll-mt-16 md:scroll-mt-28 space-y-5">
+        {/* PART 3: Unified Chronological MLB Stats & Projections Table (Single Header + Explicit Projections Divider) */}
+        {hasUnifiedStatsBlock && (
+          <div id="sec-stats" className="scroll-mt-14 md:scroll-mt-24 space-y-5">
             {(() => {
-              const batHist =
-                historicalHitting.length > 0 ? (
+              const unifiedBatData = [
+                ...historicalHitting,
+                ...(!isHistorical && hasCurrentHitting ? projectedHitting : []),
+              ];
+              const unifiedPitData = [
+                ...historicalPitching,
+                ...(!isHistorical && hasCurrentPitching ? projectedPitching : []),
+              ];
+
+              const batSection =
+                unifiedBatData.length > 0 ? (
                   <CollapsibleSection
-                    key="hist-bat"
-                    title="MLB Batting Statistics"
+                    key="unified-bat"
+                    title={
+                      !isHistorical && hasCurrentHitting && projectedHitting.length > 0
+                        ? 'MLB Batting Stats & Projections'
+                        : 'MLB Batting Statistics'
+                    }
                     defaultOpen={hittingDefaultOpen}
                   >
                     <CombinedHittingTable
-                      data={historicalHitting}
+                      data={unifiedBatData}
                       milbData={milbStats?.hitting}
                       teamSplits={teamSplits?.hitting}
-                      showCareerTotals
+                      dividerYear={!isHistorical ? CURRENT_YEAR + 1 : undefined}
+                      hideXStats={historicalHitting.length === 0}
                     />
                   </CollapsibleSection>
                 ) : null;
-              const pitHist =
-                historicalPitching.length > 0 ? (
+
+              const pitSection =
+                unifiedPitData.length > 0 ? (
                   <CollapsibleSection
-                    key="hist-pit"
-                    title="MLB Pitching Statistics"
+                    key="unified-pit"
+                    title={
+                      !isHistorical && hasCurrentPitching && projectedPitching.length > 0
+                        ? 'MLB Pitching Stats & Projections'
+                        : 'MLB Pitching Statistics'
+                    }
                     defaultOpen
                   >
                     <CombinedPitchingTable
-                      data={historicalPitching}
+                      data={unifiedPitData}
                       milbData={milbStats?.pitching}
                       teamSplits={teamSplits?.pitching}
-                      showCareerTotals
-                      defaultSortDirection="desc"
+                      dividerYear={!isHistorical ? CURRENT_YEAR + 1 : undefined}
+                      hideXStats={historicalPitching.length === 0}
                       isSecondaryTwoWay={hasBattingBlock && !pitchingFirst}
                     />
                   </CollapsibleSection>
                 ) : null;
-              return pitchingFirst ? [pitHist, batHist] : [batHist, pitHist];
-            })()}
-          </div>
-        )}
 
-        {/* 3. Multi-Year Projections (Open by Default, Ordered by Primary Workload) */}
-        {hasProjectionsBlock && (
-          <div id="sec-projections" className="scroll-mt-16 md:scroll-mt-28 space-y-5">
-            {(() => {
-              const batProj =
-                hasCurrentHitting && projectedHitting.length > 0 ? (
-                  <CollapsibleSection
-                    key="proj-bat"
-                    title="Multi-Year Batting Projections"
-                    subtitle={`${projectedHitting[0]?.year}–${projectedHitting[projectedHitting.length - 1]?.year}`}
-                    defaultOpen={hittingDefaultOpen}
-                  >
-                    <CombinedHittingTable data={projectedHitting} hideXStats />
-                  </CollapsibleSection>
-                ) : null;
-              const pitProj =
-                hasCurrentPitching && projectedPitching.length > 0 ? (
-                  <CollapsibleSection
-                    key="proj-pit"
-                    title="Multi-Year Pitching Projections"
-                    subtitle={`${projectedPitching[0]?.year}–${projectedPitching[projectedPitching.length - 1]?.year}`}
-                    defaultOpen
-                  >
-                    <CombinedPitchingTable
-                      data={projectedPitching}
-                      hideXStats
-                      defaultSortDirection="asc"
-                      isSecondaryTwoWay={hasBattingBlock && !pitchingFirst}
-                    />
-                  </CollapsibleSection>
-                ) : null;
-              return pitchingFirst ? [pitProj, batProj] : [batProj, pitProj];
+              return pitchingFirst ? [pitSection, batSection] : [batSection, pitSection];
             })()}
           </div>
         )}

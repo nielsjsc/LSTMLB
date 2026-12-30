@@ -44,12 +44,12 @@ const Navbar = () => {
 
   return (
     <header className="relative md:fixed md:top-0 md:left-0 md:right-0 z-50 bg-navy-700 border-b border-navy-800">
-      {/* Row 1: Brand + Desktop Nav + Search (~44px on mobile, 54px on desktop) */}
+      {/* Row 1: Brand + Desktop Nav + Search (44px on mobile & desktop) */}
       <div className="max-w-7xl mx-auto px-3 md:px-6">
-        <div className="flex items-center justify-between gap-2.5 h-[44px] md:h-[54px]">
+        <div className="flex items-center justify-between gap-2.5 h-[44px]">
           <Link to="/" className="flex items-center gap-1.5 md:gap-2 shrink-0 group">
             <BrandMark size={18} />
-            <span className="font-display text-[15px] md:text-[17px] font-extrabold tracking-tight text-white group-hover:opacity-90 transition-opacity">
+            <span className="font-display text-[15px] md:text-[16px] font-extrabold tracking-tight text-white group-hover:opacity-90 transition-opacity">
               BaseballValues
             </span>
           </Link>
@@ -65,13 +65,13 @@ const Navbar = () => {
                 <Link
                   key={to}
                   to={to}
-                  className={`relative flex items-center px-2 xl:px-3 text-[13px] font-medium whitespace-nowrap shrink-0 transition-colors ${
+                  className={`relative flex items-center px-2 xl:px-2.5 text-[12.5px] font-medium whitespace-nowrap shrink-0 transition-colors ${
                     isActive ? 'text-white' : 'text-slate-300 hover:text-white'
                   }`}
                 >
                   {label}
                   {isActive && (
-                    <span className="absolute bottom-0 left-2 right-2 h-[2.5px] bg-brand-400" />
+                    <span className="absolute bottom-0 left-2 right-2 h-[2px] bg-brand-400" />
                   )}
                 </Link>
               );
@@ -87,19 +87,19 @@ const Navbar = () => {
         </div>
       </div>
 
-      {/* Row 2 (Mobile only, ~34px): Flat single-line plain reference nav strip fitting all 7 links on 390px */}
+      {/* Row 2 (Mobile only, non-sticky — scrolls naturally with page; 44px touch targets) */}
       <nav
         aria-label="Mobile navigation"
         className="md:hidden bg-white border-t border-navy-800 border-b border-slate-200 overflow-x-auto scrollbar-none"
       >
-        <div className="flex items-center justify-between h-[34px] px-2 gap-1.5 min-w-full">
+        <div className="flex items-center h-[44px] px-2.5 gap-3 min-w-max">
           {navLinks.map(({ to, mobileLabel, matchPrefix }) => {
             const isActive = checkActive(to, matchPrefix);
             return (
               <Link
                 key={to}
                 to={to}
-                className={`relative h-full inline-flex items-center px-0.5 text-[11.5px] tracking-[-0.01em] whitespace-nowrap transition-colors ${
+                className={`relative h-full inline-flex items-center px-1 text-[13px] tracking-[-0.01em] whitespace-nowrap transition-colors ${
                   isActive
                     ? 'font-bold text-navy-700'
                     : 'font-medium text-slate-600 hover:text-navy-700'
