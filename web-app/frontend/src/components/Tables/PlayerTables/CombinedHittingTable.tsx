@@ -1,6 +1,5 @@
 import React, { useMemo, useState } from 'react';
 import InfoTooltip from '../../InfoTooltip';
-import GlossaryModal from '../../GlossaryModal';
 import type { MiLBHittingSeason, MlbTeamSplit } from '../../../services/api';
 import { groupMiLBHittingBySeason, MILB_LEVEL_ORDER } from '../../../utils/milbRollup';
 
@@ -89,12 +88,10 @@ const CombinedHittingTable: React.FC<CombinedHittingTableProps> = ({
   data,
   milbData,
   teamSplits,
-  dividerYear,
   showCareerTotals = false,
   hideXStats = false,
 }) => {
   const [showMinors, setShowMinors] = useState(false);
-  const [glossaryOpen, setGlossaryOpen] = useState(false);
   const [expandedMilbYears, setExpandedMilbYears] = useState<Set<number>>(() => new Set());
   const [expandedMlbYears, setExpandedMlbYears] = useState<Set<number>>(() => new Set());
 
@@ -420,60 +417,41 @@ const CombinedHittingTable: React.FC<CombinedHittingTableProps> = ({
     return combined.sort((a, b) => a.year - b.year || (a._levelOrder ?? 10) - (b._levelOrder ?? 10));
   }, [formattedData, milbRows, showMinors, teamSplitsByYear, expandedMlbYears]);
 
-  const firstProjIdx = useMemo(() => {
-    if (!dividerYear) return -1;
-    return sortedData.findIndex((r) => !r._isMilb && r.year >= dividerYear);
-  }, [sortedData, dividerYear]);
-
-  const hasHistoricalAndProjected = useMemo(() => {
-    if (firstProjIdx <= 0) return false;
-    return sortedData.slice(0, firstProjIdx).some((r) => !r._isMilb && r.year < (dividerYear ?? 9999));
-  }, [sortedData, firstProjIdx, dividerYear]);
-
   const isLeftCol = (key: string) => key === 'year' || key === 'team' || key === 'status';
 
   return (
     <div className="bg-white">
-      <div className="flex items-center justify-between gap-2 pb-1.5">
-        <div className="flex items-center gap-1.5">
-          {milbRows.length > 0 && (
-            <button
-              type="button"
-              onClick={() => setShowMinors((v) => !v)}
-              className={`min-h-[44px] md:min-h-[26px] px-3 md:px-2 py-0 rounded-sm border text-[13px] md:text-[11.5px] font-semibold inline-flex items-center gap-1 transition-colors ${
-                showMinors
-                  ? 'bg-slate-900 border-slate-900 text-white'
-                  : 'bg-slate-50 border-slate-300 text-slate-700 hover:bg-slate-100 hover:text-slate-900'
-              }`}
-            >
-              <span className="font-mono text-xs leading-none">{showMinors ? '−' : '+'}</span>
-              <span>{showMinors ? 'Hide MiLB' : 'Show MiLB'}</span>
-            </button>
-          )}
+      {milbRows.length > 0 && (
+        <div className="flex items-center justify-between gap-2 pb-1.5">
+          <button
+            type="button"
+            onClick={() => setShowMinors((v) => !v)}
+            className={`px-2 py-0.5 rounded-sm border text-[11.5px] font-semibold inline-flex items-center gap-1 transition-colors ${
+              showMinors
+                ? 'bg-slate-900 border-slate-900 text-white'
+                : 'bg-slate-50 border-slate-300 text-slate-700 hover:bg-slate-100 hover:text-slate-900'
+            }`}
+          >
+            <span className="font-mono text-xs leading-none">{showMinors ? '−' : '+'}</span>
+            <span>{showMinors ? 'Hide MiLB' : 'Show MiLB'}</span>
+          </button>
         </div>
-        <button
-          type="button"
-          onClick={() => setGlossaryOpen(true)}
-          className="min-h-[44px] md:min-h-[26px] px-3 md:px-2 py-0 rounded-sm border border-slate-300 bg-white text-[13px] md:text-[11px] font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-50 transition-colors"
-        >
-          Glossary
-        </button>
-      </div>
+      )}
 
       <div className="relative">
       <div className="overflow-x-auto bg-white">
-      <table className="min-w-full border-separate border-spacing-0 tabular-nums">
+      <table className="min-w-full border-separate border-spacing-0">
         <thead className="sticky top-0 z-10">
-          <tr className="bg-slate-50">
+          <tr className="bg-slate-50 border-b border-slate-200">
             {headers.map((header) => {
               const left = isLeftCol(header.key);
               const isYear = header.key === 'year';
               return (
                 <th
                   key={header.key}
-                  className={`px-1.5 py-1.5 text-[10.5px] md:text-[10px] font-semibold text-slate-500 uppercase tracking-tight select-none whitespace-nowrap border-b border-slate-200 bg-slate-50 ${
+                  className={`px-1 py-1.5 text-[10px] font-semibold text-slate-500 uppercase tracking-tight select-none whitespace-nowrap ${
                     left ? 'text-left' : 'text-right'
-                  } ${isYear ? 'sticky left-0 z-20 min-w-[54px] border-r border-slate-200/90' : ''}`}
+                  } ${isYear ? 'sticky left-0 z-20 bg-slate-50 shadow-[1px_0_0_rgba(0,0,0,0.06)]' : ''}`}
                 >
                   <InfoTooltip term={header.key}>{header.label}</InfoTooltip>
                 </th>
@@ -490,8 +468,6 @@ const CombinedHittingTable: React.FC<CombinedHittingTableProps> = ({
             const isMlbSplit = Boolean(row._isMlbSplit);
             const isMulti = isMilbMulti || isMlbMulti;
             const isSplit = isMilbSplit || isMlbSplit;
-            const isProjected = Boolean(dividerYear && !isMilb && row.year >= dividerYear);
-            const showDividerBefore = hasHistoricalAndProjected && i === firstProjIdx;
             const isExpanded =
               (isMilbMulti && expandedMilbYears.has(row.year)) ||
               (isMlbMulti && expandedMlbYears.has(row.year));
@@ -500,39 +476,22 @@ const CombinedHittingTable: React.FC<CombinedHittingTableProps> = ({
               : isMlbMulti
               ? () => toggleMlbYear(row.year)
               : undefined;
-            const opaqueBg = isSplit
-              ? 'bg-slate-100'
-              : isMilb
-              ? 'bg-slate-50'
-              : isProjected
-              ? i % 2 === 0
-                ? 'bg-[#f4f7fb]'
-                : 'bg-[#eef3f9]'
-              : i % 2 === 0
-              ? 'bg-white'
-              : 'bg-[#f8fafc]';
             return (
-            <React.Fragment key={`${row.year}-${row.team}-${row._levelOrder ?? i}`}>
-              {showDividerBefore && (
-                <tr className="bg-navy-50">
-                  <td
-                    colSpan={headers.length}
-                    className="sticky left-0 z-10 bg-navy-50 border-t-2 border-b border-navy-200 px-2 py-1 text-[10.5px] font-bold uppercase tracking-wider text-navy-800 whitespace-nowrap"
-                  >
-                    Projections ({dividerYear}+)
-                  </td>
-                </tr>
-              )}
             <tr
+              key={i}
               onClick={handleRowClick}
               title={
                 isMulti
                   ? `Click to ${isExpanded ? 'collapse' : 'expand'} ${row._splitCount} ${isMlbMulti ? 'team' : 'level'} splits`
                   : undefined
               }
-              className={`group text-[12px] md:text-[11.5px] transition-colors ${opaqueBg} hover:bg-slate-100/80 ${
-                isSplit ? 'text-slate-600' : isMilb ? 'text-slate-500' : ''
-              } ${isMulti ? 'cursor-pointer select-none' : ''}`}
+              className={`group text-xs transition-colors ${
+                isSplit
+                  ? 'bg-slate-100/70 text-slate-600 hover:bg-slate-100'
+                  : isMilb
+                  ? `bg-slate-50/90 text-slate-500 hover:bg-slate-100/70 ${isMulti ? 'cursor-pointer select-none' : ''}`
+                  : `${i % 2 === 0 ? 'bg-white' : 'bg-slate-50/40'} hover:bg-slate-50 ${isMulti ? 'cursor-pointer select-none' : ''}`
+              }`}
             >
               {headers.map((header) => {
                 const left = isLeftCol(header.key);
@@ -552,7 +511,7 @@ const CombinedHittingTable: React.FC<CombinedHittingTableProps> = ({
                 return (
                   <td
                     key={header.key}
-                    className={`px-1.5 py-1 whitespace-nowrap ${
+                    className={`px-1 ${isSplit ? 'py-1' : 'py-1.5'} whitespace-nowrap text-[11px] ${
                       left ? 'text-left' : 'text-right tabular-nums'
                     } ${
                       isMilb
@@ -568,7 +527,9 @@ const CombinedHittingTable: React.FC<CombinedHittingTableProps> = ({
                         : 'text-slate-700'
                     } ${
                       isYear
-                        ? `sticky left-0 z-10 min-w-[54px] border-r border-slate-200/90 ${opaqueBg} group-hover:bg-slate-100`
+                        ? `sticky left-0 z-[1] shadow-[1px_0_0_rgba(15,23,42,0.06)] ${
+                            isSplit ? 'bg-slate-100/70' : isMilb ? 'bg-slate-50' : i % 2 === 0 ? 'bg-white' : 'bg-[#FBFDFE]'
+                          } group-hover:bg-slate-50`
                         : ''
                     }`}
                   >
@@ -590,20 +551,19 @@ const CombinedHittingTable: React.FC<CombinedHittingTableProps> = ({
                 );
               })}
             </tr>
-            </React.Fragment>
             );
           })}
           {showCareerTotals && careerTotals && (
-            <tr className="bg-slate-100 border-t-2 border-slate-300 text-[12px] md:text-[11.5px] font-bold">
+            <tr className="bg-slate-50 border-t-2 border-slate-300 text-xs font-bold sticky bottom-0">
               {headers.map((header) => {
                 const left = isLeftCol(header.key);
                 const isYear = header.key === 'year';
                 return (
                   <td
                     key={header.key}
-                    className={`px-1.5 py-1.5 whitespace-nowrap text-slate-900 border-t border-slate-300 ${
+                    className={`px-2 py-2 whitespace-nowrap text-slate-900 ${
                       left ? 'text-left' : 'text-right tabular-nums'
-                    } ${isYear ? 'sticky left-0 z-10 min-w-[54px] bg-slate-100 border-r border-slate-200/90' : ''}`}
+                    } ${isYear ? 'sticky left-0 z-10 bg-slate-50 shadow-[1px_0_0_rgba(0,0,0,0.06)]' : ''}`}
                   >
                     {formatCell(header.key, careerTotals[header.key])}
                   </td>
@@ -619,12 +579,6 @@ const CombinedHittingTable: React.FC<CombinedHittingTableProps> = ({
         className="md:hidden pointer-events-none absolute top-0 right-0 bottom-0 w-5 bg-gradient-to-l from-white/95 to-transparent"
       />
       </div>
-      <GlossaryModal
-        open={glossaryOpen}
-        onClose={() => setGlossaryOpen(false)}
-        title="Batting Stat Glossary"
-        entries={headers.map((h) => ({ term: h.key, label: h.label }))}
-      />
     </div>
   );
 }

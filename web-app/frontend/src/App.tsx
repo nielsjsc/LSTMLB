@@ -42,7 +42,7 @@ function App() {
         <RouteScrollManager />
         <div className="min-h-screen w-full bg-white text-slate-900 flex flex-col">
           <Navbar />
-          <main className="flex-1 md:pt-[44px] pb-[env(safe-area-inset-bottom)]">
+          <main className="flex-1 md:pt-[54px] pb-[env(safe-area-inset-bottom)]">
             <Routes>
               <Route path="/" element={<Home />} />
               <Route path="/tradesimulator" element={<TradeSimulator />} />
