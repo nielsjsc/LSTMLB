@@ -1176,7 +1176,11 @@ def calculate_trade_values(
         viab_gate = np.where((role_codes == 1)[:, None], vg_sp, vg_raw * pt_full)  # (N, T)
         perm_scale = np.sqrt(w_perm)[:, None] * viab_gate                          # (N, T)
         s_dn_it = perm_scale * sig_dn_emp[:, None]                                 # (N, T)
-        s_up_it = perm_scale * sig_up_emp[:, None]                                 # (N, T)
+        # Catcher Option (C): smooth right-tail variance taper below the shifted c1=2.15 catcher knee
+        # (0.76x at <=1.80 WAR -> 1.00x at >=2.80 WAR; 0.00% drift on >=2.80 WAR star catchers & non-C).
+        c_taper_2d = np.clip((2.80 - np.maximum(ref_war, 0.0)) / 1.00, 0.0, 1.0)
+        c_tail_2d = np.where((is_catcher_arr & (role_codes == 0))[:, None], 1.0 - 0.24 * c_taper_2d, 1.0)
+        s_up_it = perm_scale * sig_up_emp[:, None] * c_tail_2d                     # (N, T)
 
         # Mean-centered split-normal permanent draw: E[z_perm_std] == 0.0 strictly (Martingale-safe)
         sqrt_2_over_pi = 0.7978845608028654
@@ -1350,8 +1354,10 @@ def calculate_trade_values(
                 0.42,
                 np.where(is_pedigreed_young, 0.30, np.where(is_mid_pedigree, 0.24, 0.18)),
             )
+            c_taper_v3 = np.clip((2.80 - war_ref_v3) / 1.00, 0.0, 1.0)
+            c_tail_v3 = np.where(is_catcher_arr[v3_idx], 1.0 - 0.24 * c_taper_v3, 1.0)
             target_right_mult = 0.18 + fv_fresh * (raw_right_mult - 0.18)
-            eff_right_mult = (1.0 - taper_gate) + taper_gate * target_right_mult
+            eff_right_mult = ((1.0 - taper_gate) + taper_gate * target_right_mult) * c_tail_v3
             z_perm_rate = np.where(
                 raw_z_perm_rate > 0.0,
                 raw_z_perm_rate * eff_right_mult[:, None],
@@ -1363,7 +1369,7 @@ def calculate_trade_values(
                 0.70,
                 np.where(is_pedigreed_young, 0.58, np.where(is_mid_pedigree, 0.48, 0.42)),
             )
-            max_sd_cap = 0.42 + fv_fresh * (raw_sd_cap - 0.42)
+            max_sd_cap = (0.42 + fv_fresh * (raw_sd_cap - 0.42)) * c_tail_v3
             cur_sd = np.maximum(np.std(z_perm_rate, axis=1), 1e-6)
             sd_scale = np.where(
                 taper_gate > 0.0,
