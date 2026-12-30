@@ -164,22 +164,22 @@ class WARConstants:
 
     BALLPARK_FACTORS = PARK_FACTORS_5YR
 
-    # League offensive environment (2025 baseline)
-    WOBA_SCALE = 1.232
+    # League offensive environment (2026 FanGraphs Guts! baseline)
+    WOBA_SCALE = 1.238
     RPA = 0.118
-    LG_WOBA = 0.313
-    RPW = 9.774
+    LG_WOBA = 0.316
+    RPW = 9.822
     LG_PA = 186188
     LG_RUNS_PER_PA = 0.118
-    LG_WRC_PER_PA = 0.117
+    LG_WRC_PER_PA = 0.118
 
     WOBA_WEIGHTS = {
-        "wBB": 0.691,
-        "wHBP": 0.722,
-        "w1B": 0.882,
-        "w2B": 1.252,
-        "w3B": 1.584,
-        "wHR": 2.037,
+        "wBB": 0.698,
+        "wHBP": 0.729,
+        "w1B": 0.890,
+        "w2B": 1.261,
+        "w3B": 1.596,
+        "wHR": 2.049,
     }
 
     # Positional adjustments (runs per 162 games)

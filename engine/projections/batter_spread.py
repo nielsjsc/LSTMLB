@@ -252,7 +252,7 @@ def generate_batter_v3_distributions(
     age_table_base = _build_aging_step_table(KALMAN_COLS[:-1], batting_curves, BATTER_GOOD_SIGN)
     woba_age_tbl = _build_aging_step_table(["wOBA"], batting_curves, BATTER_GOOD_SIGN)
     age_table = {
-        ag: np.append(vec, float(woba_age_tbl.get(ag, np.array([0.0]))[0]) / 1.232 / 0.118 * 100.0)
+        ag: np.append(vec, float(woba_age_tbl.get(ag, np.array([0.0]))[0]) / 1.238 / 0.118 * 100.0)
         for ag, vec in age_table_base.items()
     }
     zero_age = np.zeros(len(KALMAN_COLS), dtype=float)
@@ -268,7 +268,7 @@ def generate_batter_v3_distributions(
         if v2p is not None and not v2p.empty:
             v2p["mlbam_id"] = pd.to_numeric(v2p["mlbam_id"], errors="coerce").astype(int)
             v2p["Year"] = pd.to_numeric(v2p["Year"], errors="coerce").astype(int)
-            v2p["wrc_imp"] = 100.0 + ((v2p["wOBA"] - float(V2_LG_WOBA)) / 1.232 / 0.118) * 100.0
+            v2p["wrc_imp"] = 100.0 + ((v2p["wOBA"] - float(V2_LG_WOBA)) / 1.238 / 0.118) * 100.0
             target_yrs = [y for y in range(C + 1, C + 5) if y != 2020][:3]
             v2_wrc_map[C] = v2p[v2p["Year"].isin(target_yrs)].groupby("mlbam_id")["wrc_imp"].mean().to_dict()
             v2_wrc_y1_map[C] = v2p[v2p["Year"] == C + 1].groupby("mlbam_id")["wrc_imp"].mean().to_dict()
@@ -399,7 +399,7 @@ def generate_batter_v3_distributions(
             wrc_h = []
             for h in (1, 2, 3):
                 m_s = m_s + age_table.get(int(round(cur_age + h)), zero_age)
-                wrc_h.append(100.0 + 0.60 * m_s[idx_wrc] + 0.40 * (m_s[idx_xwoba] / 1.232 / 0.118 * 100.0))
+                wrc_h.append(100.0 + 0.60 * m_s[idx_wrc] + 0.40 * (m_s[idx_xwoba] / 1.238 / 0.118 * 100.0))
             k_wrc_y1 = float(wrc_h[0])
             k_wrc_3yr = float(np.mean(wrc_h))
 

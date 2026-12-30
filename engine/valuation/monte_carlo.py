@@ -1327,7 +1327,7 @@ def calculate_trade_values(
 
             eta_def = rng.standard_normal((len(v3_idx), M))
             eta_def = eta_def - eta_def.mean(axis=1, keepdims=True)
-            raw_z_perm_rate = (delta_wrc / 100.0) * 0.117 * 600.0 / rpw + 0.35 * eta_def  # (n_v3, M)
+            raw_z_perm_rate = (delta_wrc / 100.0) * 0.118 * 600.0 / rpw + 0.35 * eta_def  # (n_v3, M)
 
             # B4 Rate-Space calibration: smooth PA (200->1000) & WAR (1.0->2.75 Pre-Arb, 0.6->1.6 Arb)
             # taper with stale-FV decay (300->700 PA) so sub-2.5 WAR Pre-Arb bats don't suffer 2.2x

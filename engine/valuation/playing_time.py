@@ -1027,7 +1027,7 @@ def _skill_earned_batter_pa(
     glove/speed run value (`0.50x` run-equivalent), and prospect pedigree (`fv`)
     to earned healthy-season PA.
     """
-    wrc_approx = 100.0 + ((proj_woba - 0.313) / 1.232) / 0.117 * 100.0
+    wrc_approx = 100.0 + ((proj_woba - 0.316) / 1.238) / 0.118 * 100.0
     pos_bonus = _POS_PT_BONUS.get(primary_pos, 0.0)
     # Taper negative DH/1B/corner-OF playing-time penalty to 0 for middle-of-order bats (wRC+ >= 120)
     if pos_bonus < 0.0 and wrc_approx > 100.0:
@@ -1069,7 +1069,7 @@ def _estimate_single_batter_pa(
     projection_year: int,
     anchor_year: int,
     primary_pos: str = "",
-    proj_woba: float = 0.313,
+    proj_woba: float = 0.316,
     fv: Optional[float] = None,
     include_anchor_season: bool = False,
     proj_fld_150: float = 0.0,
@@ -1212,7 +1212,7 @@ def _estimate_single_batter_pa(
             n_seasons = len(pas)
 
             current_age = age - float(yr_offset)
-            wrc_est = 100.0 + ((proj_woba - 0.313) / 1.232) / 0.117 * 100.0
+            wrc_est = 100.0 + ((proj_woba - 0.316) / 1.238) / 0.118 * 100.0
             if n_seasons == 1:
                 if fv is not None and float(fv) >= 60.0 and current_age <= 25.0 and trailing_pa < skill_pa:
                     base_pa = 0.18 * trailing_pa + 0.82 * skill_pa
@@ -1274,7 +1274,7 @@ def _estimate_single_batter_pa(
     # Smooth linear ramp: 1.00 at eff_wrc >= 90.0 tapering down to 0.88 at eff_wrc <= 78.0.
     glove_speed_wrc = float(np.clip(0.50 * 1.38 * (fld_clean + bsr_clean), -15.0, 15.0))
     wrc_approx = (
-        100.0 + ((proj_woba - 0.313) / 1.232) / 0.117 * 100.0
+        100.0 + ((proj_woba - 0.316) / 1.238) / 0.118 * 100.0
         + _POS_PT_BONUS.get(primary_pos, 0.0)
         + glove_speed_wrc
     )
@@ -1413,7 +1413,7 @@ def estimate_batter_playing_time(
                 proj_fld_150 = frv_lookup.get((mlbam_id, p_year, primary_pos), 0.0)
         proj_bsr_150 = bsr_lookup.get((mlbam_id, p_year), 0.0)
 
-        proj_woba = float(row["wOBA"]) if ("wOBA" in row and pd.notna(row["wOBA"])) else 0.313
+        proj_woba = float(row["wOBA"]) if ("wOBA" in row and pd.notna(row["wOBA"])) else 0.316
         p_info = prospect_lookup.get(mlbam_id)
         fv_val = float(p_info["fv"]) if (p_info and p_info.get("fv") is not None) else None
 

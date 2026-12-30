@@ -45,21 +45,21 @@ import pandas as pd
 logger = logging.getLogger(__name__)
 
 # ---------------------------------------------------------------------------
-# Constants  (2025 FanGraphs; must stay in sync w/ value_determination/config)
+# Constants  (2026 FanGraphs Guts!; must stay in sync w/ engine/valuation/config)
 # ---------------------------------------------------------------------------
 WOBA_WEIGHTS = {
-    'wBB':  0.691,
-    'wHBP': 0.722,
-    'w1B':  0.882,
-    'w2B':  1.252,
-    'w3B':  1.584,
-    'wHR':  2.037,
+    'wBB':  0.698,
+    'wHBP': 0.729,
+    'w1B':  0.890,
+    'w2B':  1.261,
+    'w3B':  1.596,
+    'wHR':  2.049,
 }
 
-WOBA_SCALE       = 1.232
-LG_WOBA          = 0.313
+WOBA_SCALE       = 1.238
+LG_WOBA          = 0.316
 LG_RUNS_PER_PA   = 0.118
-LG_WRC_PER_PA    = 0.117
+LG_WRC_PER_PA    = 0.118
 
 DEFAULT_PA       = 650.0   # full-season PA assumption
 DEFAULT_SF_RATE  = 0.007   # sac-fly share of PA (≈ 4.5 SF / 650 PA)

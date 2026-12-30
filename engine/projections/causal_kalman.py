@@ -1089,7 +1089,7 @@ def causal_kalman_batter_projections(
                         iso=_p1["ISO"], babip=_p1["BABIP"], hr_fb=_p1["HR/FB"],
                         gb_pct=_p1["GB%"], ld_pct=_p1["LD%"], triple_share=triple_share,
                     )
-            _v3_target_woba = _LG_WOBA + ((float(v3_wrc_y1_anchor[pid]) - 100.0) / 100.0) * 1.232 * 0.118
+            _v3_target_woba = _LG_WOBA + ((float(v3_wrc_y1_anchor[pid]) - 100.0) / 100.0) * 1.238 * 0.118
             v3_woba_offset = float(np.clip(_v3_target_woba - _c1["wOBA"], -0.055, 0.055))
 
         d_running = d_y1.copy()

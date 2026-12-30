@@ -275,12 +275,12 @@ def calculate_woba(
     triples: float,
     hr: float,
     pa: Optional[float] = None,
-    wbb: float = 0.691,
-    whbp: float = 0.722,
-    w1b: float = 0.882,
-    w2b: float = 1.252,
-    w3b: float = 1.584,
-    whr: float = 2.037,
+    wbb: float = 0.698,
+    whbp: float = 0.729,
+    w1b: float = 0.890,
+    w2b: float = 1.261,
+    w3b: float = 1.596,
+    whr: float = 2.049,
 ) -> float:
     """Calculate wOBA from counting stats using linear weights."""
     numerator = wbb * bb + whbp * hbp + w1b * singles + w2b * doubles + w3b * triples + whr * hr
