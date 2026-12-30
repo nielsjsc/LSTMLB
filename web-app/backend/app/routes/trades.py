@@ -18,6 +18,13 @@ from app.database import get_db
 from app.models.player import Player
 from app.models.prospect import Prospect
 from app.config import CURRENT_YEAR, PROSPECT_DEFAULT_YEAR, PROSPECT_YEAR_START, PROSPECT_YEAR_END
+from app.utils.filter_export import (
+    make_csv_response,
+    matches_py_rule,
+    normalize_status_bucket,
+    parse_filter_rules,
+    parse_fv_numeric,
+)
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -330,6 +337,26 @@ def _matches_age_filter(age_val: Optional[float], op: Optional[str], target: Opt
     return True
 
 
+_TRADE_VAL_RULE_ALLOWLIST: Dict[str, Dict[str, Any]] = {
+    "tv": {"key": "trade_value", "unit": "millions"},
+    "war_y1": {"key": "projected_war_y1", "unit": "raw"},
+    "ctrl_yrs": {"key": "years_control", "unit": "raw"},
+    "ctrl_war": {"key": "control_war", "unit": "raw"},
+    "war_per_yr": {"key": "avg_war", "unit": "raw"},
+    "wrc_plus": {"key": "wrc_plus", "unit": "raw"},
+    "fip": {"key": "fip", "unit": "raw"},
+    "era": {"key": "era", "unit": "raw"},
+    "prod": {"key": "control_production_value", "unit": "millions"},
+    "sal": {"key": "control_salary_cost", "unit": "millions"},
+    "p10": {"key": "trade_value_p10", "unit": "millions"},
+    "p90": {"key": "trade_value_p90", "unit": "millions"},
+    "age": {"key": "age", "unit": "raw"},
+    "fv": {"key": "fv_num", "unit": "raw"},
+    "g": {"key": "g_bat_y1", "unit": "raw"},
+    "ip": {"key": "ip_y1", "unit": "raw"},
+}
+
+
 @router.get("/trade-val-rank")
 def get_trade_value_rankings(
     db: Session = Depends(get_db),
@@ -338,10 +365,25 @@ def get_trade_value_rankings(
     position: Optional[str] = None,
     player_type: Optional[str] = None,
     control: Optional[str] = None,
+    status: Optional[str] = None,
+    min_ctrl: Optional[int] = None,
+    max_ctrl: Optional[int] = None,
     surplus: Optional[str] = None,
     search: Optional[str] = None,
     age_operator: Optional[str] = None,
     age_value: Optional[int] = None,
+    min_age: Optional[int] = None,
+    max_age: Optional[int] = None,
+    min_tv: Optional[float] = None,
+    max_tv: Optional[float] = None,
+    min_war_y1: Optional[float] = None,
+    min_ctrl_war: Optional[float] = None,
+    max_ctrl_salary: Optional[float] = None,
+    min_fv: Optional[int] = None,
+    min_g: Optional[int] = None,
+    min_ip: Optional[float] = None,
+    rules: Optional[str] = None,
+    format: str = Query("json", pattern="^(json|csv)$"),
     page: int = Query(1, ge=1),
     page_size: int = Query(50, ge=1, le=100),
     sort_by: str = Query(
@@ -353,8 +395,16 @@ def get_trade_value_rankings(
     try:
         from app.database import fold_text
 
+        parsed_rules: List[Tuple[str, str, float]] = []
+        if rules:
+            try:
+                parsed_rules = parse_filter_rules(rules, _TRADE_VAL_RULE_ALLOWLIST)
+            except ValueError as ve:
+                raise HTTPException(status_code=400, detail=str(ve))
+
         search_folded = fold_text(search.strip()) if (search and search.strip()) else None
         team_upper = team.upper().strip() if team else None
+        status_norm = status.strip().lower() if status else None
 
         # Always collect active MLB mlbam_ids first so strict 1-row-per-mlbam_id
         # deduplication matches the Trade Simulator regardless of `level` filter.
@@ -369,7 +419,7 @@ def get_trade_value_rankings(
         )
         mlb_ids: set[int] = {int(p.mlbam_id) for p in mlb_rows_all if p.mlbam_id is not None}
 
-        # Pull Year-1 (CURRENT_YEAR + 1 = 2027) ROS projections for '27 WAR, wRC+, FIP, ERA & status
+        # Pull Year-1 (CURRENT_YEAR + 1 = 2027) ROS projections for '27 WAR, wRC+, FIP, ERA, status, G, IP
         y1_year = CURRENT_YEAR + 1
         y1_rows = (
             db.query(
@@ -380,6 +430,8 @@ def get_trade_value_rankings(
                 Player.fip,
                 Player.era,
                 Player.status,
+                Player.g_bat,
+                Player.ip,
             )
             .filter(
                 Player.year == y1_year,
@@ -402,11 +454,25 @@ def get_trade_value_rankings(
                 "fip": r.fip,
                 "era": r.era,
                 "status": r.status,
+                "g_bat_y1": r.g_bat,
+                "ip_y1": r.ip,
             }
 
         combined: List[Dict[str, Any]] = []
+        mlb_only_filter = (
+            status_norm in ("pre_arb", "arb", "signed", "fa")
+            or bool(control)
+            or min_ctrl is not None
+            or max_ctrl is not None
+            or min_war_y1 is not None
+            or min_ctrl_war is not None
+            or max_ctrl_salary is not None
+            or (min_g is not None and min_g > 0)
+            or (min_ip is not None and min_ip > 0)
+        )
+        prospect_only_filter = (status_norm == "prospect") or (min_fv is not None)
 
-        if level in ("all", "mlb"):
+        if level in ("all", "mlb") and not prospect_only_filter:
             seen_mlb: set[int] = set()
             for p in mlb_rows_all:
                 mid = int(p.mlbam_id) if p.mlbam_id is not None else None
@@ -428,17 +494,27 @@ def get_trade_value_rankings(
                 yc = p.years_control
                 if control == "rental" and yc != 1:
                     continue
+                if control == "2_3" and (yc is None or yc < 2 or yc > 3):
+                    continue
                 if control == "2plus" and (yc is None or yc < 2):
                     continue
                 if control == "4plus" and (yc is None or yc < 4):
                     continue
                 if control == "6plus" and (yc is None or yc < 6):
                     continue
+                if min_ctrl is not None and (yc is None or yc < min_ctrl):
+                    continue
+                if max_ctrl is not None and (yc is None or yc > max_ctrl):
+                    continue
 
                 tv = p.trade_value
                 if surplus == "positive" and (tv is None or tv <= 0):
                     continue
                 if surplus == "negative" and (tv is None or tv >= 0):
+                    continue
+                if min_tv is not None and (tv is None or tv < min_tv * 1_000_000.0):
+                    continue
+                if max_tv is not None and (tv is None or tv > max_tv * 1_000_000.0):
                     continue
 
                 p_team = (p.team or "FA").upper()
@@ -450,16 +526,39 @@ def get_trade_value_rankings(
 
                 if not _matches_age_filter(p.age, age_operator, age_value):
                     continue
+                if min_age is not None and (p.age is None or p.age < min_age):
+                    continue
+                if max_age is not None and (p.age is None or p.age > max_age):
+                    continue
 
                 y1 = y1_map.get(mid) if mid is not None else None
-                combined.append({
+                eff_status = (y1["status"] if (y1 and y1.get("status")) else p.status)
+                if status_norm and normalize_status_bucket(eff_status, False) != status_norm:
+                    continue
+
+                y1_war = y1["projected_war_y1"] if y1 else None
+                if min_war_y1 is not None and (y1_war is None or y1_war < min_war_y1):
+                    continue
+                if min_ctrl_war is not None and (p.control_war is None or p.control_war < min_ctrl_war):
+                    continue
+                if max_ctrl_salary is not None and (p.control_salary_cost is None or p.control_salary_cost > max_ctrl_salary * 1_000_000.0):
+                    continue
+
+                g_y1 = y1["g_bat_y1"] if y1 else None
+                ip_y1 = y1["ip_y1"] if y1 else None
+                if min_g is not None and min_g > 0 and (g_y1 is None or g_y1 < min_g):
+                    continue
+                if min_ip is not None and min_ip > 0 and (ip_y1 is None or ip_y1 < min_ip):
+                    continue
+
+                row_dict = {
                     "id": p.mlbam_id,
                     "mlbam_id": p.mlbam_id,
                     "name": p.name,
                     "team": p.team,
                     "position": p.position,
                     "player_role": p.player_role,
-                    "status": (y1["status"] if (y1 and y1.get("status")) else p.status),
+                    "status": eff_status,
                     "age": p.age,
                     "trade_value": p.trade_value,
                     "trade_value_p10": p.trade_value_p10,
@@ -470,7 +569,9 @@ def get_trade_value_rankings(
                         if (p.trade_value_p90 is not None and p.trade_value_p10 is not None)
                         else None
                     ),
-                    "projected_war_y1": y1["projected_war_y1"] if y1 else None,
+                    "projected_war_y1": y1_war,
+                    "g_bat_y1": g_y1,
+                    "ip_y1": ip_y1,
                     "wrc_plus": y1["wrc_plus"] if y1 else p.wrc_plus,
                     "fip": y1["fip"] if y1 else p.fip,
                     "era": y1["era"] if y1 else p.era,
@@ -489,13 +590,20 @@ def get_trade_value_rankings(
                     "asset_type": "mlb",
                     "is_prospect": False,
                     "fv": None,
+                    "fv_num": None,
                     "top_100": None,
                     "org_rank": None,
                     "eta": None,
                     "prospect_level": None,
-                })
+                }
+                if parsed_rules and not all(
+                    matches_py_rule(row_dict.get(_TRADE_VAL_RULE_ALLOWLIST[f]["key"]), op, val)
+                    for f, op, val in parsed_rules
+                ):
+                    continue
+                combined.append(row_dict)
 
-        if level in ("all", "prospects") and not control:
+        if level in ("all", "prospects") and not mlb_only_filter:
             # Pre-debut prospects (`has_mlb == False`, excluding any mlbam_id already in MLB pool)
             pros_rows = (
                 db.query(Prospect)
@@ -531,6 +639,10 @@ def get_trade_value_rankings(
                     continue
                 if surplus == "negative" and (tv is None or tv >= 0):
                     continue
+                if min_tv is not None and (tv is None or tv < min_tv * 1_000_000.0):
+                    continue
+                if max_tv is not None and (tv is None or tv > max_tv * 1_000_000.0):
+                    continue
 
                 p_org = (pr.org or "").upper()
                 if team_upper and p_org != team_upper:
@@ -541,8 +653,16 @@ def get_trade_value_rankings(
 
                 if not _matches_age_filter(pr.age, age_operator, age_value):
                     continue
+                if min_age is not None and (pr.age is None or pr.age < min_age):
+                    continue
+                if max_age is not None and (pr.age is None or pr.age > max_age):
+                    continue
 
-                combined.append({
+                fv_num = parse_fv_numeric(pr.fv)
+                if min_fv is not None and (fv_num is None or fv_num < min_fv):
+                    continue
+
+                row_dict = {
                     "id": pr.mlbam_id or pr.id,
                     "mlbam_id": pr.mlbam_id,
                     "name": pr.name,
@@ -561,6 +681,8 @@ def get_trade_value_rankings(
                         else None
                     ),
                     "projected_war_y1": None,
+                    "g_bat_y1": None,
+                    "ip_y1": None,
                     "wrc_plus": None,
                     "fip": None,
                     "era": None,
@@ -579,11 +701,18 @@ def get_trade_value_rankings(
                     "asset_type": "prospect",
                     "is_prospect": True,
                     "fv": pr.fv,
+                    "fv_num": fv_num,
                     "top_100": int(pr.top_100) if pr.top_100 is not None else None,
                     "org_rank": int(pr.org_rank) if pr.org_rank is not None else None,
                     "eta": int(pr.eta) if pr.eta is not None else None,
                     "prospect_level": pr.level,
-                })
+                }
+                if parsed_rules and not all(
+                    matches_py_rule(row_dict.get(_TRADE_VAL_RULE_ALLOWLIST[f]["key"]), op, val)
+                    for f, op, val in parsed_rules
+                ):
+                    continue
+                combined.append(row_dict)
 
         # Sort with nulls ALWAYS last regardless of asc/desc
         reverse = sort_direction == "desc"
@@ -597,6 +726,41 @@ def get_trade_value_rankings(
         is_null.sort(key=lambda r: float(r.get("trade_value") or 0), reverse=True)
 
         ordered = non_null + is_null
+
+        if format == "csv":
+            def _m(v: Any) -> Any:
+                return round(float(v) / 1_000_000.0, 2) if v is not None else ""
+
+            def _r(v: Any, d: int = 1) -> Any:
+                return round(float(v), d) if v is not None else ""
+
+            headers = [
+                "Rank", "Player", "MLBAM ID", "Asset Type", "Team", "Pos", "Age",
+                "Trade Value ($M)", "2027 WAR", "Ctrl Yrs", "Ctrl WAR", "WAR/yr",
+                "2027 wRC+", "2027 FIP", "2027 G", "2027 IP",
+                "Prod ($M)", "Salary ($M)", "P10 ($M)", "P90 ($M)", "Status", "FV", "ETA",
+            ]
+            csv_rows = [
+                [
+                    idx, r["name"], r["mlbam_id"] or "", r["asset_type"],
+                    (r["team"] or "FA").upper(), r["position"] or "",
+                    r["age"] if r["age"] is not None else "",
+                    _m(r["trade_value"]), _r(r["projected_war_y1"], 2),
+                    r["years_control"] if r["years_control"] is not None else "",
+                    _r(r["control_war"], 1), _r(r["avg_war"], 2),
+                    int(round(r["wrc_plus"])) if r["wrc_plus"] is not None else "",
+                    _r(r["fip"], 2),
+                    int(round(r["g_bat_y1"])) if r["g_bat_y1"] is not None else "",
+                    _r(r["ip_y1"], 1),
+                    _m(r["control_production_value"]), _m(r["control_salary_cost"]),
+                    _m(r["trade_value_p10"]), _m(r["trade_value_p90"]),
+                    r["status"] or ("Prospect" if r["is_prospect"] else ""),
+                    r["fv"] or "", r["eta"] or "",
+                ]
+                for idx, r in enumerate(ordered, start=1)
+            ]
+            return make_csv_response("baseballvalues-trade-values.csv", headers, csv_rows)
+
         total_count = len(ordered)
         start = (page - 1) * page_size
         results = ordered[start : start + page_size]
@@ -608,6 +772,8 @@ def get_trade_value_rankings(
             "current_page": page,
         }
 
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error(f"Error getting trade value rankings: {str(e)}")
         raise HTTPException(status_code=500, detail=str(e))
@@ -2611,6 +2777,7 @@ def get_past_trades(
     search: Optional[str] = None,
     featured: Optional[bool] = None,
     confidence: Optional[str] = None,
+    format: str = Query("json", pattern="^(json|csv)$"),
     db: Session = Depends(get_db),
 ):
     """List all evaluated past trades with sorting, filtering, and pagination."""
@@ -2652,6 +2819,37 @@ def get_past_trades(
         )
     else:
         query = query.order_by(order_fn(col), desc(PastTrade.date))
+
+    # ── CSV Export (full filtered list) ──────────────────────────────────
+    if format == "csv":
+        all_trades = query.all()
+        headers = [
+            "Trade ID", "Date", "Year", "Teams", "Winner",
+            "Net Surplus Diff ($M)", "Total Trade WAR", "Players", "Max Prospect FV",
+            "Summary",
+        ]
+        csv_rows = []
+        for t in all_trades:
+            s = t.to_summary_dict()
+            side_parts = []
+            for side in (s.get("sides") or []):
+                pnames = ", ".join(p.get("name", "") for p in (side.get("players") or []) if p.get("name"))
+                surp_m = round(float(side.get("total_surplus") or 0) / 1_000_000.0, 2)
+                side_parts.append(f"{side.get('team')}: {pnames} ({surp_m:+.2f}M)")
+            csv_rows.append([
+                t.trade_id,
+                t.date,
+                t.year,
+                t.teams_csv or "",
+                t.winner or "",
+                round(float(t.surplus_diff or 0) / 1_000_000.0, 2) if t.surplus_diff is not None else "",
+                round(float(t.total_trade_war or 0), 2) if t.total_trade_war is not None else "",
+                t.n_players or "",
+                t.max_prospect_fv or "",
+                " | ".join(side_parts),
+            ])
+        fname = f"baseballvalues-past-trades{f'-{team.upper()}' if team else ''}{f'-{year}' if year else ''}.csv"
+        return make_csv_response(fname, headers, csv_rows)
 
     # ── Pagination ───────────────────────────────────────────────────────
     total = query.count()

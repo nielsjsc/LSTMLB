@@ -1,4 +1,5 @@
 import { API_BASE as CONFIG_API_BASE, PROSPECT_DEFAULT_YEAR, CURRENT_YEAR } from '../config';
+import { downloadCsvFromUrl } from '../utils/csvExport';
 
 const API_BASE = CONFIG_API_BASE;
 
@@ -853,9 +854,65 @@ export const getPlayerMiLBStats = async (playerId: number): Promise<MiLBStatsRes
   return response.json();
 };
 
+  export interface ProjectionsFilterParams {
+  year: number;
+  playerType: 'hitter' | 'pitcher';
+  team?: string;
+  position?: string;
+  page?: number;
+  pageSize?: number;
+  sortBy?: string;
+  sortDirection?: 'asc' | 'desc';
+  projectionType?: 'ros' | 'preseason';
+  search?: string;
+  minG?: number;
+  maxG?: number;
+  minIp?: number;
+  minGs?: number;
+  minAge?: number;
+  maxAge?: number;
+  status?: string;
+  minWar?: number;
+  minWrcPlus?: number;
+  maxFip?: number;
+  surplus?: string;
+  maxSalary?: number;
+  rules?: string;
+}
+
+function buildProjectionsParams(p: ProjectionsFilterParams, format: 'json' | 'csv' = 'json'): URLSearchParams {
+  const params = new URLSearchParams({
+    year: p.year.toString(),
+    player_type: p.playerType,
+    page: (p.page ?? 1).toString(),
+    page_size: (p.pageSize ?? 50).toString(),
+    projection_type: p.projectionType ?? 'ros',
+  });
+  if (format === 'csv') params.append('format', 'csv');
+  if (p.team) params.append('team', p.team);
+  if (p.position) params.append('position', p.position);
+  if (p.search && p.search.trim()) params.append('search', p.search.trim());
+  if (p.minG !== undefined && p.minG > 0) params.append('min_g', p.minG.toString());
+  if (p.maxG !== undefined && p.maxG > 0) params.append('max_g', p.maxG.toString());
+  if (p.minIp !== undefined && p.minIp > 0) params.append('min_ip', p.minIp.toString());
+  if (p.minGs !== undefined && p.minGs > 0) params.append('min_gs', p.minGs.toString());
+  if (p.minAge !== undefined) params.append('min_age', p.minAge.toString());
+  if (p.maxAge !== undefined) params.append('max_age', p.maxAge.toString());
+  if (p.status) params.append('status', p.status);
+  if (p.minWar !== undefined) params.append('min_war', p.minWar.toString());
+  if (p.minWrcPlus !== undefined) params.append('min_wrc_plus', p.minWrcPlus.toString());
+  if (p.maxFip !== undefined) params.append('max_fip', p.maxFip.toString());
+  if (p.surplus) params.append('surplus', p.surplus);
+  if (p.maxSalary !== undefined) params.append('max_salary', p.maxSalary.toString());
+  if (p.rules) params.append('rules', p.rules);
+  if (p.sortBy) params.append('sort_by', p.sortBy);
+  if (p.sortDirection) params.append('sort_direction', p.sortDirection);
+  return params;
+}
+
   export const getProjections = async (
-  year: number,
-  playerType: 'hitter' | 'pitcher',
+  yearOrParams: number | ProjectionsFilterParams,
+  playerType?: 'hitter' | 'pitcher',
   team?: string,
   position?: string,
   page: number = 1,
@@ -867,27 +924,90 @@ export const getPlayerMiLBStats = async (playerId: number): Promise<MiLBStatsRes
   minG?: number,
   minIp?: number,
 ): Promise<ProjectionResponse> => {
-  const params = new URLSearchParams({
-      year: year.toString(),
-      player_type: playerType,
-      page: page.toString(),
-      page_size: pageSize.toString(),
-      projection_type: projectionType,
-  });
-
-  if (team) params.append('team', team);
-  if (position) params.append('position', position);
-  if (search && search.trim()) params.append('search', search.trim());
-  if (minG !== undefined && minG > 0) params.append('min_g', minG.toString());
-  if (minIp !== undefined && minIp > 0) params.append('min_ip', minIp.toString());
-  if (sortBy) params.append('sort_by', sortBy);
-  if (sortDirection) params.append('sort_direction', sortDirection);
-
+  const filterObj: ProjectionsFilterParams =
+    typeof yearOrParams === 'object'
+      ? yearOrParams
+      : {
+          year: yearOrParams,
+          playerType: playerType ?? 'hitter',
+          team,
+          position,
+          page,
+          pageSize,
+          sortBy,
+          sortDirection,
+          projectionType,
+          search,
+          minG,
+          minIp,
+        };
+  const params = buildProjectionsParams(filterObj, 'json');
   const response = await fetch(`${API_BASE}/projections?${params}`, {
     headers: createApiHeaders()
   });
   if (!response.ok) throw new Error('Failed to fetch projections');
   return response.json();
+};
+
+export const exportProjectionsCsv = async (p: ProjectionsFilterParams): Promise<void> => {
+  const params = buildProjectionsParams(p, 'csv');
+  const fname = `baseballvalues-projections-${p.playerType}s-${p.year}.csv`;
+  await downloadCsvFromUrl(`${API_BASE}/projections?${params}`, fname, createApiHeaders());
+};
+
+export const exportProspectsCsv = async (p: {
+  playerType: 'all' | 'hitter' | 'pitcher';
+  team?: string;
+  position?: string;
+  year?: number;
+  sortBy?: string;
+  sortDirection?: 'asc' | 'desc';
+  search?: string;
+  includeGraduated?: boolean;
+}): Promise<void> => {
+  const year = p.year ?? PROSPECT_DEFAULT_YEAR;
+  const params = new URLSearchParams({
+    player_type: p.playerType,
+    year: year.toString(),
+    format: 'csv',
+    sort_direction: p.sortDirection ?? 'asc',
+  });
+  if (p.includeGraduated) params.append('include_graduated', 'true');
+  if (p.team) params.append('team', p.team);
+  if (p.position) params.append('position', p.position);
+  if (p.search && p.search.trim()) params.append('search', p.search.trim());
+  if (p.sortBy) params.append('sort_by', p.sortBy);
+  await downloadCsvFromUrl(
+    `${API_BASE}/prospects?${params}`,
+    `baseballvalues-prospects-${year}.csv`,
+    createApiHeaders()
+  );
+};
+
+export const exportPastTradesCsv = async (p: {
+  sortBy?: string;
+  sortDir?: string;
+  team?: string;
+  year?: number | '';
+  search?: string;
+  featured?: boolean;
+  confidence?: string;
+  minWar?: number;
+}): Promise<void> => {
+  const params = new URLSearchParams({ format: 'csv' });
+  if (p.sortBy) params.append('sort_by', p.sortBy);
+  if (p.sortDir) params.append('sort_dir', p.sortDir);
+  if (p.team) params.append('team', p.team);
+  if (p.year) params.append('year', String(p.year));
+  if (p.search && p.search.trim()) params.append('search', p.search.trim());
+  if (p.featured !== undefined) params.append('featured', String(p.featured));
+  if (p.confidence) params.append('confidence', p.confidence);
+  if (p.minWar !== undefined) params.append('min_war', String(p.minWar));
+  await downloadCsvFromUrl(
+    `${API_BASE}/trades/past-trades?${params}`,
+    'baseballvalues-past-trades.csv',
+    createApiHeaders()
+  );
 };
 
 // TRADE VALUE RANKING
@@ -938,37 +1058,65 @@ export interface TradeValueRankingsResponse {
   current_page: number;
 }
 
-export const getTradeValueRankings = async (
-  params: {
-    level?: 'all' | 'mlb' | 'prospects';
-    team?: string;
-    position?: string;
-    playerType?: 'hitter' | 'pitcher';
-    control?: string;
-    surplus?: string;
-    search?: string;
-    ageOperator?: '>=' | '<=' | '=';
-    ageValue?: number;
-    page?: number;
-    pageSize?: number;
-    sortBy?: string;
-    sortDirection?: 'asc' | 'desc';
-  } = {}
-): Promise<TradeValueRankingsResponse> => {
+export interface TradeValueFilterParams {
+  level?: 'all' | 'mlb' | 'prospects';
+  team?: string;
+  position?: string;
+  playerType?: 'hitter' | 'pitcher';
+  control?: string;
+  status?: string;
+  minCtrl?: number;
+  maxCtrl?: number;
+  surplus?: string;
+  search?: string;
+  ageOperator?: '>=' | '<=' | '=';
+  ageValue?: number;
+  minAge?: number;
+  maxAge?: number;
+  minTv?: number;
+  maxTv?: number;
+  minWarY1?: number;
+  minCtrlWar?: number;
+  maxCtrlSalary?: number;
+  minFv?: number;
+  minG?: number;
+  minIp?: number;
+  rules?: string;
+  page?: number;
+  pageSize?: number;
+  sortBy?: string;
+  sortDirection?: 'asc' | 'desc';
+}
+
+function buildTradeValuesParams(params: TradeValueFilterParams, format: 'json' | 'csv' = 'json'): URLSearchParams {
   const {
     level = 'all',
     team,
     position,
     playerType,
     control,
+    status,
+    minCtrl,
+    maxCtrl,
     surplus,
     search,
     ageOperator,
     ageValue,
+    minAge,
+    maxAge,
+    minTv,
+    maxTv,
+    minWarY1,
+    minCtrlWar,
+    maxCtrlSalary,
+    minFv,
+    minG,
+    minIp,
+    rules,
     page = 1,
     pageSize = 50,
     sortBy = 'trade_value',
-    sortDirection = 'desc'
+    sortDirection = 'desc',
   } = params;
 
   const queryParams = new URLSearchParams({
@@ -977,15 +1125,39 @@ export const getTradeValueRankings = async (
     page_size: pageSize.toString(),
     sort_by: sortBy,
     sort_direction: sortDirection,
-    ...(team && { team }),
-    ...(position && { position }),
-    ...(playerType && { player_type: playerType }),
-    ...(control && { control }),
-    ...(surplus && { surplus }),
-    ...(search && search.trim() && { search: search.trim() }),
-    ...(ageValue !== undefined && ageOperator && { age_operator: ageOperator, age_value: ageValue.toString() })
   });
+  if (format === 'csv') queryParams.append('format', 'csv');
+  if (team) queryParams.append('team', team);
+  if (position) queryParams.append('position', position);
+  if (playerType) queryParams.append('player_type', playerType);
+  if (control) queryParams.append('control', control);
+  if (status) queryParams.append('status', status);
+  if (minCtrl !== undefined) queryParams.append('min_ctrl', String(minCtrl));
+  if (maxCtrl !== undefined) queryParams.append('max_ctrl', String(maxCtrl));
+  if (surplus) queryParams.append('surplus', surplus);
+  if (search && search.trim()) queryParams.append('search', search.trim());
+  if (ageValue !== undefined && ageOperator) {
+    queryParams.append('age_operator', ageOperator);
+    queryParams.append('age_value', ageValue.toString());
+  }
+  if (minAge !== undefined) queryParams.append('min_age', String(minAge));
+  if (maxAge !== undefined) queryParams.append('max_age', String(maxAge));
+  if (minTv !== undefined) queryParams.append('min_tv', String(minTv));
+  if (maxTv !== undefined) queryParams.append('max_tv', String(maxTv));
+  if (minWarY1 !== undefined) queryParams.append('min_war_y1', String(minWarY1));
+  if (minCtrlWar !== undefined) queryParams.append('min_ctrl_war', String(minCtrlWar));
+  if (maxCtrlSalary !== undefined) queryParams.append('max_ctrl_salary', String(maxCtrlSalary));
+  if (minFv !== undefined) queryParams.append('min_fv', String(minFv));
+  if (minG !== undefined && minG > 0) queryParams.append('min_g', String(minG));
+  if (minIp !== undefined && minIp > 0) queryParams.append('min_ip', String(minIp));
+  if (rules) queryParams.append('rules', rules);
+  return queryParams;
+}
 
+export const getTradeValueRankings = async (
+  params: TradeValueFilterParams = {}
+): Promise<TradeValueRankingsResponse> => {
+  const queryParams = buildTradeValuesParams(params, 'json');
   const url = `${API_BASE}/trades/trade-val-rank?${queryParams}`;
 
   const response = await fetch(url, {
@@ -996,6 +1168,15 @@ export const getTradeValueRankings = async (
     throw new Error(`Failed to fetch trade value rankings: ${errorText}`);
   }
   return response.json();
+};
+
+export const exportTradeValuesCsv = async (params: TradeValueFilterParams = {}): Promise<void> => {
+  const queryParams = buildTradeValuesParams(params, 'csv');
+  await downloadCsvFromUrl(
+    `${API_BASE}/trades/trade-val-rank?${queryParams}`,
+    'baseballvalues-trade-values.csv',
+    createApiHeaders()
+  );
 };
 
 export interface TeamSummaryRow {

@@ -12,6 +12,7 @@ import { PROSPECT_DEFAULT_YEAR } from '../../config';
 import ReferenceTable, { ReferenceColumn } from '../../components/ReferenceTable';
 import TableSkeleton from '../../components/TableSkeleton';
 import TeamLogo from '../../components/TeamLogo';
+import { downloadCsv } from '../../utils/csvExport';
 
 const DIVISIONS = ['AL East', 'AL Central', 'AL West', 'NL East', 'NL Central', 'NL West'];
 
@@ -171,26 +172,54 @@ const TeamsDirectory = () => {
             <span className="text-[11px] text-slate-500 tabular-nums">30 clubs</span>
           </div>
 
-          <div className="inline-flex h-7 rounded-sm border border-slate-300 bg-white overflow-hidden shrink-0">
+          <div className="flex items-center gap-1.5 shrink-0">
+            <div className="inline-flex h-7 rounded-sm border border-slate-300 bg-white overflow-hidden shrink-0">
+              <button
+                type="button"
+                onClick={() => setGroupMode('all')}
+                className={`px-2 py-0 text-[11.5px] font-semibold transition-colors ${
+                  groupMode === 'all' ? 'bg-navy-700 text-white' : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                All (30)
+              </button>
+              <button
+                type="button"
+                onClick={() => setGroupMode('division')}
+                className={`px-2 py-0 text-[11.5px] font-semibold border-l border-slate-300 transition-colors ${
+                  groupMode === 'division'
+                    ? 'bg-navy-700 text-white'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                By Division
+              </button>
+            </div>
             <button
               type="button"
-              onClick={() => setGroupMode('all')}
-              className={`px-2 py-0 text-[11.5px] font-semibold transition-colors ${
-                groupMode === 'all' ? 'bg-navy-700 text-white' : 'text-slate-600 hover:text-slate-900'
-              }`}
+              disabled={enrichedTeams.length === 0}
+              onClick={() => {
+                downloadCsv(
+                  'baseballvalues-teams.csv',
+                  ['Rank', 'Team', 'Code', 'Division', 'MLB Surplus ($M)', 'Farm Value ($M)', 'Total Value ($M)', 'Ctrl WAR', 'Payroll ($M)', 'MLB Count', 'Farm Count'],
+                  enrichedTeams.map((t, idx) => [
+                    idx + 1,
+                    t.name,
+                    t.team,
+                    t.division,
+                    Number((t.net_surplus / 1e6).toFixed(2)),
+                    Number((t.farm_value / 1e6).toFixed(2)),
+                    Number(((t.net_surplus + t.farm_value) / 1e6).toFixed(2)),
+                    Number(t.control_war.toFixed(1)),
+                    Number((t.payroll / 1e6).toFixed(2)),
+                    t.mlb_count,
+                    t.farm_count,
+                  ])
+                );
+              }}
+              className="h-7 px-2.5 rounded-sm border border-slate-300 bg-white text-[11.5px] font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40 transition-colors"
             >
-              All (30)
-            </button>
-            <button
-              type="button"
-              onClick={() => setGroupMode('division')}
-              className={`px-2 py-0 text-[11.5px] font-semibold border-l border-slate-300 transition-colors ${
-                groupMode === 'division'
-                  ? 'bg-navy-700 text-white'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              By Division
+              Export CSV
             </button>
           </div>
         </div>
@@ -649,10 +678,37 @@ const TeamDetail = ({ teamCode }: { teamCode: string }) => {
         <div className="space-y-6 py-3 pb-8">
           {/* 1. MLB Roster Assets */}
           <section id="roster" className="scroll-mt-16">
-            <div className="px-2.5 md:px-0 pb-1.5 flex items-baseline justify-between">
+            <div className="px-2.5 md:px-0 pb-1.5 flex items-center justify-between gap-2">
               <h2 className="text-xs font-bold uppercase tracking-wider text-slate-900 font-display">
                 MLB Roster Assets ({mlbPlayers.length})
               </h2>
+              <button
+                type="button"
+                disabled={mlbPlayers.length === 0}
+                onClick={() => {
+                  downloadCsv(
+                    `baseballvalues-${codeUpper}-roster.csv`,
+                    ['Rank', 'Player', 'MLBAM ID', 'Pos', 'Age', 'Trade Value ($M)', '2027 WAR', 'Ctrl Yrs', 'Ctrl WAR', 'Prod ($M)', 'Salary ($M)', 'Status'],
+                    mlbPlayers.map((p, idx) => [
+                      idx + 1,
+                      p.name,
+                      p.mlbam_id ?? '',
+                      p.position || '',
+                      p.age != null ? Math.round(p.age) : '',
+                      p.trade_value != null ? Number((p.trade_value / 1e6).toFixed(2)) : '',
+                      p.projected_war_y1 != null ? Number(p.projected_war_y1.toFixed(2)) : '',
+                      p.years_control ?? '',
+                      p.control_war != null ? Number(p.control_war.toFixed(1)) : '',
+                      p.control_production_value != null ? Number((p.control_production_value / 1e6).toFixed(2)) : '',
+                      p.control_salary_cost != null ? Number((p.control_salary_cost / 1e6).toFixed(2)) : '',
+                      p.status || '',
+                    ])
+                  );
+                }}
+                className="h-7 px-2 rounded-sm border border-slate-300 bg-white text-[11px] font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40 transition-colors"
+              >
+                Export CSV
+              </button>
             </div>
             {mlbLoading && mlbPlayers.length === 0 ? (
               <div className="px-3">
@@ -688,16 +744,44 @@ const TeamDetail = ({ teamCode }: { teamCode: string }) => {
 
           {/* 2. Farm System */}
           <section id="farm" className="scroll-mt-16">
-            <div className="px-2.5 md:px-0 pb-1.5 flex items-baseline justify-between">
+            <div className="px-2.5 md:px-0 pb-1.5 flex items-center justify-between gap-2">
               <h2 className="text-xs font-bold uppercase tracking-wider text-slate-900 font-display">
                 Farm System ({mergedProspects.length})
               </h2>
-              <Link
-                to={`/prospects?team=${codeUpper}`}
-                className="text-[11px] font-semibold text-accent-blue hover:underline"
-              >
-                Full Board &rarr;
-              </Link>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={mergedProspects.length === 0}
+                  onClick={() => {
+                    downloadCsv(
+                      `baseballvalues-${codeUpper}-farm.csv`,
+                      ['Rank', 'Prospect', 'MLBAM ID', 'Pos', 'Age', 'Level', 'ETA', 'FV', 'Top 100', 'Org Rk', 'Trade Value ($M)'],
+                      mergedProspects.map((pr, idx) => [
+                        idx + 1,
+                        pr.name,
+                        pr.mlbam_id ?? '',
+                        pr.position || '',
+                        pr.age != null ? Number(pr.age.toFixed(1)) : '',
+                        pr.level || '',
+                        pr.eta ?? '',
+                        pr.fv || '',
+                        pr.top_100 ?? '',
+                        pr.org_rank ?? '',
+                        pr.trade_value != null ? Number((pr.trade_value / 1e6).toFixed(2)) : '',
+                      ])
+                    );
+                  }}
+                  className="h-7 px-2 rounded-sm border border-slate-300 bg-white text-[11px] font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40 transition-colors"
+                >
+                  Export CSV
+                </button>
+                <Link
+                  to={`/prospects?team=${codeUpper}`}
+                  className="text-[11px] font-semibold text-accent-blue hover:underline"
+                >
+                  Full Board &rarr;
+                </Link>
+              </div>
             </div>
             {(hitProsLoading || pitProsLoading) && mergedProspects.length === 0 ? (
               <div className="px-3">

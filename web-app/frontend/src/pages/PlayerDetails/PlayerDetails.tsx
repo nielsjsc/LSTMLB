@@ -39,6 +39,7 @@ import TeamLogo from '../../components/TeamLogo';
 import MiLBStatsTable from '../../components/MiLBStatsTable';
 import TableSkeleton from '../../components/TableSkeleton';
 import { trackEvent } from '../../utils/analytics';
+import { downloadCsv } from '../../utils/csvExport';
 
 // ─── Formatters ──────────────────────────────────────────────
 const fmt = {
@@ -1324,6 +1325,71 @@ const PlayerDetails: React.FC = () => {
     },
   ].filter((x): x is { id: string; label: string } => Boolean(x));
 
+  const handleExportPlayerCsv = () => {
+    if (!player) return;
+    const slug = (player.name || 'player')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '');
+    const projRows = (player.projections || [])
+      .slice()
+      .sort((a, b) => a.year - b.year);
+    const headers = [
+      'Year', 'Type', 'Team', 'Age', 'Status', 'G_Bat', 'WAR_Bat', 'AVG', 'OBP', 'SLG', 'OPS',
+      'HR', 'R', 'RBI', 'SB', 'wOBA', 'wRC+', 'BB%_Bat', 'K%_Bat', 'Bat', 'BsR', 'Def',
+      'G_Pit', 'GS', 'IP', 'WAR_Pit', 'ERA', 'FIP', 'K%_Pit', 'BB%_Pit', 'GB%', 'FB%', 'HR/9',
+      'Prod ($M)', 'Salary ($M)', 'Surplus ($M)',
+    ];
+    const rows = projRows.map((p) => {
+      const h = p.hitting;
+      const pit = p.pitching;
+      const val = p.value;
+      const sal = val?.raw_salary_cost ?? val?.salary_cost;
+      const fmtM = (n: number | null | undefined) => (n != null ? Number((n / 1e6).toFixed(2)) : '');
+      const fmtP = (n: number | null | undefined) => (n != null ? Number((n * 100).toFixed(1)) : '');
+      const fmtN = (n: number | null | undefined, d: number) => (n != null ? Number(n.toFixed(d)) : '');
+      return [
+        p.year,
+        p.year <= CURRENT_YEAR ? 'Historical' : 'Projected',
+        (p.team || '').toUpperCase(),
+        p.age != null ? Math.round(p.age) : '',
+        p.status || '',
+        h?.g_bat != null ? Math.round(h.g_bat) : '',
+        fmtN(h?.war_bat, 2),
+        fmtN(h?.avg, 3),
+        fmtN(h?.obp, 3),
+        fmtN(h?.slg, 3),
+        fmtN(h?.ops, 3),
+        h?.hr != null ? Math.round(h.hr) : '',
+        h?.r != null ? Math.round(h.r) : '',
+        h?.rbi != null ? Math.round(h.rbi) : '',
+        h?.sb != null ? Math.round(h.sb) : '',
+        fmtN(h?.woba, 3),
+        h?.wrc_plus != null ? Math.round(h.wrc_plus) : '',
+        fmtP(h?.bb_pct_bat),
+        fmtP(h?.k_pct_bat),
+        fmtN(h?.bat, 1),
+        fmtN(h?.bsr, 1),
+        fmtN(h?.def_value, 1),
+        pit?.g_pit != null ? Math.round(pit.g_pit) : '',
+        pit?.gs != null ? Math.round(pit.gs) : '',
+        fmtN(pit?.ip, 1),
+        fmtN(pit?.war_pit, 2),
+        fmtN(pit?.era, 2),
+        fmtN(pit?.fip, 2),
+        fmtP(pit?.k_pct_pit),
+        fmtP(pit?.bb_pct_pit),
+        fmtP((pit as any)?.gb_pct),
+        fmtP((pit as any)?.fb_pct),
+        fmtN(pit?.hr_9, 2),
+        fmtM(val?.production_value),
+        fmtM(sal),
+        fmtM(val?.annual_surplus),
+      ];
+    });
+    downloadCsv(`baseballvalues-${slug}.csv`, headers, rows);
+  };
+
   return (
     <div className="bg-white">
       {/* ════════════════════════════════════════════════════
@@ -1558,6 +1624,15 @@ const PlayerDetails: React.FC = () => {
                   </a>
                 </React.Fragment>
               ))}
+              {(player.projections?.length ?? 0) > 0 && (
+                <button
+                  type="button"
+                  onClick={handleExportPlayerCsv}
+                  className="ml-auto px-2 py-0.5 rounded-sm border border-slate-300 bg-white text-[11px] font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0"
+                >
+                  Export CSV
+                </button>
+              )}
             </div>
           )}
         </div>
@@ -1815,6 +1890,15 @@ const PlayerDetails: React.FC = () => {
                 {sec.label}
               </a>
             ))}
+            {(player.projections?.length ?? 0) > 0 && (
+              <button
+                type="button"
+                onClick={handleExportPlayerCsv}
+                className="ml-auto h-7 px-2.5 rounded-sm border border-slate-300 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0 transition-colors"
+              >
+                Export CSV
+              </button>
+            )}
           </div>
         </div>
       )}

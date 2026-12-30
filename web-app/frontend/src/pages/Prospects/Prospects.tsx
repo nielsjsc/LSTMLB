@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef, useMemo } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useProspects } from '../../hooks/useApi';
-import { Prospect } from '../../services/api';
+import { exportProspectsCsv, Prospect } from '../../services/api';
 import ReferenceTable, { GlossaryItem, ReferenceColumn } from '../../components/ReferenceTable';
 import TableSkeleton from '../../components/TableSkeleton';
 import { PROSPECT_YEARS, PROSPECT_DEFAULT_YEAR } from '../../config';
@@ -60,6 +60,7 @@ const ProspectsPage = () => {
   const page = Math.max(1, parseInt(searchParams.get('page') || '1', 10) || 1);
 
   const [searchInput, setSearchInput] = useState(q);
+  const [exporting, setExporting] = useState(false);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
@@ -402,6 +403,33 @@ const ProspectsPage = () => {
               aria-label="Filter prospects by name"
               className="h-8 py-0 flex-1 min-w-0 max-w-[220px] px-2 border border-slate-300 rounded-sm bg-white text-[16px] md:text-xs text-slate-900 placeholder-slate-400 focus:outline-none focus:border-navy-600"
             />
+
+            <button
+              type="button"
+              disabled={exporting || !data || data.count === 0}
+              onClick={async () => {
+                if (exporting) return;
+                setExporting(true);
+                try {
+                  await exportProspectsCsv({
+                    playerType,
+                    team,
+                    year,
+                    sortBy,
+                    sortDirection,
+                    search: q || undefined,
+                    includeGraduated,
+                  });
+                } catch (err) {
+                  console.error('Failed to export prospects CSV:', err);
+                } finally {
+                  setExporting(false);
+                }
+              }}
+              className="h-8 px-2.5 rounded-sm border border-slate-300 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40 shrink-0 transition-colors"
+            >
+              {exporting ? 'Exporting…' : 'Export CSV'}
+            </button>
 
             {data && (
               <span className="text-[11px] md:text-xs text-slate-500 tabular-nums whitespace-nowrap ml-auto">

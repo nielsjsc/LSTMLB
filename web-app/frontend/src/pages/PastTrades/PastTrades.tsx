@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { PastTradeSummary, TradePlayerSummary } from '../../services/api';
+import { exportPastTradesCsv, PastTradeSummary, TradePlayerSummary } from '../../services/api';
 import { usePastTrades } from '../../hooks/useApi';
 import { CURRENT_YEAR } from '../../config';
 
@@ -220,6 +220,7 @@ export default function PastTrades() {
   const page = Math.max(1, parseInt(searchParams.get('page') || '1', 10) || 1);
 
   const [searchInput, setSearchInput] = useState(search);
+  const [exporting, setExporting] = useState(false);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
@@ -354,6 +355,32 @@ export default function PastTrades() {
               onChange={(e) => handleSearchChange(e.target.value)}
               className="h-8 py-0 flex-1 min-w-0 max-w-[240px] px-2 border border-slate-300 rounded-sm bg-white text-[16px] md:text-xs text-slate-900 placeholder-slate-400 focus:outline-none focus:border-navy-600"
             />
+
+            <button
+              type="button"
+              disabled={exporting || total === 0}
+              onClick={async () => {
+                if (exporting) return;
+                setExporting(true);
+                try {
+                  await exportPastTradesCsv({
+                    sortBy,
+                    sortDir,
+                    team: teamFilter || undefined,
+                    year: yearFilter,
+                    search: search || undefined,
+                    featured: notableOnly ? true : undefined,
+                  });
+                } catch (err) {
+                  console.error('Failed to export past trades CSV:', err);
+                } finally {
+                  setExporting(false);
+                }
+              }}
+              className="h-8 px-2.5 rounded-sm border border-slate-300 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40 shrink-0 transition-colors"
+            >
+              {exporting ? 'Exporting…' : 'Export CSV'}
+            </button>
 
             <span className="text-[11px] md:text-xs text-slate-500 tabular-nums whitespace-nowrap ml-auto">
               {loading ? '…' : `${total.toLocaleString()} trades`}

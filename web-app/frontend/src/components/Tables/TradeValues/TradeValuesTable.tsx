@@ -53,13 +53,13 @@ const fmtStatus = (p: TradeValueRankings) => {
 };
 
 const TRADE_VALUE_GLOSSARY: GlossaryItem[] = [
-  { term: 'TV', definition: 'Expected net surplus value (Field $ − Sal $, PV & risk adjusted).' },
+  { term: 'TV', definition: 'Expected net surplus value (Prod $ − Sal $, PV & risk adjusted).' },
   { term: "'27 WAR", definition: 'Projected 2027 rest-of-season total WAR.' },
   { term: 'Ctrl', definition: 'Remaining seasons of club control (or prospect ETA).' },
   { term: 'Ctrl WAR', definition: 'Cumulative projected WAR across all remaining control years.' },
   { term: 'WAR/yr', definition: 'Average projected WAR per remaining control year.' },
   { term: "'27 Rate", definition: 'Projected 2027 wRC+ (hitters) or FIP (pitchers).' },
-  { term: 'Field $', definition: 'Projected on-field dollar value over control years.' },
+  { term: 'Prod $', definition: 'Projected on-field production value over control years.' },
   { term: 'Sal $', definition: 'Projected contract / arbitration salary cost over control years.' },
   { term: 'P10 / P90', definition: '10th and 90th percentile Monte Carlo trade value outcomes.' },
 ];
@@ -103,7 +103,7 @@ const TradeValuesTable: React.FC<TradeValuesTableProps> = ({
         sortKey: 'age',
         desktopOnly: true,
         render: (p) => (
-          <span className="font-mono text-slate-600">
+          <span className="tabular-nums text-slate-600">
             {p.age != null ? Math.round(p.age) : '—'}
           </span>
         ),
@@ -117,7 +117,7 @@ const TradeValuesTable: React.FC<TradeValuesTableProps> = ({
           const tv = p.trade_value;
           const color =
             tv > 40_000 ? 'text-gain' : tv < -40_000 ? 'text-loss' : 'text-slate-600';
-          return <span className={`font-mono font-bold ${color}`}>{fmtMillions(tv, true)}</span>;
+          return <span className={`tabular-nums font-bold ${color}`}>{fmtMillions(tv, true)}</span>;
         },
       },
       {
@@ -126,7 +126,7 @@ const TradeValuesTable: React.FC<TradeValuesTableProps> = ({
         sortKey: 'projected_war_y1',
         headerTitle: 'Projected 2027 WAR',
         render: (p) => (
-          <span className="font-mono text-slate-900 font-medium">{fmtWar(p.projected_war_y1)}</span>
+          <span className="tabular-nums text-slate-900 font-medium">{fmtWar(p.projected_war_y1)}</span>
         ),
       },
       {
@@ -134,35 +134,37 @@ const TradeValuesTable: React.FC<TradeValuesTableProps> = ({
         label: 'Ctrl',
         sortKey: 'years_control',
         headerTitle: 'Remaining Years of Control',
-        render: (p) => <span className="font-mono text-slate-600">{fmtCtrl(p)}</span>,
+        render: (p) => <span className="tabular-nums text-slate-600">{fmtCtrl(p)}</span>,
       },
       {
         key: 'control_war',
         label: 'Ctrl WAR',
         sortKey: 'control_war',
         headerTitle: 'Total Projected WAR Over Control',
-        render: (p) => <span className="font-mono text-slate-700">{fmtWar(p.control_war)}</span>,
+        render: (p) => <span className="tabular-nums text-slate-700">{fmtWar(p.control_war)}</span>,
       },
       {
         key: 'avg_war',
         label: 'WAR/yr',
         sortKey: 'avg_war',
         headerTitle: 'Average Projected WAR per Control Year',
-        render: (p) => <span className="font-mono text-slate-600">{fmtWar(p.avg_war)}</span>,
+        render: (p) => <span className="tabular-nums text-slate-600">{fmtWar(p.avg_war)}</span>,
       },
       {
         key: 'rate_27',
         label: "'27 Rate",
         headerTitle: 'Projected 2027 wRC+ (hitters) or FIP (pitchers)',
-        render: (p) => <span className="font-mono text-slate-700">{fmtRate(p)}</span>,
+        render: (p) => <span className="tabular-nums text-slate-700">{fmtRate(p)}</span>,
       },
       {
         key: 'control_production_value',
-        label: 'Field $',
+        label: 'Prod $',
         sortKey: 'control_production_value',
-        headerTitle: 'Projected On-Field Value Over Control',
+        headerTitle: 'Projected On-Field Production Value Over Control',
+        headerClassName: 'border-l border-slate-300/80',
+        cellClassName: 'border-l border-slate-200/90',
         render: (p) => (
-          <span className="font-mono text-slate-700">{fmtMillions(p.control_production_value)}</span>
+          <span className="tabular-nums text-slate-700">{fmtMillions(p.control_production_value)}</span>
         ),
       },
       {
@@ -171,7 +173,7 @@ const TradeValuesTable: React.FC<TradeValuesTableProps> = ({
         sortKey: 'control_salary_cost',
         headerTitle: 'Projected Remaining Salary Over Control',
         render: (p) => (
-          <span className="font-mono text-slate-600">{fmtMillions(p.control_salary_cost)}</span>
+          <span className="tabular-nums text-slate-600">{fmtMillions(p.control_salary_cost)}</span>
         ),
       },
       {
@@ -180,7 +182,7 @@ const TradeValuesTable: React.FC<TradeValuesTableProps> = ({
         sortKey: 'trade_value_p10',
         headerTitle: '10th Percentile Trade Value',
         render: (p) => (
-          <span className="font-mono text-slate-500">{fmtMillions(p.trade_value_p10, true)}</span>
+          <span className="tabular-nums text-slate-500">{fmtMillions(p.trade_value_p10, true)}</span>
         ),
       },
       {
@@ -189,7 +191,7 @@ const TradeValuesTable: React.FC<TradeValuesTableProps> = ({
         sortKey: 'trade_value_p90',
         headerTitle: '90th Percentile Trade Value',
         render: (p) => (
-          <span className="font-mono text-slate-600">{fmtMillions(p.trade_value_p90, true)}</span>
+          <span className="tabular-nums text-slate-600">{fmtMillions(p.trade_value_p90, true)}</span>
         ),
       },
       {
@@ -233,7 +235,9 @@ const TradeValuesTable: React.FC<TradeValuesTableProps> = ({
         sortDirection={sortDirection}
         onSort={onSort}
         loading={loading}
-        glossaryLead="TV = Field $ − Sal $ (PV & risk adj.)"
+        compactDesktop
+        frozenMaxWidthClass="max-w-[148px] sm:max-w-[190px] md:max-w-[200px]"
+        glossaryLead="TV = Prod $ − Sal $ (PV & risk adj.)"
         glossaryItems={TRADE_VALUE_GLOSSARY}
         emptyMessage="No players match the current filters."
       />

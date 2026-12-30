@@ -16,6 +16,7 @@ from app.models.prospect import Prospect
 from app.models.player import Player
 from app.models.milb_stats import MiLBHittingStats, MiLBPitchingStats
 from app.config import CURRENT_YEAR, PROSPECT_YEARS, PROSPECT_DEFAULT_YEAR, PROSPECT_YEAR_START, PROSPECT_YEAR_END
+from app.utils.filter_export import make_csv_response
 from sqlalchemy import and_
 from typing import Optional, List
 
@@ -45,8 +46,9 @@ def get_prospects(
     min_ip: Optional[float] = Query(None, ge=0),
     min_g: Optional[int] = Query(None, ge=0),
     include_graduated: bool = Query(False, description="Include graduated MLB debutants on the current prospect board"),
+    format: str = Query("json", pattern="^(json|csv)$"),
     db: Session = Depends(get_db),
-) -> dict:
+):
     try:
         use_live_mlb = (year == PROSPECT_DEFAULT_YEAR) and (not slim)
 
@@ -179,7 +181,7 @@ def get_prospects(
             query = query.order_by(nullslast(Prospect.top_100.asc()), nullslast(eff_tv.desc()), nullslast(Prospect.org_rank.asc()))
 
         total_count = query.count()
-        raw_rows = query.offset((page - 1) * page_size).limit(page_size).all()
+        raw_rows = query.all() if format == "csv" else query.offset((page - 1) * page_size).limit(page_size).all()
 
         # Unpack rows and attach effective MLB values when on the current list
         live_overrides: dict = {}
@@ -300,6 +302,34 @@ def get_prospects(
                 return {}
             rows.sort(key=lambda r: r.get("season", 0), reverse=True)
             return rows[0]
+
+        if format == "csv":
+            def _m(v):
+                return round(float(v) / 1_000_000.0, 2) if v is not None else ""
+
+            headers = [
+                "Rank", "Player", "MLBAM ID", "Org", "Pos", "Age", "Level", "ETA",
+                "FV", "Top 100", "Org Rank", "Trade Value ($M)", "P10 ($M)", "P90 ($M)",
+                "Hit", "Game", "Raw", "Speed", "FB", "SL", "CB", "CH", "CMD",
+            ]
+            csv_rows = []
+            for idx, p in enumerate(prospects, start=1):
+                ovr = live_overrides.get(p.id)
+                tv = ovr["trade_value"] if ovr else p.trade_value
+                p10 = ovr["trade_value_p10"] if ovr else p.trade_value_p10
+                p90 = ovr["trade_value_p90"] if ovr else p.trade_value_p90
+                csv_rows.append([
+                    idx, p.name, p.mlbam_id or "", (p.org or "").upper(), p.position or "",
+                    round(float(p.age), 1) if p.age is not None else "",
+                    p.level or "", p.eta or "", p.fv or "",
+                    p.top_100 if p.top_100 is not None else "",
+                    p.org_rank if p.org_rank is not None else "",
+                    _m(tv), _m(p10), _m(p90),
+                    p.hit or "", p.game_power or "", p.raw_power or "", p.speed or "",
+                    p.fastball or "", p.slider or "", p.curve or "", p.changeup or "", p.command or "",
+                ])
+            fname = f"baseballvalues-prospects-{year}{f'-{player_type}' if player_type != 'all' else ''}.csv"
+            return make_csv_response(fname, headers, csv_rows)
 
         if slim:
             players_list = [

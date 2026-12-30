@@ -2,8 +2,10 @@ import { useQuery, keepPreviousData } from '@tanstack/react-query';
 import { useMemo } from 'react';
 import {
   getProjections,
+  ProjectionsFilterParams,
   getProspects,
   getTradeValueRankings,
+  TradeValueFilterParams,
   getTeamsSummary,
   getPastTrades,
   getPlayers,
@@ -13,37 +15,10 @@ import { CURRENT_YEAR, PROSPECT_DEFAULT_YEAR } from '../config';
 
 // ── Projections ──────────────────────────────────────────────────────────────
 
-export function useProjections(params: {
-  year: number;
-  playerType: 'hitter' | 'pitcher';
-  team?: string;
-  position?: string;
-  search?: string;
-  minG?: number;
-  minIp?: number;
-  projectionType?: 'ros' | 'preseason';
-  page?: number;
-  pageSize?: number;
-  sortBy?: string;
-  sortDirection?: 'asc' | 'desc';
-}) {
+export function useProjections(params: ProjectionsFilterParams) {
   return useQuery({
     queryKey: ['projections', params] as const,
-    queryFn: () =>
-      getProjections(
-        params.year,
-        params.playerType,
-        params.team,
-        params.position,
-        params.page ?? 1,
-        params.pageSize ?? 50,
-        params.sortBy,
-        params.sortDirection ?? 'desc',
-        params.projectionType ?? 'ros',
-        params.search,
-        params.minG,
-        params.minIp,
-      ),
+    queryFn: () => getProjections(params),
     placeholderData: keepPreviousData,
   });
 }
@@ -91,35 +66,10 @@ export function useProspects(params: {
 
 // ── Trade Value Rankings ─────────────────────────────────────────────────────
 
-export function useTradeValues(params: {
-  level?: 'all' | 'mlb' | 'prospects';
-  team?: string;
-  position?: string;
-  playerType?: 'hitter' | 'pitcher';
-  control?: string;
-  surplus?: string;
-  search?: string;
-  page?: number;
-  pageSize?: number;
-  sortBy?: string;
-  sortDirection?: 'asc' | 'desc';
-}) {
+export function useTradeValues(params: TradeValueFilterParams) {
   return useQuery({
     queryKey: ['tradeValues', params] as const,
-    queryFn: () =>
-      getTradeValueRankings({
-        level: params.level ?? 'all',
-        team: params.team,
-        position: params.position,
-        playerType: params.playerType,
-        control: params.control,
-        surplus: params.surplus,
-        search: params.search,
-        page: params.page ?? 1,
-        pageSize: params.pageSize ?? 50,
-        sortBy: params.sortBy ?? 'trade_value',
-        sortDirection: params.sortDirection ?? 'desc',
-      }),
+    queryFn: () => getTradeValueRankings(params),
     placeholderData: keepPreviousData,
   });
 }
