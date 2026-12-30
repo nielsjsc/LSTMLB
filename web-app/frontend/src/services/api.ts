@@ -514,6 +514,7 @@ export interface ProjectionResponse {
       proj_accuracy_prob?: number | null;
       production_value: number;
       salary_cost: number;
+      raw_salary_cost?: number | null;
       annual_surplus: number;
       trade_value?: number | null;
       trade_value_p10?: number | null;

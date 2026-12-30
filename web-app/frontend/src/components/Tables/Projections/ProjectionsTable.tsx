@@ -40,18 +40,20 @@ const fmtDec = (v: number | undefined | null, d = 3, stripZero = false) => {
 const HITTER_GLOSSARY: GlossaryItem[] = [
   { term: 'WAR', definition: 'Projected Wins Above Replacement.' },
   { term: 'wRC+', definition: 'Park- and league-adjusted offensive run creation (100 = avg).' },
+  { term: 'Bat', definition: 'Batting runs above average (park- and league-adjusted).' },
+  { term: 'BsR', definition: 'Baserunning runs above average.' },
+  { term: 'Def', definition: 'Total defensive runs above average (fielding + positional adjustment).' },
+  { term: 'Prod $', definition: 'Projected single-season on-field production value.' },
   { term: 'Sal $', definition: 'Projected salary cost for the selected season.' },
-  { term: 'Surp', definition: 'Projected single-season surplus (Field $ − Sal $).' },
-  { term: 'BsR / Fld', definition: 'Baserunning and fielding runs above average.' },
-  { term: 'Field $', definition: 'Projected single-season on-field dollar value.' },
+  { term: 'Surp', definition: 'Projected single-season surplus (Prod $ − Sal $).' },
 ];
 
 const PITCHER_GLOSSARY: GlossaryItem[] = [
   { term: 'WAR', definition: 'Projected Wins Above Replacement.' },
   { term: 'FIP', definition: 'Fielding Independent Pitching (ERA-scale).' },
+  { term: 'Prod $', definition: 'Projected single-season on-field production value.' },
   { term: 'Sal $', definition: 'Projected salary cost for the selected season.' },
-  { term: 'Surp', definition: 'Projected single-season surplus (Field $ − Sal $).' },
-  { term: 'Field $', definition: 'Projected single-season on-field dollar value.' },
+  { term: 'Surp', definition: 'Projected single-season surplus (Prod $ − Sal $).' },
 ];
 
 const ProjectionsTable: React.FC<ProjectionsTableProps> = ({
@@ -94,196 +96,43 @@ const ProjectionsTable: React.FC<ProjectionsTableProps> = ({
         sortKey: 'age',
         desktopOnly: true,
         render: (p) => (
-          <span className="font-mono text-slate-600">
+          <span className="tabular-nums text-slate-600">
             {p.age != null ? Math.round(p.age) : '—'}
           </span>
         ),
       },
     ];
 
-    if (playerType === 'hitter') {
-      return [
-        ...desktopMetaCols,
-        {
-          key: 'war_bat',
-          label: 'WAR',
-          sortKey: 'war_bat',
-          render: (p) => (
-            <span className="font-mono font-bold text-slate-900">
-              {fmtDec(p.hitting?.war_bat, 1)}
-            </span>
-          ),
-        },
-        {
-          key: 'wrc_plus',
-          label: 'wRC+',
-          sortKey: 'wrc_plus',
-          render: (p) => (
-            <span className="font-mono text-slate-800">
-              {p.hitting?.wrc_plus != null ? Math.round(p.hitting.wrc_plus) : '—'}
-            </span>
-          ),
-        },
-        {
-          key: 'salary_cost',
-          label: 'Sal $',
-          sortKey: 'salary_cost',
-          render: (p) => (
-            <span className="font-mono text-slate-600">{fmtMoney(p.value?.salary_cost)}</span>
-          ),
-        },
-        {
-          key: 'annual_surplus',
-          label: 'Surp',
-          sortKey: 'annual_surplus',
-          render: (p) => {
-            const s = p.value?.annual_surplus;
-            const cls =
-              s != null && s > 40_000
-                ? 'text-gain'
-                : s != null && s < -40_000
-                ? 'text-loss'
-                : 'text-slate-600';
-            return <span className={`font-mono font-semibold ${cls}`}>{fmtMoney(s, true)}</span>;
-          },
-        },
-        {
-          key: 'g_bat',
-          label: 'G',
-          sortKey: 'g_bat',
-          render: (p) => (
-            <span className="font-mono text-slate-600">
-              {p.hitting?.g_bat != null ? Math.round(p.hitting.g_bat) : '—'}
-            </span>
-          ),
-        },
-        {
-          key: 'avg',
-          label: 'AVG',
-          sortKey: 'avg',
-          render: (p) => (
-            <span className="font-mono text-slate-700">{fmtDec(p.hitting?.avg, 3, true)}</span>
-          ),
-        },
-        {
-          key: 'obp',
-          label: 'OBP',
-          sortKey: 'obp',
-          render: (p) => (
-            <span className="font-mono text-slate-700">{fmtDec(p.hitting?.obp, 3, true)}</span>
-          ),
-        },
-        {
-          key: 'slg',
-          label: 'SLG',
-          sortKey: 'slg',
-          render: (p) => (
-            <span className="font-mono text-slate-700">{fmtDec(p.hitting?.slg, 3, true)}</span>
-          ),
-        },
-        {
-          key: 'hr',
-          label: 'HR',
-          sortKey: 'hr',
-          render: (p) => (
-            <span className="font-mono text-slate-700">
-              {p.hitting?.hr != null ? Math.round(p.hitting.hr) : '—'}
-            </span>
-          ),
-        },
-        {
-          key: 'sb',
-          label: 'SB',
-          sortKey: 'sb',
-          render: (p) => (
-            <span className="font-mono text-slate-600">
-              {p.hitting?.sb != null ? Math.round(p.hitting.sb) : '—'}
-            </span>
-          ),
-        },
-        {
-          key: 'bb_pct_bat',
-          label: 'BB%',
-          sortKey: 'bb_pct_bat',
-          render: (p) => (
-            <span className="font-mono text-slate-600">{fmtPct(p.hitting?.bb_pct_bat)}</span>
-          ),
-        },
-        {
-          key: 'k_pct_bat',
-          label: 'K%',
-          sortKey: 'k_pct_bat',
-          render: (p) => (
-            <span className="font-mono text-slate-600">{fmtPct(p.hitting?.k_pct_bat)}</span>
-          ),
-        },
-        {
-          key: 'bsr',
-          label: 'BsR',
-          sortKey: 'bsr',
-          render: (p) => (
-            <span className="font-mono text-slate-600">{fmtDec(p.hitting?.bsr, 1)}</span>
-          ),
-        },
-        {
-          key: 'def_value',
-          label: 'Fld',
-          sortKey: 'def_value',
-          render: (p) => (
-            <span className="font-mono text-slate-600">{fmtDec(p.hitting?.def_value, 1)}</span>
-          ),
-        },
-        {
-          key: 'production_value',
-          label: 'Field $',
-          sortKey: 'production_value',
-          render: (p) => (
-            <span className="font-mono text-slate-700">{fmtMoney(p.value?.production_value)}</span>
-          ),
-        },
-      ];
-    }
-
-    return [
-      ...desktopMetaCols,
+    const valuationCols: ReferenceColumn<ProjectionRow>[] = [
       {
-        key: 'war_pit',
-        label: 'WAR',
-        sortKey: 'war_pit',
+        key: 'production_value',
+        label: 'Prod $',
+        sortKey: 'production_value',
+        headerTitle: 'Projected single-season on-field production value',
+        headerClassName: 'border-l border-slate-300/80',
+        cellClassName: 'border-l border-slate-200/90',
         render: (p) => (
-          <span className="font-mono font-bold text-slate-900">
-            {fmtDec(p.pitching?.war_pit, 1)}
+          <span className="tabular-nums text-slate-700">
+            {fmtMoney(p.value?.production_value)}
           </span>
-        ),
-      },
-      {
-        key: 'fip',
-        label: 'FIP',
-        sortKey: 'fip',
-        render: (p) => (
-          <span className="font-mono text-slate-800">{fmtDec(p.pitching?.fip, 2)}</span>
-        ),
-      },
-      {
-        key: 'era',
-        label: 'ERA',
-        sortKey: 'era',
-        render: (p) => (
-          <span className="font-mono text-slate-700">{fmtDec(p.pitching?.era, 2)}</span>
         ),
       },
       {
         key: 'salary_cost',
         label: 'Sal $',
         sortKey: 'salary_cost',
+        headerTitle: 'Projected salary cost for the selected season',
         render: (p) => (
-          <span className="font-mono text-slate-600">{fmtMoney(p.value?.salary_cost)}</span>
+          <span className="tabular-nums text-slate-600">
+            {fmtMoney(p.value?.raw_salary_cost ?? p.value?.salary_cost)}
+          </span>
         ),
       },
       {
         key: 'annual_surplus',
         label: 'Surp',
         sortKey: 'annual_surplus',
+        headerTitle: 'Projected single-season surplus (Prod $ − Sal $)',
         render: (p) => {
           const s = p.value?.annual_surplus;
           const cls =
@@ -292,15 +141,181 @@ const ProjectionsTable: React.FC<ProjectionsTableProps> = ({
               : s != null && s < -40_000
               ? 'text-loss'
               : 'text-slate-600';
-          return <span className={`font-mono font-semibold ${cls}`}>{fmtMoney(s, true)}</span>;
+          return <span className={`tabular-nums font-semibold ${cls}`}>{fmtMoney(s, true)}</span>;
         },
       },
+    ];
+
+    if (playerType === 'hitter') {
+      return [
+        ...desktopMetaCols,
+        {
+          key: 'g_bat',
+          label: 'G',
+          sortKey: 'g_bat',
+          render: (p) => (
+            <span className="tabular-nums text-slate-600">
+              {p.hitting?.g_bat != null ? Math.round(p.hitting.g_bat) : '—'}
+            </span>
+          ),
+        },
+        {
+          key: 'war_bat',
+          label: 'WAR',
+          sortKey: 'war_bat',
+          render: (p) => (
+            <span className="tabular-nums font-bold text-slate-900">
+              {fmtDec(p.hitting?.war_bat, 1)}
+            </span>
+          ),
+        },
+        {
+          key: 'avg',
+          label: 'AVG',
+          sortKey: 'avg',
+          render: (p) => (
+            <span className="tabular-nums text-slate-700">{fmtDec(p.hitting?.avg, 3, true)}</span>
+          ),
+        },
+        {
+          key: 'obp',
+          label: 'OBP',
+          sortKey: 'obp',
+          render: (p) => (
+            <span className="tabular-nums text-slate-700">{fmtDec(p.hitting?.obp, 3, true)}</span>
+          ),
+        },
+        {
+          key: 'slg',
+          label: 'SLG',
+          sortKey: 'slg',
+          render: (p) => (
+            <span className="tabular-nums text-slate-700">{fmtDec(p.hitting?.slg, 3, true)}</span>
+          ),
+        },
+        {
+          key: 'ops',
+          label: 'OPS',
+          sortKey: 'ops',
+          render: (p) => (
+            <span className="tabular-nums text-slate-700">{fmtDec(p.hitting?.ops, 3, true)}</span>
+          ),
+        },
+        {
+          key: 'hr',
+          label: 'HR',
+          sortKey: 'hr',
+          render: (p) => (
+            <span className="tabular-nums text-slate-700">
+              {p.hitting?.hr != null ? Math.round(p.hitting.hr) : '—'}
+            </span>
+          ),
+        },
+        {
+          key: 'r',
+          label: 'R',
+          sortKey: 'r',
+          render: (p) => (
+            <span className="tabular-nums text-slate-600">
+              {p.hitting?.r != null ? Math.round(p.hitting.r) : '—'}
+            </span>
+          ),
+        },
+        {
+          key: 'rbi',
+          label: 'RBI',
+          sortKey: 'rbi',
+          render: (p) => (
+            <span className="tabular-nums text-slate-600">
+              {p.hitting?.rbi != null ? Math.round(p.hitting.rbi) : '—'}
+            </span>
+          ),
+        },
+        {
+          key: 'sb',
+          label: 'SB',
+          sortKey: 'sb',
+          render: (p) => (
+            <span className="tabular-nums text-slate-600">
+              {p.hitting?.sb != null ? Math.round(p.hitting.sb) : '—'}
+            </span>
+          ),
+        },
+        {
+          key: 'woba',
+          label: 'wOBA',
+          sortKey: 'woba',
+          render: (p) => (
+            <span className="tabular-nums text-slate-700">{fmtDec(p.hitting?.woba, 3, true)}</span>
+          ),
+        },
+        {
+          key: 'wrc_plus',
+          label: 'wRC+',
+          sortKey: 'wrc_plus',
+          render: (p) => (
+            <span className="tabular-nums text-slate-800 font-medium">
+              {p.hitting?.wrc_plus != null ? Math.round(p.hitting.wrc_plus) : '—'}
+            </span>
+          ),
+        },
+        {
+          key: 'bb_pct_bat',
+          label: 'BB%',
+          sortKey: 'bb_pct_bat',
+          render: (p) => (
+            <span className="tabular-nums text-slate-600">{fmtPct(p.hitting?.bb_pct_bat)}</span>
+          ),
+        },
+        {
+          key: 'k_pct_bat',
+          label: 'K%',
+          sortKey: 'k_pct_bat',
+          render: (p) => (
+            <span className="tabular-nums text-slate-600">{fmtPct(p.hitting?.k_pct_bat)}</span>
+          ),
+        },
+        {
+          key: 'bat',
+          label: 'Bat',
+          sortKey: 'bat',
+          headerTitle: 'Batting runs above average (park- and league-adjusted)',
+          render: (p) => (
+            <span className="tabular-nums text-slate-600">{fmtDec(p.hitting?.bat, 1)}</span>
+          ),
+        },
+        {
+          key: 'bsr',
+          label: 'BsR',
+          sortKey: 'bsr',
+          headerTitle: 'Baserunning runs above average',
+          render: (p) => (
+            <span className="tabular-nums text-slate-600">{fmtDec(p.hitting?.bsr, 1)}</span>
+          ),
+        },
+        {
+          key: 'def_value',
+          label: 'Def',
+          sortKey: 'def_value',
+          headerTitle: 'Total defensive runs above average (fielding + positional adjustment)',
+          render: (p) => (
+            <span className="tabular-nums text-slate-600">{fmtDec(p.hitting?.def_value, 1)}</span>
+          ),
+        },
+        ...valuationCols,
+      ];
+    }
+
+    return [
+      ...desktopMetaCols,
       {
-        key: 'ip',
-        label: 'IP',
-        sortKey: 'ip',
+        key: 'g_pit',
+        label: 'G',
+        sortKey: 'g_pit',
         render: (p) => (
-          <span className="font-mono text-slate-700">{fmtDec(p.pitching?.ip, 1)}</span>
+          <span className="tabular-nums text-slate-600">
+            {p.pitching?.g_pit != null ? Math.round(p.pitching.g_pit) : '—'}
+          </span>
         ),
       },
       {
@@ -308,8 +323,44 @@ const ProjectionsTable: React.FC<ProjectionsTableProps> = ({
         label: 'GS',
         sortKey: 'gs',
         render: (p) => (
-          <span className="font-mono text-slate-600">
+          <span className="tabular-nums text-slate-600">
             {p.pitching?.gs != null ? Math.round(p.pitching.gs) : '—'}
+          </span>
+        ),
+      },
+      {
+        key: 'ip',
+        label: 'IP',
+        sortKey: 'ip',
+        render: (p) => (
+          <span className="tabular-nums text-slate-700">{fmtDec(p.pitching?.ip, 1)}</span>
+        ),
+      },
+      {
+        key: 'war_pit',
+        label: 'WAR',
+        sortKey: 'war_pit',
+        render: (p) => (
+          <span className="tabular-nums font-bold text-slate-900">
+            {fmtDec(p.pitching?.war_pit, 1)}
+          </span>
+        ),
+      },
+      {
+        key: 'era',
+        label: 'ERA',
+        sortKey: 'era',
+        render: (p) => (
+          <span className="tabular-nums text-slate-700">{fmtDec(p.pitching?.era, 2)}</span>
+        ),
+      },
+      {
+        key: 'fip',
+        label: 'FIP',
+        sortKey: 'fip',
+        render: (p) => (
+          <span className="tabular-nums text-slate-800 font-medium">
+            {fmtDec(p.pitching?.fip, 2)}
           </span>
         ),
       },
@@ -318,7 +369,7 @@ const ProjectionsTable: React.FC<ProjectionsTableProps> = ({
         label: 'K%',
         sortKey: 'k_pct_pit',
         render: (p) => (
-          <span className="font-mono text-slate-600">{fmtPct(p.pitching?.k_pct_pit)}</span>
+          <span className="tabular-nums text-slate-600">{fmtPct(p.pitching?.k_pct_pit)}</span>
         ),
       },
       {
@@ -326,7 +377,7 @@ const ProjectionsTable: React.FC<ProjectionsTableProps> = ({
         label: 'BB%',
         sortKey: 'bb_pct_pit',
         render: (p) => (
-          <span className="font-mono text-slate-600">{fmtPct(p.pitching?.bb_pct_pit)}</span>
+          <span className="tabular-nums text-slate-600">{fmtPct(p.pitching?.bb_pct_pit)}</span>
         ),
       },
       {
@@ -334,17 +385,34 @@ const ProjectionsTable: React.FC<ProjectionsTableProps> = ({
         label: 'GB%',
         sortKey: 'gb_pct',
         render: (p) => (
-          <span className="font-mono text-slate-600">{fmtPct(p.pitching?.gb_pct)}</span>
+          <span className="tabular-nums text-slate-600">{fmtPct(p.pitching?.gb_pct)}</span>
         ),
       },
       {
-        key: 'production_value',
-        label: 'Field $',
-        sortKey: 'production_value',
+        key: 'fb_pct',
+        label: 'FB%',
+        sortKey: 'fb_pct',
         render: (p) => (
-          <span className="font-mono text-slate-700">{fmtMoney(p.value?.production_value)}</span>
+          <span className="tabular-nums text-slate-600">{fmtPct(p.pitching?.fb_pct)}</span>
         ),
       },
+      {
+        key: 'hr_9',
+        label: 'HR/9',
+        sortKey: 'hr_9',
+        render: (p) => (
+          <span className="tabular-nums text-slate-600">{fmtDec(p.pitching?.hr_9, 2)}</span>
+        ),
+      },
+      {
+        key: 'hr_fb',
+        label: 'HR/FB',
+        sortKey: 'hr_fb',
+        render: (p) => (
+          <span className="tabular-nums text-slate-600">{fmtPct(p.pitching?.hr_fb)}</span>
+        ),
+      },
+      ...valuationCols,
     ];
   }, [playerType]);
 
@@ -372,7 +440,9 @@ const ProjectionsTable: React.FC<ProjectionsTableProps> = ({
         sortDirection={sortDirection}
         onSort={onSort}
         loading={loading}
-        glossaryLead="Surp = Field $ − Sal $"
+        compactDesktop
+        frozenMaxWidthClass="max-w-[148px] sm:max-w-[190px] md:max-w-[185px]"
+        glossaryLead="Surp = Prod $ − Sal $"
         glossaryItems={playerType === 'hitter' ? HITTER_GLOSSARY : PITCHER_GLOSSARY}
         emptyMessage="No projections match the current filters."
       />
