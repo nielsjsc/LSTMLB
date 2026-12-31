@@ -343,15 +343,15 @@ const ProjectionsPage = () => {
   const positions = playerType === 'hitter' ? HITTER_POSITIONS : PITCHER_POSITIONS;
 
   return (
-    <div className="bg-white">
+    <div className="bg-slate-100 min-h-screen">
       <div className="max-w-7xl mx-auto px-0 md:px-6 md:pt-4">
         {/* Desktop Title (hidden on mobile where Row 2 nav highlights Projections) */}
-        <h1 className="hidden md:block text-[22px] font-extrabold text-slate-900 tracking-tight font-display leading-none mb-2">
+        <h1 className="hidden md:block text-[20px] font-extrabold text-slate-900 tracking-tight font-display leading-none mb-2">
           {year} MLB Projections
         </h1>
 
         {/* Primary Utility Bar: 2 compact rows on mobile, single 1-row toolbar on desktop */}
-        <div className="px-2.5 md:px-0 py-1.5 md:py-2 bg-slate-50 md:bg-white border-b border-slate-200 md:border-b-0 space-y-1.5 md:space-y-0 md:flex md:flex-wrap md:items-center md:gap-2">
+        <div className="px-2.5 md:px-3 py-1.5 md:py-2 bg-white border-b md:border border-slate-200/90 md:rounded-lg md:shadow-[0_1px_2px_rgba(15,23,42,0.04)] space-y-1.5 md:space-y-0 md:flex md:flex-wrap md:items-center md:gap-2">
           {/* Mobile Line 1 / Desktop Left Controls */}
           <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none md:overflow-visible">
             <div className="inline-flex h-8 rounded-sm border border-slate-300 bg-white overflow-hidden shrink-0">

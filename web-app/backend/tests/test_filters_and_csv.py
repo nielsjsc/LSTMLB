@@ -12,6 +12,7 @@ if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
 from app.database import SessionLocal  # noqa: E402
+from app.routes.players import get_player_details  # noqa: E402
 from app.routes.projections import get_projections  # noqa: E402
 from app.routes.prospects import get_prospects  # noqa: E402
 from app.routes.trades import get_past_trades, get_trade_value_rankings  # noqa: E402
@@ -252,6 +253,34 @@ class TestFiltersAndCsvExport(unittest.TestCase):
         t_rows = list(csv.reader(io.StringIO(t_body.decode("utf-8-sig"))))
         self.assertGreater(len(t_rows) - 1, 50)
         self.assertEqual(len(t_rows) - 1, t_json["total"])
+
+    def test_player_detail_percentiles_hitters_pitchers_and_prospects(self):
+        # Star hitter (Bobby Witt Jr. 677951)
+        witt = get_player_details(677951, db=self.db)
+        wp = witt.get("percentiles") or {}
+        self.assertGreaterEqual(wp.get("trade_value_pct", 0), 95)
+        self.assertGreaterEqual(wp.get("war_y1_pct", 0), 95)
+        self.assertGreaterEqual(wp.get("offense_pct", 0), 85)
+        self.assertIn("defense_pct", wp)
+
+        # Underwater vet (Ty France 664034)
+        france = get_player_details(664034, db=self.db)
+        fp = france.get("percentiles") or {}
+        self.assertLessEqual(fp.get("trade_value_pct", 100), 15)
+        self.assertIn("offense_pct", fp)
+
+        # Star pitcher (Paul Skenes 694973): lower FIP -> high run_prevention_pct
+        skenes = get_player_details(694973, db=self.db)
+        sp = skenes.get("percentiles") or {}
+        self.assertGreaterEqual(sp.get("trade_value_pct", 0), 90)
+        self.assertGreaterEqual(sp.get("run_prevention_pct", 0), 80)
+        self.assertGreaterEqual(sp.get("strikeout_pct", 0), 80)
+        self.assertIn("command_pct", sp)
+
+        # Pure MiLB prospect (Jesús Made 815908)
+        made = get_player_details(815908, db=self.db)
+        mp = made.get("percentiles") or {}
+        self.assertGreaterEqual(mp.get("trade_value_pct", 0), 90)
 
 
 if __name__ == "__main__":

@@ -1,6 +1,8 @@
 import sys
 import re
 import time
+import bisect
+import threading
 from datetime import date, datetime
 from pathlib import Path
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -25,7 +27,7 @@ if str(backend_dir) not in sys.path:
     sys.path.append(str(backend_dir))
 
 # Change to absolute imports
-from app.database import get_db
+from app.database import get_db, get_active_db_version
 from app.models.player import Player
 from app.models.prospect import Prospect
 from app.models.trade_value_history import TradeValueHistory
@@ -37,6 +39,165 @@ import numpy as np
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
+
+# ── Cached Savant-style Percentile Distributions (DB-version keyed) ───────
+_PCT_LOCK = threading.Lock()
+_PCT_DB_VER: str = ""
+_PCT_DISTS: Dict[str, List[float]] = {}
+
+
+def _get_percentile_distributions(db: Session) -> Dict[str, List[float]]:
+    """Build and cache sorted numeric arrays for 0–99 percentile lookups (<1ms)."""
+    global _PCT_DB_VER, _PCT_DISTS
+    db_ver = get_active_db_version()
+    with _PCT_LOCK:
+        if _PCT_DISTS and _PCT_DB_VER == db_ver:
+            return _PCT_DISTS
+
+    y1_year = CURRENT_YEAR + 1
+    mlb_tv_rows = (
+        db.query(Player.mlbam_id, Player.trade_value)
+        .filter(
+            Player.year == CURRENT_YEAR,
+            Player.projection_type == "ros",
+            Player.trade_value.isnot(None),
+        )
+        .all()
+    )
+    mlb_ids = {int(r[0]) for r in mlb_tv_rows if r[0] is not None}
+    tv_vals = [float(r[1]) for r in mlb_tv_rows if r[1] is not None]
+
+    pros_tv_rows = (
+        db.query(Prospect.mlbam_id, Prospect.trade_value)
+        .filter(
+            Prospect.year == PROSPECT_DEFAULT_YEAR,
+            Prospect.has_mlb == False,  # noqa: E712
+            Prospect.trade_value.isnot(None),
+            Prospect.trade_value > 0,
+        )
+        .all()
+    )
+    for mid, tv in pros_tv_rows:
+        if mid is not None and int(mid) in mlb_ids:
+            continue
+        tv_vals.append(float(tv))
+
+    y1_rows = (
+        db.query(
+            Player.war_bat,
+            Player.wrc_plus,
+            Player.def_value,
+            Player.bsr,
+            Player.war_pit,
+            Player.fip,
+            Player.k_pct_pit,
+            Player.bb_pct_pit,
+            Player.annual_surplus,
+            Player.years_control,
+        )
+        .filter(Player.year == y1_year, Player.projection_type == "ros")
+        .all()
+    )
+
+    war_bat, wrc, def_v, bsr = [], [], [], []
+    war_pit, fip, k_pit, bb_pit = [], [], [], []
+    surplus_vals = []
+    for r in y1_rows:
+        if r.war_bat is not None:
+            war_bat.append(float(r.war_bat))
+            if r.wrc_plus is not None:
+                wrc.append(float(r.wrc_plus))
+            if r.def_value is not None:
+                def_v.append(float(r.def_value))
+            if r.bsr is not None:
+                bsr.append(float(r.bsr))
+        if r.war_pit is not None:
+            war_pit.append(float(r.war_pit))
+            if r.fip is not None:
+                fip.append(float(r.fip))
+            if r.k_pct_pit is not None:
+                k_pit.append(float(r.k_pct_pit))
+            if r.bb_pct_pit is not None:
+                bb_pit.append(float(r.bb_pct_pit))
+        if r.annual_surplus is not None and (r.years_control or 0) > 0:
+            surplus_vals.append(float(r.annual_surplus))
+
+    dists = {
+        "trade_value": sorted(tv_vals),
+        "war_bat": sorted(war_bat),
+        "wrc_plus": sorted(wrc),
+        "def_value": sorted(def_v),
+        "bsr": sorted(bsr),
+        "war_pit": sorted(war_pit),
+        "fip": sorted(fip),
+        "k_pct_pit": sorted(k_pit),
+        "bb_pct_pit": sorted(bb_pit),
+        "surplus": sorted(surplus_vals),
+    }
+    with _PCT_LOCK:
+        _PCT_DB_VER = db_ver
+        _PCT_DISTS = dists
+    return dists
+
+
+def _pct_rank(sorted_vals: List[float], val: Optional[float], invert: bool = False) -> Optional[int]:
+    """Return 1–99 percentile rank (invert=True when lower is better, e.g. FIP / BB%)."""
+    if val is None or not sorted_vals:
+        return None
+    n = len(sorted_vals)
+    idx = bisect.bisect_left(sorted_vals, float(val))
+    raw_pct = (idx / n) * 100.0
+    if invert:
+        raw_pct = 100.0 - raw_pct
+    return max(1, min(99, int(round(raw_pct))))
+
+
+def _compute_player_percentiles(
+    db: Session,
+    *,
+    trade_value: Optional[float],
+    y1_row: Optional[Player] = None,
+    is_pitcher: bool = False,
+    years_control: Optional[int] = None,
+) -> Dict[str, Any]:
+    dists = _get_percentile_distributions(db)
+    out: Dict[str, Any] = {}
+    if trade_value is not None:
+        out["trade_value_pct"] = _pct_rank(dists["trade_value"], trade_value)
+        out["trade_value_raw"] = float(trade_value)
+
+    if y1_row is not None:
+        if is_pitcher and y1_row.war_pit is not None:
+            out["war_y1_pct"] = _pct_rank(dists["war_pit"], y1_row.war_pit)
+            out["war_y1_raw"] = round(float(y1_row.war_pit), 2)
+            if y1_row.fip is not None:
+                out["run_prevention_pct"] = _pct_rank(dists["fip"], y1_row.fip, invert=True)
+                out["run_prevention_raw"] = round(float(y1_row.fip), 2)
+            if y1_row.k_pct_pit is not None:
+                out["strikeout_pct"] = _pct_rank(dists["k_pct_pit"], y1_row.k_pct_pit)
+                out["strikeout_raw"] = round(float(y1_row.k_pct_pit), 4)
+            if y1_row.bb_pct_pit is not None:
+                out["command_pct"] = _pct_rank(dists["bb_pct_pit"], y1_row.bb_pct_pit, invert=True)
+                out["command_raw"] = round(float(y1_row.bb_pct_pit), 4)
+        elif y1_row.war_bat is not None:
+            out["war_y1_pct"] = _pct_rank(dists["war_bat"], y1_row.war_bat)
+            out["war_y1_raw"] = round(float(y1_row.war_bat), 2)
+            if y1_row.wrc_plus is not None:
+                out["offense_pct"] = _pct_rank(dists["wrc_plus"], y1_row.wrc_plus)
+                out["offense_raw"] = round(float(y1_row.wrc_plus), 1)
+            if y1_row.def_value is not None:
+                out["defense_pct"] = _pct_rank(dists["def_value"], y1_row.def_value)
+                out["defense_raw"] = round(float(y1_row.def_value), 1)
+            if y1_row.bsr is not None:
+                out["baserunning_pct"] = _pct_rank(dists["bsr"], y1_row.bsr)
+                out["baserunning_raw"] = round(float(y1_row.bsr), 1)
+
+        if (years_control or 0) > 0 and y1_row.annual_surplus is not None:
+            out["surplus_pct"] = _pct_rank(dists["surplus"], y1_row.annual_surplus)
+            out["surplus_raw"] = float(y1_row.annual_surplus)
+
+    return out
+
 
 # ── Paths for actual stats CSVs ────────────────────────────────────────
 _PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent.parent.parent
@@ -690,6 +851,11 @@ def get_player_details(player_id: int, db: Session = Depends(get_db)):
                     f"w_213,d_people:generic:headshot:silo:current.png,"
                     f"q_auto:best,f_auto/v1/people/{player_id}/headshot/67/current"
                 )
+                p_pcts = _compute_player_percentiles(
+                    db,
+                    trade_value=prospect_data.get("trade_value"),
+                    is_pitcher=bool(prospect_data.get("is_pitcher")),
+                )
                 return {
                     "name": prospect_data["name"],
                     "team": prospect_data["org"],
@@ -698,6 +864,7 @@ def get_player_details(player_id: int, db: Session = Depends(get_db)):
                     "isProspectOnly": True,
                     "prospectData": prospect_data,
                     "headshot_url": headshot_url,
+                    "percentiles": p_pcts,
                     "projections": [],
                 }
 
@@ -915,6 +1082,25 @@ def get_player_details(player_id: int, db: Session = Depends(get_db)):
                     response["primary_position"] = primary_pos
             except Exception as re_err:
                 logger.warning(f"Rank computation failed: {re_err}")
+
+        # Attach cached Savant-style percentiles (0-99) against active 2027 pool
+        try:
+            y1_row = next((p for p in player_years if p.year == CURRENT_YEAR + 1), None)
+            pos_u = (current_year_data.position or "").upper()
+            is_pit_primary = (
+                (y1_row is not None and y1_row.war_pit is not None and y1_row.war_bat is None)
+                or (current_year_data.player_role in ("SP", "RP"))
+                or (pos_u in ("SP", "RP", "P", "CL"))
+            )
+            response["percentiles"] = _compute_player_percentiles(
+                db,
+                trade_value=current_year_data.trade_value,
+                y1_row=y1_row,
+                is_pitcher=is_pit_primary,
+                years_control=current_year_data.years_control,
+            )
+        except Exception as pct_err:
+            logger.warning(f"Percentile computation failed: {pct_err}")
 
         return response
 

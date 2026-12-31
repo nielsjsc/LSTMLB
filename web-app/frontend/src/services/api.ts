@@ -283,6 +283,27 @@ export const filterPlayers = async (filters: PlayerFilter): Promise<PlayerRespon
   return response.json();
 };
 
+export interface PlayerPercentiles {
+  trade_value_pct?: number | null;
+  trade_value_raw?: number | null;
+  war_y1_pct?: number | null;
+  war_y1_raw?: number | null;
+  offense_pct?: number | null;
+  offense_raw?: number | null;
+  defense_pct?: number | null;
+  defense_raw?: number | null;
+  baserunning_pct?: number | null;
+  baserunning_raw?: number | null;
+  run_prevention_pct?: number | null;
+  run_prevention_raw?: number | null;
+  strikeout_pct?: number | null;
+  strikeout_raw?: number | null;
+  command_pct?: number | null;
+  command_raw?: number | null;
+  surplus_pct?: number | null;
+  surplus_raw?: number | null;
+}
+
 export interface PlayerStats {
   name: string;
   team: string;
@@ -295,6 +316,7 @@ export interface PlayerStats {
   trade_value_rank?: number | null;
   position_rank?: number | null;
   primary_position?: string | null;
+  percentiles?: PlayerPercentiles | null;
   prospectData?: {
     prospect_id: number;
     fg_id: string | null;

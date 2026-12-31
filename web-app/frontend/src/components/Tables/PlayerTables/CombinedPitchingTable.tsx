@@ -63,15 +63,21 @@ interface FormattedPitchingRow extends Record<string, any> {
   hr_9?: number;
   xera?: number;
 }
+const STANDARD_PITCHING_KEYS = new Set([
+  'year', 'team', 'age', 'g_pit', 'gs', 'ip', 'war_pit', 'era', 'fip', 'k_pct_pit', 'bb_pct_pit', 'hr_9',
+]);
+
 const CombinedPitchingTable: React.FC<CombinedPitchingTableProps> = ({
   data,
   milbData,
   teamSplits,
+  dividerYear,
   showCareerTotals = false,
   hideXStats = false,
   isSecondaryTwoWay = false,
 }) => {
   const [showMinors, setShowMinors] = useState(false);
+  const [viewMode, setViewMode] = useState<'standard' | 'advanced'>('standard');
   const [expandedMilbYears, setExpandedMilbYears] = useState<Set<number>>(() => new Set());
   const [expandedMlbYears, setExpandedMlbYears] = useState<Set<number>>(() => new Set());
 
@@ -350,49 +356,126 @@ const CombinedPitchingTable: React.FC<CombinedPitchingTableProps> = ({
     return combined.sort((a, b) => a.year - b.year || (a._levelOrder ?? 10) - (b._levelOrder ?? 10));
   }, [formattedData, milbRows, showMinors, teamSplitsByYear, expandedMlbYears]);
 
+  const visibleHeaders = useMemo(
+    () => (viewMode === 'advanced' ? headers : headers.filter((h) => STANDARD_PITCHING_KEYS.has(h.key))),
+    [headers, viewMode]
+  );
+
+  const histCareerTotals = useMemo(() => {
+    if (!dividerYear) return careerTotals;
+    const histOnly = formattedData.filter((r) => !r._isMilb && r.year < dividerYear);
+    if (!histOnly.length) return null;
+    const ipSum = histOnly.reduce((s, r) => s + (r.ip || 0), 0);
+    const wAvg = (k: string) => {
+      let num = 0;
+      let den = 0;
+      for (const r of histOnly) {
+        const w = r.ip || 0;
+        if (r[k] != null && w > 0) {
+          num += r[k] * w;
+          den += w;
+        }
+      }
+      return den > 0 ? num / den : null;
+    };
+    const sum = (k: string) => histOnly.reduce((s, r) => s + (r[k] || 0), 0);
+    return {
+      year: 'MLB Career',
+      team: `${histOnly.length}y`,
+      age: null,
+      g_pit: sum('g_pit'),
+      gs: sum('gs'),
+      ip: ipSum,
+      war_pit: sum('war_pit'),
+      era: wAvg('era'),
+      fip: wAvg('fip'),
+      k_pct_pit: wAvg('k_pct_pit'),
+      bb_pct_pit: wAvg('bb_pct_pit'),
+      gb_pct: wAvg('gb_pct'),
+      fb_pct: wAvg('fb_pct'),
+      hr_9: wAvg('hr_9'),
+      hr_fb: wAvg('hr_fb'),
+      xera: wAvg('xera'),
+      production_value: sum('production_value'),
+      salary_cost: sum('salary_cost'),
+      annual_surplus: sum('annual_surplus'),
+      status: '',
+    } as Record<string, any>;
+  }, [formattedData, dividerYear, careerTotals]);
+
+  const firstProjIdx = useMemo(() => {
+    if (!dividerYear) return -1;
+    return sortedData.findIndex((r) => !r._isMilb && r.year >= dividerYear);
+  }, [sortedData, dividerYear]);
+
+  const hasHistAndProj = Boolean(
+    dividerYear && firstProjIdx > 0 && sortedData.slice(0, firstProjIdx).some((r) => !r._isMilb)
+  );
+
   const isLeftCol = (key: string) => key === 'year' || key === 'team' || key === 'status';
 
   return (
     <div className="bg-white">
-      {milbRows.length > 0 && (
-        <div className="flex items-center justify-between gap-2 pb-1.5">
+      {/* Compact Inline View Mode & MiLB Pill Controls */}
+      <div className="px-3 py-2 border-b border-slate-200/80 flex items-center justify-between gap-2 bg-slate-50/70">
+        <div className="inline-flex rounded-md border border-slate-300 bg-white overflow-hidden divide-x divide-slate-200">
+          <button
+            type="button"
+            onClick={() => setViewMode('standard')}
+            className={`px-2.5 py-1 text-[11.5px] font-semibold transition-colors ${
+              viewMode === 'standard' ? 'bg-slate-800 text-white' : 'text-slate-600 hover:bg-slate-50'
+            }`}
+          >
+            Standard
+          </button>
+          <button
+            type="button"
+            onClick={() => setViewMode('advanced')}
+            className={`px-2.5 py-1 text-[11.5px] font-semibold transition-colors ${
+              viewMode === 'advanced' ? 'bg-slate-800 text-white' : 'text-slate-600 hover:bg-slate-50'
+            }`}
+          >
+            Advanced
+          </button>
+        </div>
+
+        {milbRows.length > 0 && (
           <button
             type="button"
             onClick={() => setShowMinors((v) => !v)}
-            className={`px-2 py-0.5 rounded-sm border text-[11.5px] font-semibold inline-flex items-center gap-1 transition-colors ${
+            className={`px-2.5 py-1 rounded-md border text-[11.5px] font-semibold inline-flex items-center gap-1 transition-colors ${
               showMinors
-                ? 'bg-slate-900 border-slate-900 text-white'
-                : 'bg-slate-50 border-slate-300 text-slate-700 hover:bg-slate-100 hover:text-slate-900'
+                ? 'bg-slate-800 border-slate-800 text-white'
+                : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50'
             }`}
           >
-            <span className="font-mono text-xs leading-none">{showMinors ? '−' : '+'}</span>
-            <span>{showMinors ? 'Hide MiLB' : 'Show MiLB'}</span>
+            <span>{showMinors ? '− MiLB' : '+ MiLB'}</span>
           </button>
-        </div>
-      )}
+        )}
+      </div>
 
       <div className="relative">
       <div className="overflow-x-auto bg-white">
-      <table className="min-w-full border-separate border-spacing-0">
+      <table className="min-w-full border-separate border-spacing-0 text-[12px] text-slate-900 tabular-nums">
         <thead className="sticky top-0 z-10">
-          <tr className="bg-slate-50 border-b border-slate-200">
-            {headers.map((header) => {
+          <tr className="bg-slate-800">
+            {visibleHeaders.map((header) => {
               const left = isLeftCol(header.key);
               const isYear = header.key === 'year';
               return (
                 <th
                   key={header.key}
-                  className={`px-1.5 py-2 text-[10px] font-semibold text-slate-500 uppercase tracking-tight select-none whitespace-nowrap ${
+                  className={`px-2 py-2 text-[10.5px] font-semibold text-slate-100 uppercase tracking-wider select-none whitespace-nowrap border-b border-slate-700 bg-slate-800 ${
                     left ? 'text-left' : 'text-right'
-                  } ${isYear ? 'sticky left-0 z-20 bg-slate-50 shadow-[1px_0_0_rgba(0,0,0,0.06)]' : ''}`}
+                  } ${isYear ? 'sticky left-0 z-20 min-w-[56px] border-r border-slate-700' : ''}`}
                 >
-                  <InfoTooltip term={header.key}>{header.label}</InfoTooltip>
+                  <InfoTooltip term={header.key} underline={false}>{header.label}</InfoTooltip>
                 </th>
               );
             })}
           </tr>
         </thead>
-        <tbody className="divide-y divide-slate-100">
+        <tbody className="divide-y divide-slate-200/80">
           {sortedData.map((row, i) => {
             const isMilb = Boolean(row._isMilb);
             const isMilbMulti = Boolean(row._isMilbMulti);
@@ -401,6 +484,8 @@ const CombinedPitchingTable: React.FC<CombinedPitchingTableProps> = ({
             const isMlbSplit = Boolean(row._isMlbSplit);
             const isMulti = isMilbMulti || isMlbMulti;
             const isSplit = isMilbSplit || isMlbSplit;
+            const isProj = Boolean(dividerYear && !isMilb && row.year >= dividerYear);
+            const showCareerBandBefore = hasHistAndProj && i === firstProjIdx && histCareerTotals;
             const isExpanded =
               (isMilbMulti && expandedMilbYears.has(row.year)) ||
               (isMlbMulti && expandedMlbYears.has(row.year));
@@ -409,24 +494,56 @@ const CombinedPitchingTable: React.FC<CombinedPitchingTableProps> = ({
               : isMlbMulti
               ? () => toggleMlbYear(row.year)
               : undefined;
+            const rowBg = isSplit
+              ? 'bg-slate-100'
+              : isMilb
+              ? 'bg-slate-50'
+              : isProj
+              ? 'bg-emerald-50/55'
+              : i % 2 === 1
+              ? 'bg-slate-50/70'
+              : 'bg-white';
+            const stickyBg = isSplit
+              ? 'bg-slate-100'
+              : isMilb
+              ? 'bg-slate-50'
+              : isProj
+              ? 'bg-[#ecfdf5]'
+              : i % 2 === 1
+              ? 'bg-[#f8fafc]'
+              : 'bg-white';
             return (
+            <React.Fragment key={`${row.year}-${row.team}-${row._levelOrder ?? i}`}>
+              {showCareerBandBefore && (
+                <tr className="bg-slate-100 font-semibold text-slate-900">
+                  {visibleHeaders.map((header) => {
+                    const left = isLeftCol(header.key);
+                    const isYear = header.key === 'year';
+                    return (
+                      <td
+                        key={header.key}
+                        className={`px-2 py-2 whitespace-nowrap border-t-2 border-b-2 border-slate-300 ${
+                          left ? 'text-left' : 'text-right'
+                        } ${isYear ? 'sticky left-0 z-10 min-w-[56px] bg-slate-100 border-r border-slate-300 font-bold text-[11px] uppercase tracking-wider' : ''}`}
+                      >
+                        {isYear ? 'MLB Career' : formatCell(header.key, histCareerTotals[header.key])}
+                      </td>
+                    );
+                  })}
+                </tr>
+              )}
             <tr
-              key={i}
               onClick={handleRowClick}
               title={
                 isMulti
                   ? `Click to ${isExpanded ? 'collapse' : 'expand'} ${row._splitCount} ${isMlbMulti ? 'team' : 'level'} splits`
                   : undefined
               }
-              className={`group text-xs transition-colors ${
-                isSplit
-                  ? 'bg-slate-100/70 text-slate-600 hover:bg-slate-100'
-                  : isMilb
-                  ? `bg-slate-50/90 text-slate-500 hover:bg-slate-100/70 ${isMulti ? 'cursor-pointer select-none' : ''}`
-                  : `${i % 2 === 0 ? 'bg-white' : 'bg-slate-50/40'} hover:bg-slate-50 ${isMulti ? 'cursor-pointer select-none' : ''}`
-              }`}
+              className={`group transition-colors ${rowBg} hover:bg-blue-50/40 ${
+                isSplit ? 'text-slate-600' : isMilb ? 'text-slate-600' : 'text-slate-900'
+              } ${isMulti ? 'cursor-pointer select-none' : ''}`}
             >
-              {headers.map((header) => {
+              {visibleHeaders.map((header) => {
                 const left = isLeftCol(header.key);
                 const isYear = header.key === 'year';
                 const val = formatCell(header.key, row[header.key]);
@@ -445,25 +562,19 @@ const CombinedPitchingTable: React.FC<CombinedPitchingTableProps> = ({
                 return (
                   <td
                     key={header.key}
-                    className={`px-1.5 ${isSplit ? 'py-1' : 'py-1.5'} whitespace-nowrap ${
-                      left ? 'text-left' : 'text-right tabular-nums'
+                    className={`px-2 py-1.5 whitespace-nowrap ${
+                      left ? 'text-left' : 'text-right'
                     } ${
-                      isMilb
-                        ? header.key === 'year'
-                          ? 'font-medium text-slate-500'
-                          : 'text-slate-500'
-                        : isMlbSplit
-                        ? header.key === 'team'
-                          ? 'font-medium text-slate-700'
-                          : 'text-slate-600'
-                        : header.key === 'year' || header.key === 'war_pit'
+                      header.key === 'year' || header.key === 'war_pit'
                         ? 'font-semibold text-slate-900'
-                        : 'text-slate-700'
+                        : header.key === 'annual_surplus' && row.annual_surplus != null
+                        ? row.annual_surplus >= 0
+                          ? 'font-semibold text-emerald-700'
+                          : 'font-semibold text-red-600'
+                        : ''
                     } ${
                       isYear
-                        ? `sticky left-0 z-[1] shadow-[1px_0_0_rgba(15,23,42,0.06)] ${
-                            isSplit ? 'bg-slate-100/70' : isMilb ? 'bg-slate-50' : i % 2 === 0 ? 'bg-white' : 'bg-[#FBFDFE]'
-                          } group-hover:bg-slate-50`
+                        ? `sticky left-0 z-10 min-w-[56px] border-r border-slate-200/80 ${stickyBg} group-hover:bg-blue-50`
                         : ''
                     }`}
                   >
@@ -474,6 +585,13 @@ const CombinedPitchingTable: React.FC<CombinedPitchingTableProps> = ({
                       </span>
                     ) : isYear && isSplit ? (
                       <span className="pl-3 text-slate-400">↳</span>
+                    ) : header.key === 'team' && isProj ? (
+                      <span className="inline-flex items-center gap-1">
+                        <span className="font-mono font-semibold text-slate-700">{val}</span>
+                        <span className="px-1 py-0.5 rounded bg-emerald-700 text-white text-[9px] font-bold uppercase leading-none">
+                          Proj
+                        </span>
+                      </span>
                     ) : warTip ? (
                       <InfoTooltip text={warTip} underline={false}>
                         {val}
@@ -485,19 +603,20 @@ const CombinedPitchingTable: React.FC<CombinedPitchingTableProps> = ({
                 );
               })}
             </tr>
+            </React.Fragment>
             );
           })}
-          {showCareerTotals && careerTotals && (
-            <tr className="bg-slate-50 border-t-2 border-slate-300 text-xs font-bold sticky bottom-0">
-              {headers.map((header) => {
+          {showCareerTotals && !hasHistAndProj && careerTotals && (
+            <tr className="bg-slate-100 border-t-2 border-slate-300 font-bold">
+              {visibleHeaders.map((header) => {
                 const left = isLeftCol(header.key);
                 const isYear = header.key === 'year';
                 return (
                   <td
                     key={header.key}
-                    className={`px-2 py-2 whitespace-nowrap text-slate-900 ${
-                      left ? 'text-left' : 'text-right tabular-nums'
-                    } ${isYear ? 'sticky left-0 z-10 bg-slate-50 shadow-[1px_0_0_rgba(0,0,0,0.06)]' : ''}`}
+                    className={`px-2 py-2 whitespace-nowrap text-slate-900 border-t-2 border-slate-300 ${
+                      left ? 'text-left' : 'text-right'
+                    } ${isYear ? 'sticky left-0 z-10 min-w-[56px] bg-slate-100 border-r border-slate-300' : ''}`}
                   >
                     {formatCell(header.key, careerTotals[header.key])}
                   </td>
@@ -514,8 +633,8 @@ const CombinedPitchingTable: React.FC<CombinedPitchingTableProps> = ({
       />
       </div>
       {isSecondaryTwoWay && (
-        <p className="mt-1.5 text-[11px] text-slate-400">
-          Contract salary and combined annual surplus are accounted for in the Batting table above.
+        <p className="px-3 py-1.5 text-[11px] text-slate-500 border-t border-slate-100">
+          Contract salary and combined annual surplus are accounted for in the Batting table.
         </p>
       )}
     </div>

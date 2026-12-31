@@ -14,8 +14,9 @@
     margin: 0;
     min-width: 320px;
     min-height: 100vh;
-    background-color: #FFFFFF;
-    color: #111315;
+    background-color: #F1F5F9;
+    color: #0F172A;
+    font-size: 13px;
   }
 
   #root {

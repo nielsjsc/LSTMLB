@@ -12,11 +12,11 @@ export default {
         mono: ['"IBM Plex Mono"', 'Menlo', 'Consolas', 'monospace'],
       },
       colors: {
-        paper: '#F7F7F5',
-        hairline: '#E2E4E8',
-        ink: '#111315',
-        gain: '#15653A',
-        loss: '#B4232C',
+        paper: '#F1F5F9',
+        hairline: '#E2E8F0',
+        ink: '#0F172A',
+        gain: '#047857',
+        loss: '#DC2626',
         brand: {
           50: '#fef2f3',
           100: '#fde6e8',
