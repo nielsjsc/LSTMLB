@@ -461,6 +461,7 @@ const PlayerDetails: React.FC = () => {
         value: batVal as any,
         hitting: {
           g_bat: bat.g ?? 0,
+          pa: bat.pa ?? null,
           war_bat: bat.war ?? 0,
           bb_pct_bat: bat.bb_pct ?? 0,
           k_pct_bat: bat.k_pct ?? 0,

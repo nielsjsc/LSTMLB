@@ -69,6 +69,7 @@ class Player(Base):
 
     # Hitting Stats
     g_bat = Column(Integer)
+    pa = Column(Integer)
     war_bat = Column(Float)
     bb_pct_bat = Column(Float)
     k_pct_bat = Column(Float)

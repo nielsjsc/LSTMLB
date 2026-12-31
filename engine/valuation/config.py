@@ -200,13 +200,15 @@ class WARConstants:
     DEFENSIVE_SPECTRUM_DRIFT_AGE_PIVOT = 28.0
     DEFENSIVE_SPECTRUM_DRIFT_RUNS_PER_YEAR = 0.0
 
-    # Pitcher environment constants (calibrated to 0.00 mean bias vs official FanGraphs fWAR:
-    # SP ~0.12 wins/9 IP = 25.5 runs/200 IP; RP ~0.03 wins/9 IP = 9.8 runs/200 IP)
+    # Pitcher environment constants (aligned with official FanGraphs fWAR:
+    # 2026 lgFIP = 4.16, lgRA9 = 4.54; SP replacement = 0.12 W/9IP, RP = 0.03 W/9IP)
     LG_FIP = 4.16
-    LG_RA9 = 4.35
+    LG_RA9 = 4.54
+    SP_REPL_W9 = 0.12
+    RP_REPL_W9 = 0.03
     REPLACEMENT_LEVEL_RUNS_200IP = 25.5
     REPLACEMENT_LEVEL_RUNS_200IP_SP = 25.5
-    REPLACEMENT_LEVEL_RUNS_200IP_RP = 9.8
+    REPLACEMENT_LEVEL_RUNS_200IP_RP = 6.5
     DEFAULT_IP_PER_START = 5.75
     DEFAULT_IP_PER_APPEARANCE_RP = 1.0
     DEFAULT_SP_IP = 175

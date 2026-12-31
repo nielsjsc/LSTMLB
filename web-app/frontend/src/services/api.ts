@@ -401,6 +401,7 @@ export interface PlayerStats {
         war_value?: number | null;
         hitting?: {
             g_bat: number;
+            pa?: number | null;
             war_bat: number;
             bb_pct_bat: number;
             k_pct_bat: number;
@@ -548,6 +549,7 @@ export interface ProjectionResponse {
     };
         hitting?: {
             g_bat: number;
+            pa?: number | null;
             war_bat: number;
             bb_pct_bat: number;
             k_pct_bat: number;

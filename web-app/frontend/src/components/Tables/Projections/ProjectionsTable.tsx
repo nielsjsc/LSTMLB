@@ -160,6 +160,16 @@ const ProjectionsTable: React.FC<ProjectionsTableProps> = ({
           ),
         },
         {
+          key: 'pa',
+          label: 'PA',
+          sortKey: 'pa',
+          render: (p) => (
+            <span className="tabular-nums text-slate-600">
+              {p.hitting?.pa != null ? Math.round(p.hitting.pa) : '—'}
+            </span>
+          ),
+        },
+        {
           key: 'war_bat',
           label: 'WAR',
           sortKey: 'war_bat',

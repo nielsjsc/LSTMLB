@@ -40,6 +40,8 @@ POSITIONAL_ADJUSTMENTS = Config.WAR.POSITIONAL_ADJUSTMENTS
 REPLACEMENT_LEVEL_RUNS_200IP = Config.WAR.REPLACEMENT_LEVEL_RUNS_200IP
 REPLACEMENT_LEVEL_RUNS_200IP_SP = Config.WAR.REPLACEMENT_LEVEL_RUNS_200IP_SP
 REPLACEMENT_LEVEL_RUNS_200IP_RP = Config.WAR.REPLACEMENT_LEVEL_RUNS_200IP_RP
+SP_REPL_W9 = Config.WAR.SP_REPL_W9
+RP_REPL_W9 = Config.WAR.RP_REPL_W9
 LG_RA9 = Config.WAR.LG_RA9
 DEFAULT_IP_PER_START = Config.WAR.DEFAULT_IP_PER_START
 DEFAULT_IP_PER_APPEARANCE_RP = Config.WAR.DEFAULT_IP_PER_APPEARANCE_RP
@@ -92,11 +94,24 @@ def load_player_orgs(data_dir: Optional[Path] = None) -> pd.DataFrame:
 # PITCHER WAR
 # =============================================================================
 
-def _dynamic_pitcher_rpw(era: float, ip: float, role: str = "SP") -> float:
-    """Compute FanGraphs pitcher-specific Runs Per Win."""
-    ip_per_game = DEFAULT_IP_PER_APPEARANCE_RP if str(role).upper() == "RP" else DEFAULT_IP_PER_START
-    ra9 = float(era) if era and not pd.isna(era) and era > 0 else LG_RA9
-    game_ra9 = ((18.0 - ip_per_game) * LG_RA9 + ip_per_game * ra9) / 18.0
+def _dynamic_pitcher_rpw(
+    fip: float,
+    ip: float,
+    role: str = "SP",
+    g: Optional[float] = None,
+) -> float:
+    """Compute FanGraphs pitcher-specific dynamic Runs Per Win (dRPW).
+
+    Shifts park-neutral FIP onto the RA9 scale (`pFIPR9 = fip + (LG_RA9 - LG_FIP)`)
+    and uses actual projected IP/G when available (falling back to role defaults).
+    """
+    is_rp = str(role).upper().strip() == "RP"
+    if g is not None and not pd.isna(g) and float(g) > 0:
+        ip_per_game = float(np.clip(float(ip) / max(float(g), 1.0), 0.75, 7.5))
+    else:
+        ip_per_game = DEFAULT_IP_PER_APPEARANCE_RP if is_rp else DEFAULT_IP_PER_START
+    pfipr9 = float(fip) + (LG_RA9 - LG_FIP) if (fip is not None and not pd.isna(fip)) else LG_RA9
+    game_ra9 = ((18.0 - ip_per_game) * LG_RA9 + ip_per_game * pfipr9) / 18.0
     return max((game_ra9 + 2.0) * 1.5, 5.0)
 
 
@@ -106,8 +121,10 @@ def calculate_pitcher_war(
     team: str,
     role: str = "SP",
     rate_stats: Optional[Dict[str, Any]] = None,
+    g: Optional[float] = None,
+    gs: Optional[float] = None,
 ) -> Tuple[float, Dict[str, Any]]:
-    """Calculate single-season pitcher WAR from FIP, IP, and park factor."""
+    """Calculate single-season pitcher WAR from park-neutral FIP, IP, G, and GS."""
     if ip is None or pd.isna(ip) or ip <= 0:
         return 0.0, {
             "FIP_Runs": 0.0,
@@ -121,11 +138,8 @@ def calculate_pitcher_war(
         }
 
     is_rp = str(role).upper().strip() == "RP"
-    park_factor = get_park_factor(team)
-    pf = park_factor if park_factor > 0 else 1.0
-    # Causal Kalman FIP is already park-neutral (driven by neutral pitch physics & MLB-wide
-    # component baselines), so compute park-neutral WAR directly from `fip`, then apply home
-    # park factor only to displayed FIP / ERA / HR/9 (FanGraphs/OOPSY standard).
+    # Causal Kalman FIP is already park-neutral; compute WAR directly from neutral FIP
+    # and keep displayed FIP/ERA park-neutral.
     raw_fip_runs = (LG_FIP - fip) / 9.0 * ip
 
     if is_rp:
@@ -137,17 +151,23 @@ def calculate_pitcher_war(
         else:
             # Struggling relievers are demoted from high-leverage spots rather than compounding 1.5x losses
             fip_runs = raw_fip_runs * float(np.clip(lev_mult, 0.65, 1.0))
-        rep_runs_200 = REPLACEMENT_LEVEL_RUNS_200IP_RP
     else:
         fip_runs = raw_fip_runs
-        rep_runs_200 = REPLACEMENT_LEVEL_RUNS_200IP_SP
 
-    replacement_runs = rep_runs_200 * (ip / 200.0)
-    rar = fip_runs + replacement_runs
+    g_val = g if g is not None else (rate_stats.get("G") if rate_stats else None)
+    gs_val = gs if gs is not None else (rate_stats.get("GS") if rate_stats else None)
+    pitcher_rpw = _dynamic_pitcher_rpw(fip, ip, role, g=g_val)
 
-    era = rate_stats.get("ERA", LG_RA9) if rate_stats else LG_RA9
-    pitcher_rpw = _dynamic_pitcher_rpw(era, ip, role)
-    war = rar / pitcher_rpw
+    # FanGraphs wins-per-9 replacement level: 0.12 for pure SP, 0.03 for pure RP,
+    # blended linearly by GS / G when game counts are available.
+    if g_val is not None and not pd.isna(g_val) and float(g_val) > 0 and gs_val is not None and not pd.isna(gs_val):
+        gs_frac = float(np.clip(float(gs_val) / max(float(g_val), 1.0), 0.0, 1.0))
+    else:
+        gs_frac = 0.0 if is_rp else 1.0
+    repl_w9 = RP_REPL_W9 + (SP_REPL_W9 - RP_REPL_W9) * gs_frac
+    replacement_wins = repl_w9 * (ip / 9.0)
+    replacement_runs = replacement_wins * pitcher_rpw
+    war = (fip_runs / pitcher_rpw) + replacement_wins
 
     components: Dict[str, Any] = {
         "FIP_Runs": fip_runs,
@@ -159,15 +179,7 @@ def calculate_pitcher_war(
         "Role": role,
     }
     if rate_stats:
-        disp_rates = dict(rate_stats)
-        if pf != 1.0:
-            if "FIP" in disp_rates and pd.notna(disp_rates["FIP"]):
-                disp_rates["FIP"] = float(disp_rates["FIP"]) * (1.0 + 0.65 * (pf - 1.0))
-            if "ERA" in disp_rates and pd.notna(disp_rates["ERA"]):
-                disp_rates["ERA"] = float(disp_rates["ERA"]) * pf
-            if "HR/9" in disp_rates and pd.notna(disp_rates["HR/9"]):
-                disp_rates["HR/9"] = float(disp_rates["HR/9"]) * (1.0 + 1.20 * (pf - 1.0))
-        components.update(disp_rates)
+        components.update(dict(rate_stats))
     return float(war), components
 
 
@@ -221,6 +233,8 @@ def calculate_pitcher_war_dataframe(
 
         era = row.get("ERA", LG_RA9)
         gmli = row.get("gmLI", 1.0)
+        g_val = row.get("G", row.get("G_pit"))
+        gs_val = row.get("GS")
         rate_stats = {
             "ERA": float(era) if pd.notna(era) else LG_RA9,
             "gmLI": float(gmli) if pd.notna(gmli) else 1.0,
@@ -231,6 +245,8 @@ def calculate_pitcher_war_dataframe(
             team=team,
             role=row_role,
             rate_stats=rate_stats,
+            g=float(g_val) if pd.notna(g_val) else None,
+            gs=float(gs_val) if pd.notna(gs_val) else None,
         )
         wars[i] = war
 

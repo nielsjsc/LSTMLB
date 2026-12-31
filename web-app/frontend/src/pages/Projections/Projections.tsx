@@ -29,6 +29,7 @@ const HITTER_RULE_STATS: StatRuleDef[] = [
   { field: 'war', label: 'WAR', step: '0.1', placeholder: '2.0' },
   { field: 'wrc_plus', label: 'wRC+', step: '1', placeholder: '115' },
   { field: 'g', label: 'G', step: '1', placeholder: '100' },
+  { field: 'pa', label: 'PA', step: '10', placeholder: '450' },
   { field: 'hr', label: 'HR', step: '1', placeholder: '25' },
   { field: 'r', label: 'R', step: '1', placeholder: '70' },
   { field: 'rbi', label: 'RBI', step: '1', placeholder: '75' },

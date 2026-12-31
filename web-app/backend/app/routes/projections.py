@@ -30,6 +30,7 @@ def _hitter_rule_allowlist() -> Dict[str, Dict[str, Any]]:
         "war": {"col": Player.war_bat, "unit": "raw"},
         "wrc_plus": {"col": Player.wrc_plus, "unit": "raw"},
         "g": {"col": Player.g_bat, "unit": "raw"},
+        "pa": {"col": Player.pa, "unit": "raw"},
         "avg": {"col": Player.avg, "unit": "raw"},
         "obp": {"col": Player.obp, "unit": "raw"},
         "slg": {"col": Player.slg, "unit": "raw"},
@@ -220,7 +221,7 @@ def get_projections(
             if player_type == "hitter":
                 headers = [
                     "Rank", "Player", "MLBAM ID", "Team", "Pos", "Age", "Status",
-                    "G", "WAR", "AVG", "OBP", "SLG", "OPS", "HR", "R", "RBI", "SB",
+                    "G", "PA", "WAR", "AVG", "OBP", "SLG", "OPS", "HR", "R", "RBI", "SB",
                     "wOBA", "wRC+", "BB%", "K%", "Bat", "BsR", "Def",
                     "Prod ($M)", "Salary ($M)", "Surplus ($M)",
                 ]
@@ -229,6 +230,7 @@ def get_projections(
                         idx, p.name, p.mlbam_id or "", (p.team or "FA").upper(), p.position or "",
                         int(round(p.age)) if p.age is not None else "", p.status or "",
                         int(round(p.g_bat)) if p.g_bat is not None else "",
+                        int(round(p.pa)) if p.pa is not None else "",
                         _fmt_num(p.war_bat, 2), _fmt_num(p.avg, 3), _fmt_num(p.obp, 3),
                         _fmt_num(p.slg, 3), _fmt_num(p.ops, 3),
                         int(round(p.hr)) if p.hr is not None else "",
@@ -306,6 +308,7 @@ def get_projections(
                         {
                             "hitting": {
                                 "g_bat": p.g_bat,
+                                "pa": p.pa,
                                 "war_bat": p.war_bat,
                                 "bb_pct_bat": p.bb_pct_bat,
                                 "k_pct_bat": p.k_pct_bat,

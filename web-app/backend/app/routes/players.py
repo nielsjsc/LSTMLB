@@ -853,7 +853,7 @@ def _build_historical_response(hist: dict, db: Session) -> dict:
             by_year[yr] = {"year": yr, "team": s.get("team", ""), "age": s.get("age")}
         entry = by_year[yr]
         entry["hitting"] = {
-            "g_bat": s.get("g"), "war_bat": s.get("war"),
+            "g_bat": s.get("g"), "pa": s.get("pa"), "war_bat": s.get("war"),
             "bb_pct_bat": s.get("bb_pct"), "k_pct_bat": s.get("k_pct"),
             "avg": s.get("avg"), "obp": s.get("obp"), "slg": s.get("slg"),
             "ops": s.get("ops"), "woba": s.get("woba"), "wrc_plus": s.get("wrc_plus"),
@@ -1148,6 +1148,7 @@ def get_player_details(player_id: int, db: Session = Depends(get_db)):
                     },
                 **({"hitting": {
                     "g_bat": p.g_bat,
+                    "pa": p.pa,
                     "war_bat": p.war_bat,
                     "bb_pct_bat": p.bb_pct_bat,
                     "k_pct_bat": p.k_pct_bat,

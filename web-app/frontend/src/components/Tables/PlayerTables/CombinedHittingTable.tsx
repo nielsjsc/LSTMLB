@@ -19,6 +19,7 @@ interface CombinedHittingTableProps {
     };
     hitting: {
       g_bat: number;
+      pa?: number | null;
       war_bat: number;
       bb_pct_bat: number;
       k_pct_bat: number;
@@ -60,6 +61,7 @@ interface FormattedRow extends Record<string, any> {
   salary_cost: number;
   annual_surplus: number;
   g_bat: number;
+  pa?: number | null;
   war_bat: number;
   bb_pct_bat: number;
   k_pct_bat: number;
@@ -125,6 +127,7 @@ const CombinedHittingTable: React.FC<CombinedHittingTableProps> = ({
     { key: 'team', label: 'Tm' },
     { key: 'age', label: 'Age' },
     { key: 'g_bat', label: 'G' },
+    { key: 'pa', label: 'PA' },
     { key: 'war_bat', label: 'WAR' },
     ...(hasConfidence ? [{ key: 'proj_accuracy_prob', label: 'Conf.' }] : []),
     { key: 'avg', label: 'AVG' },
@@ -170,6 +173,7 @@ const CombinedHittingTable: React.FC<CombinedHittingTableProps> = ({
     
     switch (key) {
       case 'wrc_plus':
+      case 'pa':
         return formatDecimal(value, 0);
       case 'war_bat':
       case 'bat':
@@ -251,6 +255,7 @@ const CombinedHittingTable: React.FC<CombinedHittingTableProps> = ({
       team: '',
       status: '',
       g_bat: sum('g_bat'),
+      pa: sum('pa'),
       war_bat: sum('war_bat'),
       hr: sum('hr'),
       doubles: sum('doubles'),
@@ -291,6 +296,7 @@ const CombinedHittingTable: React.FC<CombinedHittingTableProps> = ({
     salary_cost: null as any,
     annual_surplus: null as any,
     g_bat: (m.g ?? null) as any,
+    pa: (m.pa ?? null) as any,
     war_bat: null as any,
     bb_pct_bat: m.bb_pct != null ? (m.bb_pct > 1 ? m.bb_pct / 100 : m.bb_pct) : (null as any),
     k_pct_bat: m.k_pct != null ? (m.k_pct > 1 ? m.k_pct / 100 : m.k_pct) : (null as any),
@@ -386,6 +392,7 @@ const CombinedHittingTable: React.FC<CombinedHittingTableProps> = ({
             salary_cost: spSal as any,
             annual_surplus: spSurp as any,
             g_bat: (sp.g ?? null) as any,
+            pa: ((sp as any).pa ?? null) as any,
             war_bat: (sp.war ?? null) as any,
             bb_pct_bat: (sp.bb_pct ?? null) as any,
             k_pct_bat: (sp.k_pct ?? null) as any,
@@ -444,6 +451,7 @@ const CombinedHittingTable: React.FC<CombinedHittingTableProps> = ({
       team: `${histOnly.length}y`,
       age: null,
       g_bat: gSum,
+      pa: sum('pa'),
       war_bat: sum('war_bat'),
       avg: wAvg('avg'),
       obp: wAvg('obp'),
