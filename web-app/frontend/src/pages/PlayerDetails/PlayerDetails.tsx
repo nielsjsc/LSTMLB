@@ -304,10 +304,11 @@ const PlayerDetails: React.FC = () => {
   const [fieldingStats, setFieldingStats] = useState<FieldingStat[]>([]);
   const [compareOpen, setCompareOpen] = useState(false);
   const [activeSection, setActiveSection] = useState<string>('overview');
-  const [twoWayTab, setTwoWayTab] = useState<'batting' | 'pitching'>('batting');
+  const [twoWayChoice, setTwoWayChoice] = useState<'batting' | 'pitching' | null>(null);
 
   useEffect(() => {
     setActiveSection('overview');
+    setTwoWayChoice(null);
   }, [playerId]);
 
   useEffect(() => {
@@ -605,6 +606,8 @@ const PlayerDetails: React.FC = () => {
     player.isProspectOnly && milbStats && (milbStats.hitting.length > 0 || milbStats.pitching.length > 0)
   );
 
+  const posUpper = (player.primary_position || player.position || '').trim().toUpperCase();
+  const isPitcherPosition = posUpper === 'P' || posUpper === 'SP' || posUpper === 'RP';
   const totalPitchingIp = [...historicalPitching, ...projectedPitching].reduce(
     (acc, r) => acc + Number(r.pitching?.ip ?? 0),
     0
@@ -614,7 +617,15 @@ const PlayerDetails: React.FC = () => {
     const pa = h?.pa != null ? Number(h.pa) : Number(h?.g_bat ?? 0) * 3.8;
     return acc + pa;
   }, 0);
-  const pitchingFirst = totalPitchingIp * 3 > totalHittingPa;
+  const pitchingFirst =
+    !isHistorical && projectedPitching.length > 0 && projectedHitting.length === 0
+      ? true
+      : !isHistorical && projectedHitting.length > 0 && projectedPitching.length === 0
+      ? false
+      : totalPitchingIp > 0 || totalHittingPa > 0
+      ? totalPitchingIp * 3 > totalHittingPa
+      : isPitcherPosition;
+  const activeTwoWayTab = twoWayChoice ?? (pitchingFirst ? 'pitching' : 'batting');
 
   const handleExportPlayerCsv = () => {
     if (!player) return;
@@ -765,9 +776,9 @@ const PlayerDetails: React.FC = () => {
   const statsSectionTitle = player.isProspectOnly
     ? 'MiLB Stats'
     : isTwoWay
-    ? twoWayTab === 'batting'
-      ? 'Batting Stats'
-      : 'Pitching Stats'
+    ? activeTwoWayTab === 'pitching'
+      ? 'Pitching Stats'
+      : 'Batting Stats'
     : pitchingFirst && unifiedPitData.length > 0
     ? 'Pitching Stats'
     : 'Batting Stats';
@@ -892,7 +903,7 @@ const PlayerDetails: React.FC = () => {
               <QuickLookStrip
                 player={player}
                 currentYear={CURRENT_YEAR}
-                isPitcher={pitchingFirst || Boolean(player.prospectData?.is_pitcher)}
+                isPitcher={player.isProspectOnly ? Boolean(player.prospectData?.is_pitcher) : pitchingFirst}
                 isHistorical={isHistorical}
                 historicalHitting={historicalHitting}
                 historicalPitching={historicalPitching}
@@ -913,28 +924,23 @@ const PlayerDetails: React.FC = () => {
 
                   {isTwoWay && (
                     <div className="inline-flex items-center gap-3 text-[11px]">
-                      <button
-                        type="button"
-                        onClick={() => setTwoWayTab('batting')}
-                        className={`pb-0.5 font-semibold border-b-2 transition-colors ${
-                          twoWayTab === 'batting'
-                            ? 'border-slate-900 text-slate-900'
-                            : 'border-transparent text-slate-500 hover:text-slate-800'
-                        }`}
-                      >
-                        Batting
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setTwoWayTab('pitching')}
-                        className={`pb-0.5 font-semibold border-b-2 transition-colors ${
-                          twoWayTab === 'pitching'
-                            ? 'border-slate-900 text-slate-900'
-                            : 'border-transparent text-slate-500 hover:text-slate-800'
-                        }`}
-                      >
-                        Pitching
-                      </button>
+                      {(pitchingFirst
+                        ? (['pitching', 'batting'] as const)
+                        : (['batting', 'pitching'] as const)
+                      ).map((tab) => (
+                        <button
+                          key={tab}
+                          type="button"
+                          onClick={() => setTwoWayChoice(tab)}
+                          className={`pb-0.5 font-semibold border-b-2 transition-colors ${
+                            activeTwoWayTab === tab
+                              ? 'border-slate-900 text-slate-900'
+                              : 'border-transparent text-slate-500 hover:text-slate-800'
+                          }`}
+                        >
+                          {tab === 'pitching' ? 'Pitching' : 'Batting'}
+                        </button>
+                      ))}
                     </div>
                   )}
                 </div>
@@ -942,7 +948,7 @@ const PlayerDetails: React.FC = () => {
                 {player.isProspectOnly ? (
                   milbStats && <MiLBStatsTable stats={milbStats} />
                 ) : isTwoWay ? (
-                  twoWayTab === 'batting' ? (
+                  activeTwoWayTab === 'batting' ? (
                     <CombinedHittingTable
                       data={unifiedBatData}
                       milbData={milbStats?.hitting}
