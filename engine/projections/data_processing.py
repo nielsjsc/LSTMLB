@@ -5,7 +5,7 @@ import os
 import pandas as pd
 import numpy as np
 from dataclasses import dataclass
-from typing import Dict, List
+from typing import Dict, List, Tuple
 from pathlib import Path
 
    
