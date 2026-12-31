@@ -37,7 +37,16 @@ import re
 import unicodedata
 
 import pandas as pd
-import unidecode as _unidecode
+import unicodedata as _unicodedata
+try:
+    import unidecode as _unidecode
+except ImportError:
+    class _UnidecodeFallback:
+        @staticmethod
+        def unidecode(text: str) -> str:
+            return _unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode("ascii")
+
+    _unidecode = _UnidecodeFallback()  # type: ignore[assignment]
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
