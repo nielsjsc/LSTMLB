@@ -30,7 +30,7 @@ const BannerHeadshot: React.FC<{
   if (!mlbId || failed) {
     return (
       <div
-        className="w-[50px] h-[62px] md:w-[64px] md:h-[80px] rounded border border-slate-200/80 flex items-center justify-center text-sm font-bold text-white shrink-0 select-none"
+        className="w-[52px] h-[78px] md:w-[60px] md:h-[90px] rounded border border-slate-200/80 flex items-center justify-center text-sm font-bold text-white shrink-0 select-none"
         style={{ backgroundColor: accentColor }}
       >
         {initials}
@@ -43,7 +43,7 @@ const BannerHeadshot: React.FC<{
       src={getPlayerPhotoUrl(mlbId)}
       alt={name}
       onError={() => setFailed(true)}
-      className="w-[50px] h-[62px] md:w-[64px] md:h-[80px] rounded object-cover object-top bg-slate-100 border border-slate-200/80 shrink-0"
+      className="w-[52px] h-[78px] md:w-[60px] md:h-[90px] rounded object-contain object-bottom bg-slate-100 border border-slate-200/80 shrink-0"
     />
   );
 };
