@@ -39,7 +39,7 @@ const SavantBar: React.FC<PercentileBarItem> = ({ label, pct, rawText }) => {
     clamped >= 70 ? '#DC2626' : clamped >= 35 ? '#64748B' : '#2563EB';
 
   return (
-    <div className="grid grid-cols-[126px_1fr_48px] items-center gap-2 text-[10.5px] md:text-[11px] leading-tight">
+    <div className="grid grid-cols-[142px_1fr_48px] items-center gap-2 text-[10.5px] md:text-[11px] leading-tight">
       <span className="font-medium text-slate-700 truncate">{label}</span>
       <div className="relative h-[5px] rounded-full bg-slate-200/90 flex items-center">
         <div
@@ -202,7 +202,7 @@ const QuickLookStrip: React.FC<QuickLookStripProps> = ({
       }
       if (percentiles.defense_pct != null && percentiles.defense_raw != null) {
         const d = percentiles.defense_raw;
-        const posTag = percentiles.defense_pos ? ` (vs. ${percentiles.defense_pos})` : '';
+        const posTag = percentiles.defense_pos ? ` (vs. Qual. ${percentiles.defense_pos})` : '';
         bars.push({
           label: `${currentYear + 1} Fielding${posTag}`,
           pct: percentiles.defense_pct,
@@ -361,12 +361,6 @@ const QuickLookStrip: React.FC<QuickLookStripProps> = ({
                 )}
               </tbody>
             </table>
-            {!isHistorical && nextProj?.hitting && (
-              <div className="mt-1.5 flex items-center gap-1.5 text-[10px] text-slate-500">
-                <span className="inline-block w-2 h-2 bg-emerald-100 border border-emerald-300/90" />
-                <span>Projected</span>
-              </div>
-            )}
           </div>
         ) : (
           /* MLB Pitcher 3-Row Baseball Snapshot */
@@ -421,20 +415,16 @@ const QuickLookStrip: React.FC<QuickLookStripProps> = ({
                 )}
               </tbody>
             </table>
-            {!isHistorical && nextProj?.pitching && (
-              <div className="mt-1.5 flex items-center gap-1.5 text-[10px] text-slate-500">
-                <span className="inline-block w-2 h-2 bg-emerald-100 border border-emerald-300/90" />
-                <span>Projected</span>
-              </div>
-            )}
           </div>
         )}
       </div>
 
       {/* Right: Sleek Unboxed Position-Relative Percentiles + Quiet Contract Line */}
       <div className="min-w-0">
-        <div className="grid grid-cols-[126px_1fr_48px] items-center gap-2 pb-1.5 border-b border-slate-200 text-[9px] font-semibold uppercase tracking-wider text-slate-400">
-          <span className="text-slate-600">MLB Percentiles</span>
+        <div className="grid grid-cols-[142px_1fr_48px] items-center gap-2 pb-1.5 border-b border-slate-200 text-[9px] font-semibold uppercase tracking-wider text-slate-400">
+          <span className="text-slate-600 truncate">
+            {percentiles?.pool_label ? `vs. ${percentiles.pool_label}` : 'MLB Percentiles'}
+          </span>
           <div className="flex items-center justify-between px-0.5">
             <span className="text-blue-600">Poor</span>
             <span>Avg</span>

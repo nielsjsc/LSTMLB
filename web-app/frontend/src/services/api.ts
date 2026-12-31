@@ -284,6 +284,7 @@ export const filterPlayers = async (filters: PlayerFilter): Promise<PlayerRespon
 };
 
 export interface PlayerPercentiles {
+  pool_label?: string | null;
   trade_value_pct?: number | null;
   trade_value_raw?: number | null;
   war_y1_pct?: number | null;
@@ -370,6 +371,7 @@ export interface PlayerStats {
       annual_surplus: number;
       raw_production_value?: number | null;
       raw_salary_cost?: number | null;
+      salary_is_projected?: boolean;
       tv_durability_adj?: number | null;
       tv_variance_opt_adj?: number | null;
       tv_discount_adj?: number | null;

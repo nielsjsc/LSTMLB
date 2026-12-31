@@ -85,32 +85,39 @@ const ContractSurplusCard: React.FC<ContractSurplusCardProps> = ({
     let riskAdj = 0;
     let effProd = 0;
     let effSal = 0;
+    let nomSal = 0;
     let surp = 0;
     let hasBreakdown = false;
+    let anyProjectedSal = false;
 
     for (const r of primaryRows) {
       war += (r.hitting?.war_bat ?? 0) + (r.pitching?.war_pit ?? 0);
       const v = r.value;
       if (v) {
         if (v.raw_production_value != null) hasBreakdown = true;
+        if (v.salary_is_projected) anyProjectedSal = true;
         rawProd += v.raw_production_value ?? v.production_value ?? 0;
         varOptAdj += v.tv_variance_opt_adj ?? 0;
         discAdj += v.tv_discount_adj ?? 0;
         riskAdj += v.tv_risk_adj ?? 0;
         effProd += v.production_value ?? 0;
         effSal += v.salary_cost ?? 0;
+        nomSal += v.raw_salary_cost ?? v.salary_cost ?? 0;
         surp += v.annual_surplus ?? 0;
       }
     }
 
     let tailProd = 0;
     let tailSal = 0;
+    let tailNomSal = 0;
     let tailSurp = 0;
     for (const r of tailRows) {
       const v = r.value;
       if (v) {
+        if (v.salary_is_projected) anyProjectedSal = true;
         tailProd += v.production_value ?? 0;
         tailSal += v.salary_cost ?? 0;
+        tailNomSal += v.raw_salary_cost ?? v.salary_cost ?? 0;
         tailSurp += v.annual_surplus ?? 0;
       }
     }
@@ -121,11 +128,14 @@ const ContractSurplusCard: React.FC<ContractSurplusCardProps> = ({
       discRisk: varOptAdj + discAdj + riskAdj,
       totalEffProd: effProd + tailProd,
       totalEffSal: effSal + tailSal,
+      totalNomSal: nomSal + tailNomSal,
       totalSurp: surp + tailSurp,
       tailProd,
       tailSal,
+      tailNomSal,
       tailSurp,
       hasBreakdown,
+      anyProjectedSal,
     };
   }, [primaryRows, tailRows]);
 
@@ -221,7 +231,10 @@ const ContractSurplusCard: React.FC<ContractSurplusCardProps> = ({
                     {fmtDollar(v?.production_value)}
                   </td>
                   <td className="px-1.5 md:px-2.5 py-[3.5px] text-right text-slate-900 whitespace-nowrap border-b border-slate-200/75">
-                    {fmtDollar(v?.salary_cost)}
+                    {fmtDollar(v?.raw_salary_cost ?? v?.salary_cost)}
+                    {v?.salary_is_projected && (
+                      <span className="text-slate-400 ml-0.5" title="Projected salary">*</span>
+                    )}
                   </td>
                   <td
                     className={`px-1.5 md:px-2.5 py-[3.5px] text-right font-semibold whitespace-nowrap border-b border-slate-200/75 ${
@@ -242,7 +255,7 @@ const ContractSurplusCard: React.FC<ContractSurplusCardProps> = ({
                 <td className="px-1.5 md:px-2.5 py-[3.5px] text-right border-b border-slate-200/75 border-r border-slate-300/90">—</td>
                 {showDiscCol && <td className="px-1.5 md:px-2.5 py-[3.5px] text-right border-b border-slate-200/75">—</td>}
                 <td className="px-1.5 md:px-2.5 py-[3.5px] text-right border-b border-slate-200/75">{fmtDollar(totals.tailProd)}</td>
-                <td className="px-1.5 md:px-2.5 py-[3.5px] text-right border-b border-slate-200/75">{fmtDollar(totals.tailSal)}</td>
+                <td className="px-1.5 md:px-2.5 py-[3.5px] text-right border-b border-slate-200/75">{fmtDollar(totals.tailNomSal)}</td>
                 <td
                   className={`px-1.5 md:px-2.5 py-[3.5px] text-right font-semibold border-b border-slate-200/75 ${
                     totals.tailSurp >= 0 ? 'text-emerald-700' : 'text-red-600'
@@ -270,7 +283,8 @@ const ContractSurplusCard: React.FC<ContractSurplusCardProps> = ({
                 {fmtDollar(totals.totalEffProd)}
               </td>
               <td className="px-1.5 md:px-2.5 py-1.5 text-right whitespace-nowrap border-t border-b border-slate-400/80">
-                {fmtDollar(totals.totalEffSal)}
+                {fmtDollar(totals.totalNomSal)}
+                {totals.anyProjectedSal && <span className="text-slate-400 ml-0.5">*</span>}
               </td>
               <td
                 className={`px-1.5 md:px-2.5 py-1.5 text-right font-bold whitespace-nowrap border-t border-b border-slate-400/80 ${
@@ -283,6 +297,12 @@ const ContractSurplusCard: React.FC<ContractSurplusCardProps> = ({
           </tfoot>
         </table>
       </div>
+
+      {totals.anyProjectedSal && (
+        <div className="mt-1.5 text-[10px] text-slate-500">
+          * Projected salary (arbitration / pre-arbitration estimate)
+        </div>
+      )}
 
       {/* Unboxed Collapsible Valuation Math & Risk Range Drawer */}
       {showMath && (
@@ -343,8 +363,14 @@ const ContractSurplusCard: React.FC<ContractSurplusCardProps> = ({
               <span>Prod $ (PV &amp; risk adj.)</span>
               <span className="font-semibold text-slate-900">{fmtDollar(totals.totalEffProd)}</span>
             </div>
+            {Math.abs(totals.totalNomSal - totals.totalEffSal) >= 50_000 && (
+              <div className="flex justify-between text-slate-500">
+                <span>Nominal Salary ({yrsCtrl}y)</span>
+                <span className="font-medium text-slate-700">{fmtDollar(totals.totalNomSal)}</span>
+              </div>
+            )}
             <div className="flex justify-between text-slate-600">
-              <span>Remaining Salary Cost</span>
+              <span>PV-Adjusted Salary Cost</span>
               <span className="font-semibold text-slate-900">&minus;{fmtDollar(totals.totalEffSal)}</span>
             </div>
             {hasProspBlend && (

@@ -46,6 +46,62 @@ _PCT_LOCK = threading.Lock()
 _PCT_DB_VER: str = ""
 _PCT_DISTS: Dict[str, Any] = {}
 
+_SETTLED_SAL_LOCK = threading.Lock()
+_SETTLED_SAL_KEYS: Optional[set] = None
+
+
+def _get_settled_salary_keys() -> set:
+    """Return cached set of (player_name_lower, year) with settled $ payroll_annual in Spotrac CSV."""
+    global _SETTLED_SAL_KEYS
+    with _SETTLED_SAL_LOCK:
+        if _SETTLED_SAL_KEYS is not None:
+            return _SETTLED_SAL_KEYS
+    keys: set = set()
+    csv_path = _PROJECT_ROOT / "data" / "salary" / "mlb_salary_data.csv"
+    if csv_path.exists():
+        try:
+            df = pd.read_csv(
+                csv_path,
+                usecols=["player_name", "year", "payroll_annual"],
+                low_memory=False,
+            )
+            for name, yr, pay in zip(df["player_name"], df["year"], df["payroll_annual"]):
+                if pd.isna(name) or pd.isna(yr) or pd.isna(pay):
+                    continue
+                pay_s = str(pay).strip()
+                if pay_s.startswith("$"):
+                    try:
+                        keys.add((str(name).strip().lower(), int(yr)))
+                    except (TypeError, ValueError):
+                        pass
+        except Exception as exc:
+            logger.warning("Could not load settled salary keys from %s: %s", csv_path, exc)
+    with _SETTLED_SAL_LOCK:
+        _SETTLED_SAL_KEYS = keys
+    return keys
+
+
+def _is_projected_salary(status: Optional[str], player_name: Optional[str], year: Optional[int]) -> bool:
+    """True when a future season's salary is model-estimated rather than contractually settled."""
+    if year is None or year <= CURRENT_YEAR:
+        return False
+    st = (status or "").strip().lower()
+    if not st or st == "free agent":
+        return False
+    if (
+        "signed" in st
+        or "option" in st
+        or "opt-out" in st
+        or "opt out" in st
+        or "guaranteed" in st
+    ):
+        return False
+    if player_name:
+        settled = _get_settled_salary_keys()
+        if (player_name.strip().lower(), int(year)) in settled:
+            return False
+    return True
+
 
 def _norm_fielding_pos(pos: Optional[str]) -> str:
     p = (pos or "").strip().upper()
@@ -57,7 +113,7 @@ def _norm_fielding_pos(pos: Optional[str]) -> str:
 
 
 def _get_percentile_distributions(db: Session) -> Dict[str, Any]:
-    """Build and cache sorted numeric arrays for 0–99 percentile lookups (<1ms)."""
+    """Build and cache sorted numeric arrays for 0–99 qualified-only percentile lookups (<1ms)."""
     global _PCT_DB_VER, _PCT_DISTS
     db_ver = get_active_db_version()
     with _PCT_LOCK:
@@ -111,10 +167,14 @@ def _get_percentile_distributions(db: Session) -> Dict[str, Any]:
         db.query(
             Player.mlbam_id,
             Player.position,
+            Player.player_role,
+            Player.g_bat,
             Player.war_bat,
             Player.wrc_plus,
             Player.def_value,
             Player.bsr,
+            Player.ip,
+            Player.gs,
             Player.war_pit,
             Player.fip,
             Player.k_pct_pit,
@@ -127,12 +187,14 @@ def _get_percentile_distributions(db: Session) -> Dict[str, Any]:
     )
 
     war_bat, wrc, def_v, bsr = [], [], [], []
-    war_pit, fip, k_pit, bb_pit = [], [], [], []
+    war_sp, fip_sp, k_sp, bb_sp = [], [], [], []
+    war_rp, fip_rp, k_rp, bb_rp = [], [], [], []
     surplus_vals = []
     fld_by_pos: Dict[str, List[float]] = {}
     def_by_pos: Dict[str, List[float]] = {}
     for r in y1_rows:
-        if r.war_bat is not None:
+        # Qualified projected hitters only (g_bat >= 100)
+        if r.war_bat is not None and (r.g_bat or 0) >= 100:
             war_bat.append(float(r.war_bat))
             if r.wrc_plus is not None:
                 wrc.append(float(r.wrc_plus))
@@ -147,14 +209,26 @@ def _get_percentile_distributions(db: Session) -> Dict[str, Any]:
                     fld_by_pos.setdefault(pos, []).append(sc_runs)
             if r.bsr is not None:
                 bsr.append(float(r.bsr))
+        # Role-split qualified projected pitchers (SP: ip >= 100 or gs >= 18; RP: ip >= 40 and gs < 5)
         if r.war_pit is not None:
-            war_pit.append(float(r.war_pit))
-            if r.fip is not None:
-                fip.append(float(r.fip))
-            if r.k_pct_pit is not None:
-                k_pit.append(float(r.k_pct_pit))
-            if r.bb_pct_pit is not None:
-                bb_pit.append(float(r.bb_pct_pit))
+            ip_val = float(r.ip or 0.0)
+            gs_val = float(r.gs or 0.0)
+            if ip_val >= 100.0 or gs_val >= 18.0:
+                war_sp.append(float(r.war_pit))
+                if r.fip is not None:
+                    fip_sp.append(float(r.fip))
+                if r.k_pct_pit is not None:
+                    k_sp.append(float(r.k_pct_pit))
+                if r.bb_pct_pit is not None:
+                    bb_sp.append(float(r.bb_pct_pit))
+            elif ip_val >= 40.0 and gs_val < 5.0:
+                war_rp.append(float(r.war_pit))
+                if r.fip is not None:
+                    fip_rp.append(float(r.fip))
+                if r.k_pct_pit is not None:
+                    k_rp.append(float(r.k_pct_pit))
+                if r.bb_pct_pit is not None:
+                    bb_rp.append(float(r.bb_pct_pit))
         if r.annual_surplus is not None and (r.years_control or 0) > 0:
             surplus_vals.append(float(r.annual_surplus))
 
@@ -164,10 +238,14 @@ def _get_percentile_distributions(db: Session) -> Dict[str, Any]:
         "wrc_plus": sorted(wrc),
         "def_value": sorted(def_v),
         "bsr": sorted(bsr),
-        "war_pit": sorted(war_pit),
-        "fip": sorted(fip),
-        "k_pct_pit": sorted(k_pit),
-        "bb_pct_pit": sorted(bb_pit),
+        "war_sp": sorted(war_sp),
+        "fip_sp": sorted(fip_sp),
+        "k_sp": sorted(k_sp),
+        "bb_sp": sorted(bb_sp),
+        "war_rp": sorted(war_rp),
+        "fip_rp": sorted(fip_rp),
+        "k_rp": sorted(k_rp),
+        "bb_rp": sorted(bb_rp),
         "surplus": sorted(surplus_vals),
         "fld_by_pos": {k: sorted(v) for k, v in fld_by_pos.items()},
         "def_by_pos": {k: sorted(v) for k, v in def_by_pos.items()},
@@ -207,18 +285,23 @@ def _compute_player_percentiles(
 
     if y1_row is not None:
         if is_pitcher and y1_row.war_pit is not None:
-            out["war_y1_pct"] = _pct_rank(dists["war_pit"], y1_row.war_pit)
+            role_str = (y1_row.player_role or y1_row.position or "").strip().upper()
+            is_sp = (y1_row.gs or 0) >= 5 or role_str == "SP"
+            suf = "sp" if is_sp else "rp"
+            out["pool_label"] = "Qual. SP" if is_sp else "Qual. RP"
+            out["war_y1_pct"] = _pct_rank(dists[f"war_{suf}"], y1_row.war_pit)
             out["war_y1_raw"] = round(float(y1_row.war_pit), 2)
             if y1_row.fip is not None:
-                out["run_prevention_pct"] = _pct_rank(dists["fip"], y1_row.fip, invert=True)
+                out["run_prevention_pct"] = _pct_rank(dists[f"fip_{suf}"], y1_row.fip, invert=True)
                 out["run_prevention_raw"] = round(float(y1_row.fip), 2)
             if y1_row.k_pct_pit is not None:
-                out["strikeout_pct"] = _pct_rank(dists["k_pct_pit"], y1_row.k_pct_pit)
+                out["strikeout_pct"] = _pct_rank(dists[f"k_{suf}"], y1_row.k_pct_pit)
                 out["strikeout_raw"] = round(float(y1_row.k_pct_pit), 4)
             if y1_row.bb_pct_pit is not None:
-                out["command_pct"] = _pct_rank(dists["bb_pct_pit"], y1_row.bb_pct_pit, invert=True)
+                out["command_pct"] = _pct_rank(dists[f"bb_{suf}"], y1_row.bb_pct_pit, invert=True)
                 out["command_raw"] = round(float(y1_row.bb_pct_pit), 4)
         elif y1_row.war_bat is not None:
+            out["pool_label"] = "Qual. MLB"
             out["war_y1_pct"] = _pct_rank(dists["war_bat"], y1_row.war_bat)
             out["war_y1_raw"] = round(float(y1_row.war_bat), 2)
             if y1_row.wrc_plus is not None:
@@ -1003,6 +1086,7 @@ def get_player_details(player_id: int, db: Session = Depends(get_db)):
                         "annual_surplus": p.annual_surplus,
                         "raw_production_value": p.raw_production_value,
                         "raw_salary_cost": p.raw_salary_cost,
+                        "salary_is_projected": _is_projected_salary(p.status, p.name, p.year),
                         "tv_durability_adj": p.tv_durability_adj,
                         "tv_variance_opt_adj": p.tv_variance_opt_adj,
                         "tv_discount_adj": p.tv_discount_adj,

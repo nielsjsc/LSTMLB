@@ -263,22 +263,29 @@ class TestFiltersAndCsvExport(unittest.TestCase):
         self.assertGreaterEqual(wp.get("offense_pct", 0), 85)
         self.assertIn("defense_pct", wp)
 
-        # Underwater vet (Ty France 664034): position-relative 1B fielding should rank high vs. 1B peers
+        # Underwater vet (Ty France 664034): qualified position-relative 1B fielding + signed non-projected salaries
         france = get_player_details(664034, db=self.db)
         fp = france.get("percentiles") or {}
         self.assertLessEqual(fp.get("trade_value_pct", 100), 15)
+        self.assertEqual(fp.get("pool_label"), "Qual. MLB")
         self.assertIn("offense_pct", fp)
         self.assertEqual(fp.get("defense_pos"), "1B")
         self.assertGreaterEqual(fp.get("defense_pct", 0), 65)
         self.assertGreater(fp.get("defense_raw", -99), 0)
+        fr_2027 = next(p for p in france["projections"] if p["year"] == 2027)
+        self.assertFalse(fr_2027["value"]["salary_is_projected"])
+        self.assertAlmostEqual(fr_2027["value"]["raw_salary_cost"], 7_500_000, delta=1000)
 
-        # Star pitcher (Paul Skenes 694973): lower FIP -> high run_prevention_pct
+        # Star pitcher (Paul Skenes 694973): qualified SP pool + unsettled Arb-1 salary_is_projected=True
         skenes = get_player_details(694973, db=self.db)
         sp = skenes.get("percentiles") or {}
+        self.assertEqual(sp.get("pool_label"), "Qual. SP")
         self.assertGreaterEqual(sp.get("trade_value_pct", 0), 90)
         self.assertGreaterEqual(sp.get("run_prevention_pct", 0), 80)
         self.assertGreaterEqual(sp.get("strikeout_pct", 0), 80)
         self.assertIn("command_pct", sp)
+        sk_2027 = next(p for p in skenes["projections"] if p["year"] == 2027)
+        self.assertTrue(sk_2027["value"]["salary_is_projected"])
 
         # Pure MiLB prospect (Jesús Made 815908)
         made = get_player_details(815908, db=self.db)

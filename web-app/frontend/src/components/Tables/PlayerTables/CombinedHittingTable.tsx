@@ -97,7 +97,7 @@ const CombinedHittingTable: React.FC<CombinedHittingTableProps> = ({
   hideXStats = false,
 }) => {
   const [showMinors, setShowMinors] = useState(false);
-  const [viewMode, setViewMode] = useState<'standard' | 'advanced'>('standard');
+  const [viewMode, setViewMode] = useState<'standard' | 'advanced'>('advanced');
   const [expandedMilbYears, setExpandedMilbYears] = useState<Set<number>>(() => new Set());
   const [expandedMlbYears, setExpandedMlbYears] = useState<Set<number>>(() => new Set());
 
@@ -548,9 +548,9 @@ const CombinedHittingTable: React.FC<CombinedHittingTableProps> = ({
               return (
                 <th
                   key={header.key}
-                  className={`px-1.5 md:px-2 py-1.5 text-[9.5px] md:text-[10px] font-semibold text-slate-500 uppercase tracking-wider select-none whitespace-nowrap border-b-[1.5px] border-slate-900 bg-white ${
+                  className={`px-1 2xl:px-1.5 py-1.5 text-[9.5px] md:text-[10px] font-semibold text-slate-500 uppercase tracking-wider select-none whitespace-nowrap border-b-[1.5px] border-slate-900 bg-white ${
                     left ? 'text-left' : 'text-right'
-                  } ${isYear ? 'sticky left-0 z-20 min-w-[48px] border-r border-slate-200' : ''} ${
+                  } ${isYear ? 'sticky left-0 z-20 min-w-[44px] border-r border-slate-200' : ''} ${
                     hasBreak ? 'border-r border-slate-300/90' : ''
                   }`}
                 >
@@ -608,9 +608,9 @@ const CombinedHittingTable: React.FC<CombinedHittingTableProps> = ({
                     return (
                       <td
                         key={header.key}
-                        className={`px-1.5 md:px-2 py-1 whitespace-nowrap border-t border-b border-slate-400/80 ${
+                        className={`px-1 2xl:px-1.5 py-1 whitespace-nowrap border-t border-b border-slate-400/80 ${
                           left ? 'text-left' : 'text-right'
-                        } ${isYear ? 'sticky left-0 z-10 min-w-[48px] bg-slate-100 border-r border-slate-300 font-bold text-[10px] uppercase tracking-wider' : ''} ${
+                        } ${isYear ? 'sticky left-0 z-10 min-w-[44px] bg-slate-100 border-r border-slate-300 font-bold text-[10px] uppercase tracking-wider' : ''} ${
                           hasBreak ? 'border-r border-slate-300/90' : ''
                         }`}
                       >
@@ -650,7 +650,7 @@ const CombinedHittingTable: React.FC<CombinedHittingTableProps> = ({
                 return (
                   <td
                     key={header.key}
-                    className={`px-1.5 md:px-2 py-[3px] whitespace-nowrap border-b border-slate-200/75 ${
+                    className={`px-1 2xl:px-1.5 py-[3px] whitespace-nowrap border-b border-slate-200/75 ${
                       left ? 'text-left' : 'text-right'
                     } ${
                       header.key === 'year' || header.key === 'war_bat'
@@ -662,7 +662,7 @@ const CombinedHittingTable: React.FC<CombinedHittingTableProps> = ({
                         : ''
                     } ${
                       isYear
-                        ? `sticky left-0 z-10 min-w-[48px] border-r border-slate-200/80 ${stickyBg} group-hover:bg-blue-50`
+                        ? `sticky left-0 z-10 min-w-[44px] border-r border-slate-200/80 ${stickyBg} group-hover:bg-blue-50`
                         : ''
                     } ${hasBreak ? 'border-r border-slate-300/90' : ''}`}
                   >
@@ -696,9 +696,9 @@ const CombinedHittingTable: React.FC<CombinedHittingTableProps> = ({
                 return (
                   <td
                     key={header.key}
-                    className={`px-1.5 md:px-2 py-1 whitespace-nowrap text-slate-900 border-t border-b border-slate-400/80 ${
+                    className={`px-1 2xl:px-1.5 py-1 whitespace-nowrap text-slate-900 border-t border-b border-slate-400/80 ${
                       left ? 'text-left' : 'text-right'
-                    } ${isYear ? 'sticky left-0 z-10 min-w-[48px] bg-slate-100 border-r border-slate-300' : ''} ${
+                    } ${isYear ? 'sticky left-0 z-10 min-w-[44px] bg-slate-100 border-r border-slate-300' : ''} ${
                       hasBreak ? 'border-r border-slate-300/90' : ''
                     }`}
                   >

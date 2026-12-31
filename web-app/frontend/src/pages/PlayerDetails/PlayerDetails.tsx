@@ -713,7 +713,19 @@ const PlayerDetails: React.FC = () => {
     }
     if (isFreeAgent) return 'Unsigned Free Agent · 0 yrs club control';
     const yrs = v?.years_control ?? 0;
-    const salStr = v?.control_salary_cost != null ? fmt.dollar(v.control_salary_cost) : null;
+    const ctrlSalRows = (player.projections || []).filter(
+      (r) => r.year >= CURRENT_YEAR + 1 && r.year <= CURRENT_YEAR + yrs
+    );
+    const nomSalSum = ctrlSalRows.reduce(
+      (s, r) => s + (r.value?.raw_salary_cost ?? r.value?.salary_cost ?? 0),
+      0
+    );
+    const salStr =
+      nomSalSum > 0
+        ? fmt.dollar(nomSalSum)
+        : v?.control_salary_cost != null
+        ? fmt.dollar(v.control_salary_cost)
+        : null;
     const optYears = (player.projections || [])
       .filter((r) => r.year >= CURRENT_YEAR + 1 && (r.status || '').toLowerCase().includes('option'))
       .map((r) => `'${String(r.year).slice(-2)}`);
@@ -756,7 +768,6 @@ const PlayerDetails: React.FC = () => {
     : pitchingFirst && unifiedPitData.length > 0
     ? 'Pitching Stats'
     : 'Batting Stats';
-  const hasProjectedStats = !isHistorical && !player.isProspectOnly && (hasCurrentHitting || hasCurrentPitching);
   const canExportCsv = (player.projections?.length ?? 0) > 0;
 
   const navSections: Array<{ id: string; label: string }> = [
@@ -783,35 +794,9 @@ const PlayerDetails: React.FC = () => {
 
   return (
     <div className="bg-white min-h-screen overflow-x-clip">
-      {/* Mobile (< lg) sticky compact horizontal section-jump strip */}
-      <nav
-        aria-label="Page sections"
-        className="lg:hidden sticky top-12 z-20 bg-white/95 backdrop-blur border-b border-slate-200 overflow-x-auto scrollbar-none"
-      >
-        <div className="flex items-center gap-4 px-3">
-          {navSections.map((sec) => {
-            const isActive = activeSection === sec.id;
-            return (
-              <button
-                key={sec.id}
-                type="button"
-                onClick={() => handleJump(sec.id)}
-                className={`py-2 text-[11px] font-medium whitespace-nowrap border-b-2 transition-colors ${
-                  isActive
-                    ? 'border-slate-900 text-slate-950 font-semibold'
-                    : 'border-transparent text-slate-500 hover:text-slate-900'
-                }`}
-              >
-                {sec.label}
-              </button>
-            );
-          })}
-        </div>
-      </nav>
-
-      {/* Open 3-Track Desktop Grid: Left Sticky Scroll-Spy | 840px Main Column | Open Right Gutter */}
-      <div className="max-w-[1260px] mx-auto px-3 md:px-6 pt-4 md:pt-6 pb-14">
-        <div className="lg:grid lg:grid-cols-[164px_minmax(0,840px)_1fr] lg:gap-x-10 items-start">
+      {/* Open 3-Track Desktop Grid: Left Sticky Scroll-Spy | 1140px Main Column | Open Right Gutter */}
+      <div className="max-w-[1440px] mx-auto px-3 md:px-5 pt-4 md:pt-6 pb-14">
+        <div className="lg:grid lg:grid-cols-[144px_minmax(0,1140px)_1fr] lg:gap-x-6 items-start">
           {/* TRACK 1: Quiet Left Scroll-Spy Sidebar (Desktop >= lg) */}
           <aside className="hidden lg:block sticky top-14 pt-1 select-none">
             <div className="text-[9.5px] font-semibold uppercase tracking-wider text-slate-400 mb-2">
@@ -922,17 +907,9 @@ const PlayerDetails: React.FC = () => {
             {hasStatsSection && (
               <section id="stats" data-scroll-section className="scroll-mt-24 lg:scroll-mt-16 border-t border-slate-200 pt-6">
                 <div className="mb-2.5 flex flex-wrap items-baseline justify-between gap-2">
-                  <div className="flex items-center gap-3">
-                    <h2 className="text-[13px] font-bold text-slate-900 tracking-tight">
-                      {statsSectionTitle}
-                    </h2>
-                    {hasProjectedStats && (
-                      <span className="inline-flex items-center gap-1.5 text-[10px] text-slate-500">
-                        <span className="inline-block w-2 h-2 bg-emerald-100 border border-emerald-300/90" />
-                        <span>Projected</span>
-                      </span>
-                    )}
-                  </div>
+                  <h2 className="text-[13px] font-bold text-slate-900 tracking-tight">
+                    {statsSectionTitle}
+                  </h2>
 
                   {isTwoWay && (
                     <div className="inline-flex items-center gap-3 text-[11px]">
@@ -1045,17 +1022,9 @@ const PlayerDetails: React.FC = () => {
             {/* 4. #fielding — Fielding */}
             {showFieldingSection && (
               <section id="fielding" data-scroll-section className="scroll-mt-24 lg:scroll-mt-16 border-t border-slate-200 pt-6">
-                <div className="mb-3 flex items-center gap-3">
-                  <h2 className="text-[13px] font-bold text-slate-900 tracking-tight">
-                    Fielding
-                  </h2>
-                  {projectedFielding.length > 0 && !isHistorical && (
-                    <span className="inline-flex items-center gap-1.5 text-[10px] text-slate-500">
-                      <span className="inline-block w-2 h-2 bg-emerald-100 border border-emerald-300/90" />
-                      <span>Projected</span>
-                    </span>
-                  )}
-                </div>
+                <h2 className="text-[13px] font-bold text-slate-900 tracking-tight mb-3">
+                  Fielding
+                </h2>
                 <div className="space-y-5 md:max-w-[660px]">
                   {historicalFielding.length > 0 && (
                     <div>
