@@ -73,7 +73,10 @@ const CombinedFieldingTable: React.FC<CombinedFieldingTableProps> = ({
   );
 
   const headers = useMemo(() => {
-    const h = [
+    const hasVal = (key: keyof CombinedFieldingTableProps['data'][number]) =>
+      data.some((d) => d[key] != null && !Number.isNaN(Number(d[key])));
+
+    const h: Array<{ key: string; label: string }> = [
       { key: 'season', label: 'Year' },
       { key: 'team', label: 'Tm' },
       { key: 'pos', label: 'Pos' },
@@ -81,35 +84,30 @@ const CombinedFieldingTable: React.FC<CombinedFieldingTableProps> = ({
       { key: 'g', label: 'G' },
       { key: 'gs', label: 'GS' },
       { key: 'inn', label: 'Inn' },
-      { key: 'sc_total_runs', label: 'Def' },
-      { key: 'sc_range_runs', label: 'Rng' },
-      { key: 'sc_arm_runs', label: 'Arm' },
     ];
 
-    if (hasInfieldStats) {
-      h.push({ key: 'sc_dp_runs', label: 'DP' });
-    }
+    if (hasVal('sc_total_runs')) h.push({ key: 'sc_total_runs', label: 'FRV' });
+    if (hasVal('sc_range_runs')) h.push({ key: 'sc_range_runs', label: 'Rng' });
+    if (hasVal('sc_arm_runs')) h.push({ key: 'sc_arm_runs', label: 'Arm' });
+    if (hasInfieldStats && hasVal('sc_dp_runs')) h.push({ key: 'sc_dp_runs', label: 'DP' });
 
     if (hasCatcherStats) {
-      h.push(
-        { key: 'sc_framing_runs', label: 'Framing' },
-        { key: 'sc_throwing_runs', label: 'Throwing' },
-        { key: 'sc_blocking_runs', label: 'Blocking' },
-      );
+      if (hasVal('sc_framing_runs')) h.push({ key: 'sc_framing_runs', label: 'Framing' });
+      if (hasVal('sc_throwing_runs')) h.push({ key: 'sc_throwing_runs', label: 'Throwing' });
+      if (hasVal('sc_blocking_runs')) h.push({ key: 'sc_blocking_runs', label: 'Blocking' });
     }
 
     if (!hideTraditional) {
+      if (hasVal('drs')) h.push({ key: 'drs', label: 'DRS' });
+      if (hasVal('uzr_150')) h.push({ key: 'uzr_150', label: 'UZR/150' });
       h.push(
-        { key: 'oaa', label: 'OAA' },
-        { key: 'drs', label: 'DRS' },
-        { key: 'uzr_150', label: 'UZR/150' },
         { key: 'errors', label: 'E' },
         { key: 'fp', label: 'FPct' },
       );
     }
 
     return h;
-  }, [hasCatcherStats, hasInfieldStats, hideTraditional]);
+  }, [data, hasCatcherStats, hasInfieldStats, hideTraditional]);
 
   const formatCell = (key: string, value: any): string => {
     if (value === undefined || value === null) return '—';
@@ -215,11 +213,14 @@ const CombinedFieldingTable: React.FC<CombinedFieldingTableProps> = ({
   });
 
   const isLeftCol = (key: string) => key === 'season' || key === 'team' || key === 'pos';
+  const lastStatcastKey = [...headers]
+    .reverse()
+    .find((h) => h.key.startsWith('sc_'))?.key;
   const groupBreakAfter = new Set([
     'age',
     'inn',
     'sc_total_runs',
-    hasCatcherStats ? 'sc_blocking_runs' : hasInfieldStats ? 'sc_dp_runs' : 'sc_arm_runs',
+    ...(lastStatcastKey && lastStatcastKey !== 'sc_total_runs' ? [lastStatcastKey] : []),
   ]);
 
   return (

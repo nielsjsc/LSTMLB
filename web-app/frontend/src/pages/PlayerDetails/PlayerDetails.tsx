@@ -755,7 +755,10 @@ const PlayerDetails: React.FC = () => {
   const tradesCount = pastTrades.length;
   const showTradesSection = tradesCount > 0;
   const showTransactionsSection = transactions.length > 0;
-  const showProspectSection = Boolean(player.isProspectOnly && player.prospectData);
+  const showProspectSection = Boolean(
+    player.prospectData &&
+      (player.prospectData.fv != null || (player.prospectData.history?.length ?? 0) > 0)
+  );
   const hasStatsSection = player.isProspectOnly
     ? Boolean(hasProspectMilbStats && milbStats)
     : unifiedBatData.length > 0 || unifiedPitData.length > 0;
@@ -773,11 +776,8 @@ const PlayerDetails: React.FC = () => {
   const navSections: Array<{ id: string; label: string }> = [
     { id: 'overview', label: 'Overview' },
     ...(hasStatsSection ? [{ id: 'stats', label: statsSectionTitle }] : []),
-    ...(showContractBreakdown
-      ? [{ id: 'contract', label: 'Contract & Surplus' }]
-      : showProspectSection
-      ? [{ id: 'contract', label: 'Prospect Profile' }]
-      : []),
+    ...(showContractBreakdown ? [{ id: 'contract', label: 'Contract & Surplus' }] : []),
+    ...(showProspectSection ? [{ id: 'scouting', label: 'Prospect Profile' }] : []),
     ...(showFieldingSection ? [{ id: 'fielding', label: 'Fielding' }] : []),
     ...(showHistorySection ? [{ id: 'history', label: 'Value History' }] : []),
     ...(showTradesSection ? [{ id: 'trades', label: `Past Trades (${tradesCount})` }] : []),
@@ -1003,17 +1003,21 @@ const PlayerDetails: React.FC = () => {
             )}
 
             {showProspectSection && player.prospectData && (
-              <section id="contract" data-scroll-section className="scroll-mt-24 lg:scroll-mt-16 border-t border-slate-200 pt-6">
+              <section id="scouting" data-scroll-section className="scroll-mt-24 lg:scroll-mt-16 border-t border-slate-200 pt-6">
                 <div className="mb-2.5 flex flex-wrap items-baseline justify-between gap-2">
                   <h2 className="text-[13px] font-bold text-slate-900 tracking-tight">
                     Prospect Profile
                   </h2>
-                  {player.prospectData.trade_value_p10 != null && player.prospectData.trade_value_p90 != null && (
-                    <span className="text-[11px] text-slate-500 tabular-nums">
-                      P10 {fmt.dollar(player.prospectData.trade_value_p10, true)} · P90{' '}
-                      <strong className="text-emerald-700">{fmt.dollar(player.prospectData.trade_value_p90, true)}</strong>
-                    </span>
-                  )}
+                  {player.isProspectOnly &&
+                    player.prospectData.trade_value_p10 != null &&
+                    player.prospectData.trade_value_p90 != null && (
+                      <span className="text-[11px] text-slate-500 tabular-nums">
+                        P10 {fmt.dollar(player.prospectData.trade_value_p10, true)} · P90{' '}
+                        <strong className="text-emerald-700">
+                          {fmt.dollar(player.prospectData.trade_value_p90, true)}
+                        </strong>
+                      </span>
+                    )}
                 </div>
                 <ProspectProfile prospectData={player.prospectData} />
               </section>

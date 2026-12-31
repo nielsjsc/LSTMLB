@@ -63,10 +63,6 @@ interface FormattedPitchingRow extends Record<string, any> {
   hr_9?: number;
   xera?: number;
 }
-const STANDARD_PITCHING_KEYS = new Set([
-  'year', 'team', 'age', 'g_pit', 'gs', 'ip', 'war_pit', 'era', 'fip', 'k_pct_pit', 'bb_pct_pit', 'hr_9',
-]);
-
 const CombinedPitchingTable: React.FC<CombinedPitchingTableProps> = ({
   data,
   milbData,
@@ -77,7 +73,6 @@ const CombinedPitchingTable: React.FC<CombinedPitchingTableProps> = ({
   isSecondaryTwoWay = false,
 }) => {
   const [showMinors, setShowMinors] = useState(false);
-  const [viewMode, setViewMode] = useState<'standard' | 'advanced'>('advanced');
   const [expandedMilbYears, setExpandedMilbYears] = useState<Set<number>>(() => new Set());
   const [expandedMlbYears, setExpandedMlbYears] = useState<Set<number>>(() => new Set());
 
@@ -356,10 +351,7 @@ const CombinedPitchingTable: React.FC<CombinedPitchingTableProps> = ({
     return combined.sort((a, b) => a.year - b.year || (a._levelOrder ?? 10) - (b._levelOrder ?? 10));
   }, [formattedData, milbRows, showMinors, teamSplitsByYear, expandedMlbYears]);
 
-  const visibleHeaders = useMemo(
-    () => (viewMode === 'advanced' ? headers : headers.filter((h) => STANDARD_PITCHING_KEYS.has(h.key))),
-    [headers, viewMode]
-  );
+  const visibleHeaders = headers;
 
   const histCareerTotals = useMemo(() => {
     if (!dividerYear) return careerTotals;
@@ -414,42 +406,19 @@ const CombinedPitchingTable: React.FC<CombinedPitchingTableProps> = ({
 
   const isLeftCol = (key: string) => key === 'year' || key === 'team' || key === 'status';
 
-  const groupBreakAfter = new Set(
-    viewMode === 'standard'
-      ? ['age', 'ip', 'war_pit', 'fip']
-      : ['age', 'ip', hasConfidence ? 'proj_accuracy_prob' : 'war_pit', 'fip', 'bb_pct_pit', !hideXStats ? 'xera' : 'hr_fb']
-  );
+  const groupBreakAfter = new Set([
+    'age',
+    'ip',
+    hasConfidence ? 'proj_accuracy_prob' : 'war_pit',
+    'fip',
+    'bb_pct_pit',
+    !hideXStats ? 'xera' : 'hr_fb',
+  ]);
 
   return (
     <div className="bg-white">
-      {/* Understated Inline View Mode & MiLB Toggle */}
-      <div className="pb-2 flex items-center justify-between gap-2 text-[11px]">
-        <div className="inline-flex items-center gap-3">
-          <button
-            type="button"
-            onClick={() => setViewMode('standard')}
-            className={`pb-0.5 font-semibold transition-colors border-b-2 ${
-              viewMode === 'standard'
-                ? 'border-slate-900 text-slate-900'
-                : 'border-transparent text-slate-500 hover:text-slate-800'
-            }`}
-          >
-            Standard
-          </button>
-          <button
-            type="button"
-            onClick={() => setViewMode('advanced')}
-            className={`pb-0.5 font-semibold transition-colors border-b-2 ${
-              viewMode === 'advanced'
-                ? 'border-slate-900 text-slate-900'
-                : 'border-transparent text-slate-500 hover:text-slate-800'
-            }`}
-          >
-            Advanced
-          </button>
-        </div>
-
-        {milbRows.length > 0 && (
+      {milbRows.length > 0 && (
+        <div className="pb-1.5 flex items-center justify-end text-[11px]">
           <button
             type="button"
             onClick={() => setShowMinors((v) => !v)}
@@ -461,8 +430,8 @@ const CombinedPitchingTable: React.FC<CombinedPitchingTableProps> = ({
           >
             <span>{showMinors ? '− Hide MiLB' : '+ Show MiLB'}</span>
           </button>
-        )}
-      </div>
+        </div>
+      )}
 
       <div className="relative">
       <div className="overflow-x-auto bg-white">

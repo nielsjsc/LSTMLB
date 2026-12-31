@@ -91,14 +91,14 @@ function ReferenceTable<T>({
   const renderSortArrow = (key?: string) => {
     if (!key || sortBy !== key) return null;
     return (
-      <span className="ml-0.5 text-emerald-300 font-bold" aria-hidden="true">
+      <span className="ml-0.5 text-slate-900 font-bold" aria-hidden="true">
         {sortDirection === 'asc' ? '↑' : '↓'}
       </span>
     );
   };
 
   return (
-    <div className="w-full bg-white md:border md:border-slate-200/90 md:rounded-lg md:shadow-[0_1px_2px_rgba(15,23,42,0.04)] overflow-hidden">
+    <div className="w-full bg-white">
       <div className="relative w-full">
         <div
           ref={scrollRef}
@@ -114,12 +114,12 @@ function ReferenceTable<T>({
                 <th
                   scope="col"
                   onClick={frozenSortKey && onSort ? () => onSort(frozenSortKey) : undefined}
-                  className={`sticky left-0 z-20 bg-slate-800 border-b border-slate-700 px-1.5 md:px-2 py-1.5 text-left text-[9.5px] md:text-[10px] font-semibold uppercase tracking-wider text-slate-100 whitespace-nowrap select-none ${frozenMaxWidthClass} ${
-                    frozenSortKey && onSort ? 'cursor-pointer hover:text-white' : ''
+                  className={`sticky left-0 z-20 bg-white border-b-[1.5px] border-slate-900 px-1.5 md:px-2 py-1.5 text-left text-[9.5px] md:text-[10px] font-semibold uppercase tracking-wider text-slate-600 whitespace-nowrap select-none ${frozenMaxWidthClass} ${
+                    frozenSortKey && onSort ? 'cursor-pointer hover:text-slate-950' : ''
                   } ${
                     scrolledLeft
-                      ? 'border-r border-slate-700 shadow-[2px_0_4px_rgba(15,23,42,0.18)]'
-                      : 'border-r border-slate-700/80 md:border-r-0 md:shadow-none'
+                      ? 'border-r border-slate-300 shadow-[2px_0_4px_rgba(15,23,42,0.06)]'
+                      : 'border-r border-slate-200/80 md:border-r-0 md:shadow-none'
                   }`}
                 >
                   {frozenHeader}
@@ -143,12 +143,12 @@ function ReferenceTable<T>({
                       title={col.headerTitle}
                       onClick={sortable ? () => onSort!(col.sortKey!) : undefined}
                       style={col.minWidth ? { minWidth: col.minWidth } : undefined}
-                      className={`bg-slate-800 border-b border-slate-700 px-1.5 ${
+                      className={`bg-white border-b-[1.5px] border-slate-900 px-1.5 ${
                         compactDesktop ? 'md:px-1.5' : 'md:px-2'
                       } py-1.5 text-[9.5px] md:text-[10px] font-semibold uppercase tracking-wider whitespace-nowrap select-none ${alignCls} ${visCls} ${
-                        isActive ? 'text-white' : 'text-slate-100'
-                      } ${sortable ? 'cursor-pointer hover:text-white' : ''} ${
-                        col.headerClassName ? col.headerClassName.replace('border-slate-300/80', 'border-slate-700') : ''
+                        isActive ? 'text-slate-950' : 'text-slate-600'
+                      } ${sortable ? 'cursor-pointer hover:text-slate-950' : ''} ${
+                        col.headerClassName || ''
                       }`}
                     >
                       {col.label}

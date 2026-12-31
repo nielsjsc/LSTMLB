@@ -40,7 +40,7 @@ function App() {
     <QueryClientProvider client={queryClient}>
       <Router future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
         <RouteScrollManager />
-        <div className="min-h-screen w-full bg-slate-100 text-slate-900 flex flex-col">
+        <div className="min-h-screen w-full bg-white text-slate-900 flex flex-col">
           <Navbar />
           <main className="flex-1 md:pt-[54px] pb-[env(safe-area-inset-bottom)]">
             <Routes>

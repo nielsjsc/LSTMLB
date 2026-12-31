@@ -12,7 +12,7 @@ export default {
         mono: ['"IBM Plex Mono"', 'Menlo', 'Consolas', 'monospace'],
       },
       colors: {
-        paper: '#F1F5F9',
+        paper: '#F8FAFC',
         hairline: '#E2E8F0',
         ink: '#0F172A',
         gain: '#047857',
