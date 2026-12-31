@@ -298,7 +298,8 @@ class TestFiltersAndCsvExport(unittest.TestCase):
 
         res = get_player_headshot(664034)
         self.assertEqual(res.media_type, "image/webp")
-        self.assertIn("max-age=2592000", res.headers.get("cache-control", ""))
+        self.assertIn("max-age=300", res.headers.get("cache-control", ""))
+        self.assertIn("must-revalidate", res.headers.get("cache-control", ""))
 
         with self.assertRaises(HTTPException) as ctx:
             get_player_headshot(999999999)

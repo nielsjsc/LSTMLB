@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { teamDivisions } from '../../../config/teams';
 import { PlayerStats, ProspectDetailHistory } from '../../../services/api';
@@ -19,6 +19,9 @@ const BannerHeadshot: React.FC<{
   accentColor: string;
 }> = ({ mlbId, name, accentColor }) => {
   const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    setFailed(false);
+  }, [mlbId]);
   const initials = name
     .split(' ')
     .map((s) => s[0])

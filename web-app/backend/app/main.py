@@ -275,14 +275,14 @@ HEADSHOTS_DIR = backend_dir / "data" / "headshots"
 
 @app.get("/headshots/{mlbam_id}.webp", tags=["players"])
 def get_player_headshot(mlbam_id: int):
-    """Serve locally cached 180x180 WebP player headshot (strict int ID, zero path traversal)."""
+    """Serve locally cached 180x270 WebP player headshot (strict int ID, zero path traversal)."""
     photo_path = HEADSHOTS_DIR / f"{mlbam_id}.webp"
     if not photo_path.is_file():
         raise HTTPException(status_code=404, detail="Headshot not found")
     return FileResponse(
         path=str(photo_path),
         media_type="image/webp",
-        headers={"Cache-Control": "public, max-age=2592000"},
+        headers={"Cache-Control": "public, max-age=300, must-revalidate"},
     )
 
 
