@@ -136,7 +136,7 @@ const PlayerBanner: React.FC<PlayerBannerProps> = ({
                   {player.position}
                 </span>
               )}
-              {player.prospectData?.fv && (player.isProspectOnly || latestProspectHist?.top_100) && (
+              {player.prospectData?.fv && player.isProspectOnly && (
                 <span className="text-[10.5px] font-semibold text-amber-700 tabular-nums">
                   {latestProspectHist?.top_100 ? `#${latestProspectHist.top_100} OVR · ` : ''}
                   {player.prospectData.fv} FV
