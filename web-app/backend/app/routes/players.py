@@ -269,6 +269,40 @@ def _pct_rank(sorted_vals: List[float], val: Optional[float], invert: bool = Fal
     return max(1, min(99, int(round(raw_pct))))
 
 
+def _pct_rank_anchored(
+    sorted_vals: List[float], val: Optional[float], anchor: float = 100.0
+) -> Optional[int]:
+    """Return 1–99 percentile rank anchored so displayed integer `anchor` (e.g. 100 wRC+) maps to 50.
+
+    Values > anchor (+0.5) are ranked strictly among pool values > anchor onto (50, 99].
+    Values < anchor (-0.5) are ranked strictly among pool values < anchor onto [1, 50).
+    """
+    if val is None or not sorted_vals:
+        return None
+    v = float(val)
+    if abs(v - anchor) < 0.5:
+        return 50
+    if v > anchor:
+        idx_above = bisect.bisect_left(sorted_vals, anchor + 0.5)
+        above = sorted_vals[idx_above:]
+        if not above:
+            return 99
+        lo = bisect.bisect_left(above, v)
+        hi = bisect.bisect_right(above, v)
+        eq = hi - lo
+        raw = 50.0 + 49.0 * (lo + 0.5 * eq) / len(above)
+        return max(51, min(99, int(round(raw))))
+    idx_below = bisect.bisect_right(sorted_vals, anchor - 0.5)
+    below = sorted_vals[:idx_below]
+    if not below:
+        return 1
+    lo = bisect.bisect_left(below, v)
+    hi = bisect.bisect_right(below, v)
+    eq = hi - lo
+    raw = 1.0 + 49.0 * (lo + 0.5 * eq) / len(below)
+    return max(1, min(49, int(round(raw))))
+
+
 def _compute_player_percentiles(
     db: Session,
     *,
@@ -305,7 +339,7 @@ def _compute_player_percentiles(
             out["war_y1_pct"] = _pct_rank(dists["war_bat"], y1_row.war_bat)
             out["war_y1_raw"] = round(float(y1_row.war_bat), 2)
             if y1_row.wrc_plus is not None:
-                out["offense_pct"] = _pct_rank(dists["wrc_plus"], y1_row.wrc_plus)
+                out["offense_pct"] = _pct_rank_anchored(dists["wrc_plus"], y1_row.wrc_plus, anchor=100.0)
                 out["offense_raw"] = round(float(y1_row.wrc_plus), 1)
             pos = _norm_fielding_pos(y1_row.position)
             sc_runs = (

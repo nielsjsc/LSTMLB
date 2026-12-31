@@ -37,6 +37,8 @@ const SavantBar: React.FC<PercentileBarItem> = ({ label, pct, rawText }) => {
   const clamped = Math.max(1, Math.min(99, Math.round(pct)));
   const fillColor =
     clamped >= 70 ? '#DC2626' : clamped >= 35 ? '#64748B' : '#2563EB';
+  const D = 16; // dot diameter in px (w-[16px] h-[16px])
+  const t = (clamped - 1) / 98; // 0 at 1st, 0.5 at 50th, 1 at 99th
 
   return (
     <div className="grid grid-cols-[142px_1fr_48px] items-center gap-2 text-[10.5px] md:text-[11px] leading-tight">
@@ -44,11 +46,17 @@ const SavantBar: React.FC<PercentileBarItem> = ({ label, pct, rawText }) => {
       <div className="relative h-[5px] rounded-full bg-slate-200/90 flex items-center">
         <div
           className="h-full rounded-full"
-          style={{ width: `${clamped}%`, backgroundColor: fillColor }}
+          style={{
+            width: `calc(${t * 100}% - ${t * D}px + ${D / 2}px)`,
+            backgroundColor: fillColor,
+          }}
         />
         <span
-          className="absolute -translate-x-1/2 w-[16px] h-[16px] rounded-full text-[8.5px] font-bold text-white flex items-center justify-center ring-1 ring-white tabular-nums"
-          style={{ left: `${Math.max(7, Math.min(93, clamped))}%`, backgroundColor: fillColor }}
+          className="absolute w-[16px] h-[16px] rounded-full text-[8.5px] font-bold text-white flex items-center justify-center ring-1 ring-white tabular-nums"
+          style={{
+            left: `calc(${t * 100}% - ${t * D}px)`,
+            backgroundColor: fillColor,
+          }}
         >
           {clamped}
         </span>
@@ -425,7 +433,7 @@ const QuickLookStrip: React.FC<QuickLookStripProps> = ({
           <span className="text-slate-600 truncate">
             {percentiles?.pool_label ? `vs. ${percentiles.pool_label}` : 'MLB Percentiles'}
           </span>
-          <div className="flex items-center justify-between px-0.5">
+          <div className="flex items-center justify-between">
             <span className="text-blue-600">Poor</span>
             <span>Avg</span>
             <span className="text-red-600">Great</span>

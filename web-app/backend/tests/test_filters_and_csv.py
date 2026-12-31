@@ -292,6 +292,15 @@ class TestFiltersAndCsvExport(unittest.TestCase):
         mp = made.get("percentiles") or {}
         self.assertGreaterEqual(mp.get("trade_value_pct", 0), 90)
 
+        # wRC+ anchored split-rank: 100 -> 50, >100 -> >50, <100 -> <50
+        from app.routes.players import _get_percentile_distributions, _pct_rank_anchored
+
+        wrc_pool = _get_percentile_distributions(self.db)["wrc_plus"]
+        self.assertEqual(_pct_rank_anchored(wrc_pool, 100.0, anchor=100.0), 50)
+        self.assertGreater(_pct_rank_anchored(wrc_pool, 104.0, anchor=100.0), 50)
+        self.assertLess(_pct_rank_anchored(wrc_pool, 95.0, anchor=100.0), 50)
+        self.assertGreater(fp.get("offense_pct", 0), 50)  # Ty France (104 wRC+)
+
     def test_headshot_route_serves_webp_and_404(self):
         from fastapi import HTTPException
         from app.main import get_player_headshot
