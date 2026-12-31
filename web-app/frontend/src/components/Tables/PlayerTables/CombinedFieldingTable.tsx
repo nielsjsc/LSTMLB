@@ -139,20 +139,6 @@ const CombinedFieldingTable: React.FC<CombinedFieldingTableProps> = ({
     }
   };
 
-  // Color-code run values (green = positive, red = negative)
-  const getRunValueColor = (key: string, value: any): string | undefined => {
-    const runKeys = [
-      'sc_total_runs', 'sc_range_runs', 'sc_arm_runs', 'sc_dp_runs',
-      'sc_framing_runs', 'sc_throwing_runs', 'sc_blocking_runs',
-      'drs', 'uzr', 'uzr_150', 'oaa',
-    ];
-    if (!runKeys.includes(key) || value === null || value === undefined) return undefined;
-    const v = Number(value);
-    if (v > 0) return '#16a34a'; // green-600
-    if (v < 0) return '#dc2626'; // red-600
-    return undefined;
-  };
-
   const formattedData: FormattedRow[] = data.map((row) => ({
     ...row,
     team: row.team ?? '',
@@ -278,16 +264,14 @@ const CombinedFieldingTable: React.FC<CombinedFieldingTableProps> = ({
                   const left = isLeftCol(header.key);
                   const isYear = header.key === 'season';
                   const hasBreak = groupBreakAfter.has(header.key);
-                  const color = getRunValueColor(header.key, row[header.key]);
                   return (
                     <td
                       key={header.key}
                       className={`px-1.5 md:px-2 py-[3px] whitespace-nowrap border-b border-slate-200/75 ${
                         left ? 'text-left' : 'text-right tabular-nums'
-                      } ${isYear ? `sticky left-0 z-10 min-w-[48px] border-r border-slate-200/80 ${stickyBg} group-hover:bg-blue-50 font-semibold text-slate-900` : 'text-slate-900'} ${
+                      } ${isYear ? `sticky left-0 z-10 min-w-[48px] border-r border-slate-200/80 ${stickyBg} group-hover:bg-blue-50 font-semibold text-slate-900` : header.key === 'sc_total_runs' ? 'font-semibold text-slate-900' : 'text-slate-900'} ${
                         hasBreak ? 'border-r border-slate-300/90' : ''
                       }`}
-                      style={color ? { color, fontWeight: 600 } : undefined}
                     >
                       {formatCell(header.key, row[header.key])}
                     </td>
@@ -302,7 +286,6 @@ const CombinedFieldingTable: React.FC<CombinedFieldingTableProps> = ({
                 const left = isLeftCol(header.key);
                 const isYear = header.key === 'season';
                 const hasBreak = groupBreakAfter.has(header.key);
-                const color = getRunValueColor(header.key, careerTotals[header.key]);
                 return (
                   <td
                     key={header.key}
@@ -311,7 +294,6 @@ const CombinedFieldingTable: React.FC<CombinedFieldingTableProps> = ({
                     } ${isYear ? 'sticky left-0 z-10 min-w-[48px] bg-slate-100 border-r border-slate-300' : ''} ${
                       hasBreak ? 'border-r border-slate-300/90' : ''
                     }`}
-                    style={color ? { color } : undefined}
                   >
                     {formatCell(header.key, careerTotals[header.key])}
                   </td>
