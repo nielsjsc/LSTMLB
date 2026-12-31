@@ -1714,6 +1714,7 @@ export interface RevaluePayload {
   annual_salary_m?: number;
   yearly_salaries_m?: Record<number, number>;
   yearly_statuses?: Record<number, string>;
+  yearly_buyouts_m?: Record<number, number>;
   yearly_wars?: Record<number, number>;
 }
 

@@ -526,6 +526,14 @@ def revalue_single_player(
                     status_labels[idx_t] = str(st_str)
                     if code_v in (_ST_SIGNED, _ST_TEAM_OPT, _ST_PLAYER_OPT, _ST_MUTUAL_OPT):
                         has_signed_ext = True
+                    if code_v not in (_ST_TEAM_OPT, _ST_PLAYER_OPT, _ST_MUTUAL_OPT):
+                        fixed_buyout[idx_t] = np.nan
+
+        if ov.get("yearly_buyouts_m"):
+            for yr_k, bo_m in ov["yearly_buyouts_m"].items():
+                idx_t = yr_to_idx.get(int(yr_k))
+                if idx_t is not None and bo_m is not None:
+                    fixed_buyout[idx_t] = max(0.0, float(bo_m)) * 1e6
 
         if ov.get("yearly_wars"):
             for yr_k, w_val in ov["yearly_wars"].items():

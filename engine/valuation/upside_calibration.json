@@ -1,0 +1,208 @@
+{
+  "schema_version": 1,
+  "target": "next_4yr_avg_W_econ_residual",
+  "z_90": 1.2815515655446004,
+  "roles": {
+    "Batter": {
+      "n_obs": 3765,
+      "feature_names": [
+        "intercept",
+        "proj_wecon",
+        "youth",
+        "unproven",
+        "peak_fv_z",
+        "quality",
+        "youth_fv_quality",
+        "peak3_gap"
+      ],
+      "q10_coef": [
+        -0.33082,
+        -0.7834,
+        0.0846,
+        0.05815,
+        0.13262,
+        0.01587,
+        0.07497,
+        -0.01933
+      ],
+      "q50_coef": [
+        -0.15419,
+        -0.37571,
+        0.58749,
+        0.13465,
+        0.5264,
+        0.11322,
+        0.10709,
+        -0.0236
+      ],
+      "q90_coef": [
+        0.43987,
+        0.13227,
+        1.01014,
+        0.42363,
+        0.6171,
+        0.1311,
+        -0.00797,
+        -0.06747
+      ],
+      "prior_feature_names": [
+        "intercept",
+        "youth",
+        "peak_fv_z",
+        "quality",
+        "youth_fv_quality"
+      ],
+      "career_prior_coef": [
+        1.42075,
+        0.59055,
+        0.79144,
+        0.93238,
+        0.23579
+      ],
+      "career_prior_alpha0": 0.85,
+      "career_prior_oos_rmse_base": 1.3062,
+      "career_prior_oos_rmse_blend": 1.2463,
+      "oos_coverage": 0.8234,
+      "oos_coverage_young": 0.8061,
+      "oos_coverage_vet": 0.8126,
+      "oos_pinball_gain_pct": 26.01,
+      "persistence_corr_all": 0.356,
+      "persistence_corr_young": 0.3445,
+      "persistence_corr_vet": 0.3415
+    },
+    "SP": {
+      "n_obs": 1658,
+      "feature_names": [
+        "intercept",
+        "proj_wecon",
+        "youth",
+        "unproven",
+        "peak_fv_z",
+        "quality",
+        "youth_fv_quality",
+        "peak3_gap"
+      ],
+      "q10_coef": [
+        -0.27851,
+        -0.81306,
+        -0.04444,
+        -0.06099,
+        0.04283,
+        0.00482,
+        0.00209,
+        -0.00847
+      ],
+      "q50_coef": [
+        -0.17883,
+        -0.48086,
+        0.13927,
+        0.02471,
+        0.29292,
+        0.07733,
+        -0.0151,
+        0.06099
+      ],
+      "q90_coef": [
+        0.35932,
+        0.09255,
+        0.29391,
+        0.09117,
+        0.28003,
+        0.14215,
+        -0.01397,
+        0.0242
+      ],
+      "prior_feature_names": [
+        "intercept",
+        "youth",
+        "peak_fv_z",
+        "quality",
+        "youth_fv_quality"
+      ],
+      "career_prior_coef": [
+        1.57443,
+        0.20552,
+        0.89159,
+        0.84166,
+        0.00082
+      ],
+      "career_prior_alpha0": 0.85,
+      "career_prior_oos_rmse_base": 1.3231,
+      "career_prior_oos_rmse_blend": 1.2973,
+      "oos_coverage": 0.8036,
+      "oos_coverage_young": 0.7619,
+      "oos_coverage_vet": 0.8209,
+      "oos_pinball_gain_pct": 36.18,
+      "persistence_corr_all": 0.3484,
+      "persistence_corr_young": 0.3474,
+      "persistence_corr_vet": 0.36
+    },
+    "RP": {
+      "n_obs": 2635,
+      "feature_names": [
+        "intercept",
+        "proj_wecon",
+        "youth",
+        "unproven",
+        "peak_fv_z",
+        "quality",
+        "youth_fv_quality",
+        "peak3_gap"
+      ],
+      "q10_coef": [
+        -0.14965,
+        -0.88828,
+        -0.01342,
+        -0.01011,
+        0.03982,
+        -0.01653,
+        0.00119,
+        -0.02184
+      ],
+      "q50_coef": [
+        -0.01034,
+        -0.67698,
+        0.08129,
+        -0.06577,
+        0.15323,
+        -0.0023,
+        0.02172,
+        0.0167
+      ],
+      "q90_coef": [
+        0.27182,
+        -0.08658,
+        0.34093,
+        -0.02461,
+        0.34666,
+        -0.12184,
+        0.01793,
+        0.12342
+      ],
+      "prior_feature_names": [
+        "intercept",
+        "youth",
+        "peak_fv_z",
+        "quality",
+        "youth_fv_quality"
+      ],
+      "career_prior_coef": [
+        0.39738,
+        0.20682,
+        0.26672,
+        0.2058,
+        0.01193
+      ],
+      "career_prior_alpha0": 0.85,
+      "career_prior_oos_rmse_base": 0.5544,
+      "career_prior_oos_rmse_blend": 0.527,
+      "oos_coverage": 0.8163,
+      "oos_coverage_young": 0.7544,
+      "oos_coverage_vet": 0.8438,
+      "oos_pinball_gain_pct": 27.77,
+      "persistence_corr_all": 0.3361,
+      "persistence_corr_young": 0.3446,
+      "persistence_corr_vet": 0.3028
+    }
+  }
+}

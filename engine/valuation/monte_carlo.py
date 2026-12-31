@@ -62,6 +62,8 @@ def _load_upside_calibration() -> Optional[dict]:
     calib_path = Config.Paths.GENERATED_DIR / "upside_calibration.json"
     if not calib_path.exists():
         calib_path = Path(__file__).resolve().parents[2] / "data" / "generated" / "upside_calibration.json"
+    if not calib_path.exists():
+        calib_path = Path(__file__).resolve().parent / "upside_calibration.json"
     if calib_path.exists():
         try:
             _UPSIDE_CALIB_CACHE = json.loads(calib_path.read_text(encoding="utf-8"))
@@ -1508,8 +1510,40 @@ def calculate_trade_values(
     return result
 
 
+def _pure_pchip_eval(x: np.ndarray, y: np.ndarray, xq: np.ndarray) -> np.ndarray:
+    """Exact Fritsch-Carlson monotone cubic PCHIP interpolation in pure NumPy (matches SciPy)."""
+    h = np.diff(x)
+    delta = np.diff(y) / h
+    n = len(x)
+    d = np.zeros(n, dtype=float)
+    # Interior slopes via weighted harmonic mean (strictly monotone)
+    for k in range(1, n - 1):
+        if delta[k - 1] * delta[k] > 0.0:
+            w1 = 2.0 * h[k] + h[k - 1]
+            w2 = h[k] + 2.0 * h[k - 1]
+            d[k] = (w1 + w2) / (w1 / delta[k - 1] + w2 / delta[k])
+    # Endpoint slopes (SciPy / MATLAB one-sided 3-point formula)
+    def _edge_slope(h0, h1, m0, m1):
+        s = ((2.0 * h0 + h1) * m0 - h0 * m1) / (h0 + h1)
+        if np.sign(s) != np.sign(m0):
+            return 0.0
+        if np.sign(m0) != np.sign(m1) and abs(s) > abs(3.0 * m0):
+            return 3.0 * m0
+        return s
+    d[0] = _edge_slope(h[0], h[1], delta[0], delta[1])
+    d[-1] = _edge_slope(h[-1], h[-2], delta[-1], delta[-2])
+    idx = np.clip(np.searchsorted(x, xq, side="right") - 1, 0, n - 2)
+    hi = h[idx]
+    t = (xq - x[idx]) / hi
+    h00 = (2.0 * t**3 - 3.0 * t**2 + 1.0)
+    h10 = (t**3 - 2.0 * t**2 + t)
+    h01 = (-2.0 * t**3 + 3.0 * t**2)
+    h11 = (t**3 - t**2)
+    return h00 * y[idx] + h10 * hi * d[idx] + h01 * y[idx + 1] + h11 * hi * d[idx + 1]
+
+
 def _sample_v3_wrc_deviations(q_mat: np.ndarray, u_draws: np.ndarray) -> np.ndarray:
-    """Inverse-CDF sampler for V3 batter offensive talent shocks (zero sklearn import)."""
+    """Inverse-CDF sampler for V3 batter offensive talent shocks (zero sklearn/scipy required)."""
     try:
         from scipy.interpolate import PchipInterpolator
     except ImportError:
@@ -1532,7 +1566,7 @@ def _sample_v3_wrc_deviations(q_mat: np.ndarray, u_draws: np.ndarray) -> np.ndar
             if PchipInterpolator is not None:
                 sampled[m_mid] = PchipInterpolator(q_arr, y_q, extrapolate=False)(u_i[m_mid])
             else:
-                sampled[m_mid] = np.interp(u_i[m_mid], q_arr, y_q)
+                sampled[m_mid] = _pure_pchip_eval(q_arr, y_q, u_i[m_mid])
         if m_lo.any():
             sampled[m_lo] = y_q[0] - s_lo * (0.05 - u_i[m_lo])
         if m_hi.any():

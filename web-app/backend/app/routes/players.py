@@ -2188,6 +2188,7 @@ class RevalueRequest(BaseModel):
     annual_salary_m: Optional[float] = Field(default=None, ge=0.0, le=80.0)
     yearly_salaries_m: Optional[Dict[int, float]] = None
     yearly_statuses: Optional[Dict[int, str]] = None
+    yearly_buyouts_m: Optional[Dict[int, float]] = None
     yearly_wars: Optional[Dict[int, float]] = None
 
 

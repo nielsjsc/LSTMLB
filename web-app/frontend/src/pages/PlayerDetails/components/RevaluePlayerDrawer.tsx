@@ -9,22 +9,24 @@ import {
 
 const POSITIONS = ['C', 'SS', 'CF', '2B', '3B', 'RF', 'LF', '1B', 'DH'] as const;
 const CONTRACT_STATUS_OPTIONS = [
-  { value: 'current', label: 'Current' },
-  { value: 'signed', label: 'Signed' },
-  { value: 'arb', label: 'Arb / Pre-Arb' },
+  { value: 'current', label: 'Current Structure' },
+  { value: 'signed', label: 'Signed (Guaranteed)' },
 ] as const;
 
 const ROW_STATUS_CHOICES = [
+  'Signed',
+  'Club Option',
+  'Player Option',
+  'Mutual Option',
   'Pre-Arb',
   'Arb-1',
   'Arb-2',
   'Arb-3',
   'Arb-4',
-  'Signed',
-  'Club Option',
-  'Player Option',
-  'Mutual Option',
 ];
+
+const isOptionStatus = (st: string) =>
+  st === 'Club Option' || st === 'Player Option' || st === 'Mutual Option' || st === 'Team Option';
 
 const fmtDollar = (v: number | null | undefined, signed = false) => {
   if (v == null || isNaN(v)) return '—';
@@ -594,7 +596,7 @@ const RevaluePlayerDrawer: React.FC<RevaluePlayerDrawerProps> = ({
                     onClick={() => setShowByYear((v) => !v)}
                     className="text-[10.5px] font-medium text-slate-600 hover:text-slate-950 hover:underline"
                   >
-                    Edit by Year {showByYear ? '▴' : '▾'}
+                    Edit by Year &amp; Options {showByYear ? '▴' : '▾'}
                   </button>
                 </div>
 
@@ -612,7 +614,7 @@ const RevaluePlayerDrawer: React.FC<RevaluePlayerDrawerProps> = ({
 
                 <div className="space-y-1">
                   <div className="text-[11px] font-semibold text-slate-800">Contract Structure</div>
-                  <div className="grid grid-cols-3 gap-1.5">
+                  <div className="grid grid-cols-2 gap-1.5">
                     {CONTRACT_STATUS_OPTIONS.map((opt) => (
                       <button
                         key={opt.value}
@@ -632,96 +634,121 @@ const RevaluePlayerDrawer: React.FC<RevaluePlayerDrawerProps> = ({
                   </div>
                 </div>
 
-                {curContractStatus !== 'arb' && (
-                  <SliderRow
-                    label="Annual Salary"
-                    value={curSalM}
-                    baselineText={`avg $${baseAvgSalM.toFixed(1)}M`}
-                    min={0}
-                    max={60}
-                    step={0.5}
-                    decimals={1}
-                    suffix="M"
-                    onChange={(v) => setField('annual_salary_m', v)}
-                  />
-                )}
+                <SliderRow
+                  label="Annual Salary"
+                  value={curSalM}
+                  baselineText={`avg $${baseAvgSalM.toFixed(1)}M`}
+                  min={0}
+                  max={60}
+                  step={0.5}
+                  decimals={1}
+                  suffix="M"
+                  onChange={(v) => setField('annual_salary_m', v)}
+                />
 
-                {/* Expandable Edit by Year Mini-Table */}
+                {/* Expandable Edit by Year & Options Mini-Table */}
                 {showByYear && result && (
                   <div className="pt-2 border-t border-slate-100 space-y-1.5">
-                    <div className="grid grid-cols-[44px_1fr_64px_56px] gap-1.5 text-[9.5px] font-semibold uppercase tracking-wider text-slate-400">
+                    <div className="grid grid-cols-[40px_1fr_54px_50px_48px] gap-1 text-[9.5px] font-semibold uppercase tracking-wider text-slate-400">
                       <span>Year</span>
-                      <span>Status</span>
-                      <span className="text-right">Sal ($M)</span>
+                      <span>Status / Option</span>
+                      <span className="text-right">Sal $M</span>
+                      <span className="text-right">BO $M</span>
                       <span className="text-right">WAR</span>
                     </div>
-                    {result.rows.map((r) => (
-                      <div
-                        key={r.year}
-                        className="grid grid-cols-[44px_1fr_64px_56px] gap-1.5 items-center tabular-nums"
-                      >
-                        <span className="font-semibold text-slate-800">{r.year}</span>
-                        <select
-                          value={overrides.yearly_statuses?.[r.year] ?? r.status}
-                          onChange={(e) => {
-                            const val = e.target.value;
-                            setOverrides((prev) => ({
-                              ...prev,
-                              yearly_statuses: { ...(prev.yearly_statuses || {}), [r.year]: val },
-                            }));
-                          }}
-                          className="text-[10.5px] border border-slate-300 rounded px-1 py-0.5 bg-white text-slate-800"
+                    {result.rows.map((r) => {
+                      const rowSt = overrides.yearly_statuses?.[r.year] ?? r.status;
+                      const showBo = isOptionStatus(rowSt);
+                      return (
+                        <div
+                          key={r.year}
+                          className="grid grid-cols-[40px_1fr_54px_50px_48px] gap-1 items-center tabular-nums"
                         >
-                          {ROW_STATUS_CHOICES.map((st) => (
-                            <option key={st} value={st}>
-                              {st}
-                            </option>
-                          ))}
-                        </select>
-                        <input
-                          type="number"
-                          step="0.5"
-                          min="0"
-                          max="80"
-                          value={
-                            overrides.yearly_salaries_m?.[r.year] !== undefined
-                              ? overrides.yearly_salaries_m[r.year]
-                              : Number((r.nominal_sal / 1e6).toFixed(1))
-                          }
-                          onChange={(e) => {
-                            const n = parseFloat(e.target.value);
-                            if (!isNaN(n)) {
+                          <span className="font-semibold text-slate-800">{r.year}</span>
+                          <select
+                            value={rowSt === 'Team Option' ? 'Club Option' : rowSt}
+                            onChange={(e) => {
+                              const val = e.target.value;
                               setOverrides((prev) => ({
                                 ...prev,
-                                yearly_salaries_m: { ...(prev.yearly_salaries_m || {}), [r.year]: Math.max(0, n) },
+                                yearly_statuses: { ...(prev.yearly_statuses || {}), [r.year]: val },
                               }));
+                            }}
+                            className="text-[10px] border border-slate-300 rounded px-1 py-0.5 bg-white text-slate-800"
+                          >
+                            {ROW_STATUS_CHOICES.map((st) => (
+                              <option key={st} value={st}>
+                                {st}
+                              </option>
+                            ))}
+                          </select>
+                          <input
+                            type="number"
+                            step="0.5"
+                            min="0"
+                            max="80"
+                            value={
+                              overrides.yearly_salaries_m?.[r.year] !== undefined
+                                ? overrides.yearly_salaries_m[r.year]
+                                : Number((r.nominal_sal / 1e6).toFixed(1))
                             }
-                          }}
-                          className="w-full text-right text-[10.5px] border border-slate-300 rounded px-1 py-0.5 tabular-nums"
-                        />
-                        <input
-                          type="number"
-                          step="0.1"
-                          min="-3"
-                          max="13"
-                          value={
-                            overrides.yearly_wars?.[r.year] !== undefined
-                              ? overrides.yearly_wars[r.year]
-                              : Number(r.war.toFixed(1))
-                          }
-                          onChange={(e) => {
-                            const n = parseFloat(e.target.value);
-                            if (!isNaN(n)) {
-                              setOverrides((prev) => ({
-                                ...prev,
-                                yearly_wars: { ...(prev.yearly_wars || {}), [r.year]: n },
-                              }));
+                            onChange={(e) => {
+                              const n = parseFloat(e.target.value);
+                              if (!isNaN(n)) {
+                                setOverrides((prev) => ({
+                                  ...prev,
+                                  yearly_salaries_m: { ...(prev.yearly_salaries_m || {}), [r.year]: Math.max(0, n) },
+                                }));
+                              }
+                            }}
+                            className="w-full text-right text-[10.5px] border border-slate-300 rounded px-1 py-0.5 tabular-nums"
+                          />
+                          {showBo ? (
+                            <input
+                              type="number"
+                              step="0.5"
+                              min="0"
+                              max="30"
+                              placeholder="0"
+                              value={overrides.yearly_buyouts_m?.[r.year] ?? ''}
+                              onChange={(e) => {
+                                const n = parseFloat(e.target.value);
+                                setOverrides((prev) => {
+                                  const nextBo = { ...(prev.yearly_buyouts_m || {}) };
+                                  if (isNaN(n)) delete nextBo[r.year];
+                                  else nextBo[r.year] = Math.max(0, n);
+                                  return { ...prev, yearly_buyouts_m: nextBo };
+                                });
+                              }}
+                              className="w-full text-right text-[10.5px] border border-slate-300 rounded px-1 py-0.5 tabular-nums"
+                            />
+                          ) : (
+                            <span className="text-right text-[10px] text-slate-300 pr-1">—</span>
+                          )}
+                          <input
+                            type="number"
+                            step="0.1"
+                            min="-3"
+                            max="13"
+                            value={
+                              overrides.yearly_wars?.[r.year] !== undefined
+                                ? overrides.yearly_wars[r.year]
+                                : Number(r.war.toFixed(1))
                             }
-                          }}
-                          className="w-full text-right text-[10.5px] border border-slate-300 rounded px-1 py-0.5 tabular-nums"
-                        />
-                      </div>
-                    ))}
+                            onChange={(e) => {
+                              const n = parseFloat(e.target.value);
+                              if (!isNaN(n)) {
+                                setOverrides((prev) => ({
+                                  ...prev,
+                                  yearly_wars: { ...(prev.yearly_wars || {}), [r.year]: n },
+                                }));
+                              }
+                            }}
+                            className="w-full text-right text-[10.5px] border border-slate-300 rounded px-1 py-0.5 tabular-nums"
+                          />
+                        </div>
+                      );
+                    })}
                   </div>
                 )}
               </div>
