@@ -17,7 +17,7 @@
         "from_team": "COL",
         "to_team": "STL",
         "amount_m": 51.0,
-        "note": "Reported $51.0M cash transfer sent by COL to STL."
+        "note": "Full $51.0M conditional payout triggered (Arenado did not opt out)."
       }
     ]
   },
@@ -27,8 +27,8 @@
       {
         "from_team": "NYM",
         "to_team": "TEX",
-        "amount_m": 35.5,
-        "note": "Mets paid $35.5M of Scherzer's remaining 2023-2024 salary."
+        "amount_m": 35.51,
+        "note": "Mets paid $35.51M ($4.67M in 2023 + $30.83M in 2024) of Scherzer's remaining salary."
       }
     ]
   },
@@ -39,7 +39,7 @@
         "from_team": "NYM",
         "to_team": "HOU",
         "amount_m": 35.0,
-        "note": "Mets paid $35.0M guaranteed cash offset across 2023-2024."
+        "note": "Mets paid $35.0M guaranteed across 2023-2024 (2025 vesting did not trigger)."
       }
     ]
   },
@@ -61,7 +61,84 @@
         "from_team": "BOS",
         "to_team": "ATL",
         "amount_m": 17.0,
-        "note": "Red Sox paid $17.0M of Sale's 2024 salary."
+        "note": "Two $8.5M payments (leaves ATL $500K cash obligation in 2024)."
+      }
+    ]
+  },
+  "735227": {
+    "description": "Tyler Glasnow & Manuel Margot trade (2023-12-16, TB -> LAD)",
+    "cash_transfers": [
+      {
+        "from_team": "TB",
+        "to_team": "LAD",
+        "amount_m": 4.0,
+        "note": "Rays sent $4.0M to offset Manuel Margot's $10M 2024 salary + $2M buyout."
+      }
+    ]
+  },
+  "735183": {
+    "description": "Matt Carpenter & Ray Kerr trade (2023-12-15, SD -> ATL)",
+    "cash_transfers": [
+      {
+        "from_team": "SD",
+        "to_team": "ATL",
+        "amount_m": 1.5,
+        "note": "Padres sent $1.5M to offset Matt Carpenter's $5.5M 2024 salary."
+      }
+    ]
+  },
+  "734480": {
+    "description": "Jarred Kelenic, Marco Gonzales & Evan White trade (2023-12-03, SEA -> ATL)",
+    "cash_transfers": [
+      {
+        "from_team": "SEA",
+        "to_team": "ATL",
+        "amount_m": 4.5,
+        "note": "Mariners sent $4.5M cash to Braves (paid Aug 1, 2024)."
+      }
+    ]
+  },
+  "716689": {
+    "description": "Tommy Pham trade (2023-08-01, NYM -> ARI)",
+    "cash_transfers": [
+      {
+        "from_team": "NYM",
+        "to_team": "ARI",
+        "amount_m": 0.82,
+        "note": "Mets paid $820K (half of Pham's $1.64M remaining 2023 salary)."
+      }
+    ]
+  },
+  "714800": {
+    "description": "Noah Syndergaard / Amed Rosario trade (2023-07-26, LAD -> CLE)",
+    "cash_transfers": [
+      {
+        "from_team": "LAD",
+        "to_team": "CLE",
+        "amount_m": 1.9,
+        "note": "Dodgers sent $1.9M for a cash-neutral 2023 salary swap."
+      }
+    ]
+  },
+  "642442": {
+    "description": "Eric Hosmer trade (2022-08-02, SD -> BOS)",
+    "cash_transfers": [
+      {
+        "from_team": "SD",
+        "to_team": "BOS",
+        "amount_m": 43.56,
+        "note": "Padres paid $43.56M covering all of Hosmer's salary above MLB minimum (2022-2025)."
+      }
+    ]
+  },
+  "508041": {
+    "description": "Anthony Rizzo trade (2021-07-29, CHC -> NYY)",
+    "cash_transfers": [
+      {
+        "from_team": "CHC",
+        "to_team": "NYY",
+        "amount_m": 5.652403,
+        "note": "Cubs paid $5,652,403 covering all of Rizzo's remaining 2021 salary."
       }
     ]
   },
@@ -83,7 +160,7 @@
         "from_team": "MIA",
         "to_team": "NYY",
         "amount_m": 30.0,
-        "note": "Marlins sent $30.0M cash offset (triggered when Stanton did not opt out)."
+        "note": "Marlins sent $30.0M (triggered when Stanton stayed; $5M x 2/yr in 2026-2028)."
       }
     ]
   },
@@ -117,6 +194,595 @@
         "to_team": "TEX",
         "amount_m": 9.5,
         "note": "Phillies sent $9.5M cash to Rangers."
+      }
+    ]
+  },
+  "934344": {
+    "description": "Daulton Varsho / Spencer Arrighetti trade (2026-08-03, TOR -> HOU)",
+    "cash_transfers": [
+      {
+        "from_team": "TOR",
+        "to_team": "HOU",
+        "amount_m": 1.609626,
+        "note": "Two $804,813 payments (AP)."
+      }
+    ]
+  },
+  "934330": {
+    "description": "Adley Rutschman & Jake Rogers trade (2026-08-03, BAL -> BOS)",
+    "cash_transfers": [
+      {
+        "from_team": "BAL",
+        "to_team": "BOS",
+        "amount_m": 0.667647,
+        "note": "Covers Jake Rogers down to prorated minimum (AP)."
+      }
+    ]
+  },
+  "927651": {
+    "description": "Lance McCullers Jr. trade (2026-07-15, HOU -> MIL)",
+    "cash_transfers": [
+      {
+        "from_team": "HOU",
+        "to_team": "MIL",
+        "amount_m": 4.227273,
+        "note": "Leaves MIL paying $2.5M on McCullers (AP)."
+      }
+    ]
+  },
+  "883659": {
+    "description": "Jordan Hicks trade (2026-02-01, BOS -> CHW)",
+    "cash_transfers": [
+      {
+        "from_team": "BOS",
+        "to_team": "CHW",
+        "amount_m": 8.0,
+        "note": "Offsets $24M remaining on Jordan Hicks."
+      }
+    ]
+  },
+  "880743": {
+    "description": "Nolan Arenado trade (2026-01-13, STL -> ARI)",
+    "cash_transfers": [
+      {
+        "from_team": "STL",
+        "to_team": "ARI",
+        "amount_m": 31.0,
+        "note": "Leaves ARI paying $5M (2026) + $6M (2027) on Arenado."
+      }
+    ]
+  },
+  "879490": {
+    "description": "Jeff McNeil trade (2025-12-22, NYM -> ATH)",
+    "cash_transfers": [
+      {
+        "from_team": "NYM",
+        "to_team": "ATH",
+        "amount_m": 5.75,
+        "note": "Guaranteed cash (+$2M contingent if 2027 club option declined)."
+      }
+    ]
+  },
+  "877704": {
+    "description": "Sonny Gray trade (2025-11-25, STL -> BOS)",
+    "cash_transfers": [
+      {
+        "from_team": "STL",
+        "to_team": "BOS",
+        "amount_m": 20.0,
+        "note": "Offsets Sonny Gray 2026 salary."
+      }
+    ]
+  },
+  "877644": {
+    "description": "Brandon Nimmo / Marcus Semien trade (2025-11-24, NYM -> TEX)",
+    "cash_transfers": [
+      {
+        "from_team": "NYM",
+        "to_team": "TEX",
+        "amount_m": 5.0,
+        "note": "Straight salary offset in Nimmo/Semien swap."
+      }
+    ]
+  },
+  "860371": {
+    "description": "Ryan O'Hearn & Ramón Laureano trade (2025-07-31, BAL -> SD)",
+    "cash_transfers": [
+      {
+        "from_team": "BAL",
+        "to_team": "SD",
+        "amount_m": 3.3243,
+        "note": "Two $1,662,150 payments (AP)."
+      }
+    ]
+  },
+  "860330": {
+    "description": "Carlos Correa trade (2025-07-31, MIN -> HOU)",
+    "cash_transfers": [
+      {
+        "from_team": "MIN",
+        "to_team": "HOU",
+        "amount_m": 33.0,
+        "note": "$3M (2025) + $10M/yr (2026-2028) on Carlos Correa."
+      }
+    ]
+  },
+  "860004": {
+    "description": "Ke'Bryan Hayes / Taylor Rogers trade (2025-07-30, CIN -> PIT)",
+    "cash_transfers": [
+      {
+        "from_team": "CIN",
+        "to_team": "PIT",
+        "amount_m": 1.935484,
+        "note": "Half of Taylor Rogers remaining $3,870,968 (AP)."
+      }
+    ]
+  },
+  "812588": {
+    "description": "Taylor Rogers trade (2025-01-29, SF -> CIN)",
+    "cash_transfers": [
+      {
+        "from_team": "SF",
+        "to_team": "CIN",
+        "amount_m": 6.0,
+        "note": "Covers half of Taylor Rogers $12M 2025 salary."
+      }
+    ]
+  },
+  "808646": {
+    "description": "Cody Bellinger trade (2024-12-17, CHC -> NYY)",
+    "cash_transfers": [
+      {
+        "from_team": "CHC",
+        "to_team": "NYY",
+        "amount_m": 5.0,
+        "note": "Offsets Cody Bellinger remaining deal."
+      }
+    ]
+  },
+  "752065": {
+    "description": "Manuel Margot trade (2024-02-26, LAD -> MIN)",
+    "cash_transfers": [
+      {
+        "from_team": "LAD",
+        "to_team": "MIN",
+        "amount_m": 8.0,
+        "note": "$6M (2024) + $2M 2025 option buyout on Manuel Margot."
+      }
+    ]
+  },
+  "738596": {
+    "description": "Jorge Polanco trade (2024-01-29, SEA -> MIN)",
+    "cash_transfers": [
+      {
+        "from_team": "SEA",
+        "to_team": "MIN",
+        "amount_m": 8.0,
+        "note": "$6M SF pass-through + $2M SEA in Jorge Polanco trade."
+      }
+    ]
+  },
+  "736413": {
+    "description": "Robbie Ray / Mitch Haniger / Anthony DeSclafani trade (2024-01-05, SF -> SEA)",
+    "cash_transfers": [
+      {
+        "from_team": "SF",
+        "to_team": "SEA",
+        "amount_m": 6.0,
+        "note": "Offsets 2024 payroll difference in Robbie Ray trade."
+      }
+    ]
+  },
+  "667269": {
+    "description": "Matt Barnes / Richard Bleier trade (2023-01-30, BOS -> MIA)",
+    "cash_transfers": [
+      {
+        "from_team": "BOS",
+        "to_team": "MIA",
+        "amount_m": 5.5,
+        "note": "Offsets Matt Barnes 2023 salary."
+      }
+    ]
+  },
+  "662366": {
+    "description": "Kolten Wong / Jesse Winker trade (2022-12-02, MIL -> SEA)",
+    "cash_transfers": [
+      {
+        "from_team": "MIL",
+        "to_team": "SEA",
+        "amount_m": 1.75,
+        "note": "Reported by Jeff Passan in Kolten Wong/Winker trade."
+      }
+    ]
+  },
+  "612875": {
+    "description": "Taylor Rogers / Chris Paddack trade (2022-04-07, MIN -> SD)",
+    "cash_transfers": [
+      {
+        "from_team": "MIN",
+        "to_team": "SD",
+        "amount_m": 6.6,
+        "note": "Pays Taylor Rogers $7.3M down to $700K MLB minimum."
+      }
+    ]
+  },
+  "608212": {
+    "description": "Randal Grichuk / Raimel Tapia trade (2022-03-24, TOR -> COL)",
+    "cash_transfers": [
+      {
+        "from_team": "TOR",
+        "to_team": "COL",
+        "amount_m": 9.716333,
+        "note": "$5,383,333 (2022) + $4,333,333 (2023) on Randal Grichuk (AP)."
+      }
+    ]
+  },
+  "508266": {
+    "description": "Kyle Gibson & Ian Kennedy trade (2021-07-30, TEX -> PHI)",
+    "cash_transfers": [
+      {
+        "from_team": "TEX",
+        "to_team": "PHI",
+        "amount_m": 4.0,
+        "note": "Cash included with Kyle Gibson & Ian Kennedy."
+      }
+    ]
+  },
+  "507240": {
+    "description": "Adam Frazier trade (2021-07-26, PIT -> SD)",
+    "cash_transfers": [
+      {
+        "from_team": "PIT",
+        "to_team": "SD",
+        "amount_m": 1.4,
+        "note": "Cash sent with Adam Frazier (MLB.com)."
+      }
+    ]
+  },
+  "497766": {
+    "description": "Corey Dickerson & Adam Cimber trade (2021-06-29, MIA -> TOR)",
+    "cash_transfers": [
+      {
+        "from_team": "MIA",
+        "to_team": "TOR",
+        "amount_m": 2.65,
+        "note": "Offsets Corey Dickerson 2021 salary."
+      }
+    ]
+  },
+  "462181": {
+    "description": "Andrew Benintendi 3-team trade (2021-02-10, BOS -> KC)",
+    "cash_transfers": [
+      {
+        "from_team": "BOS",
+        "to_team": "KC",
+        "amount_m": 2.8,
+        "note": "Covers portion of Andrew Benintendi 2021 salary (3-team)."
+      }
+    ]
+  },
+  "461748": {
+    "description": "Elvis Andrus / Khris Davis trade (2021-02-06, TEX -> ATH)",
+    "cash_transfers": [
+      {
+        "from_team": "TEX",
+        "to_team": "ATH",
+        "amount_m": 13.5,
+        "note": "$6.25M (2021) + $7.25M (2022) on Elvis Andrus (AP)."
+      }
+    ]
+  },
+  "461560": {
+    "description": "Alex Cobb trade (2021-02-02, BAL -> LAA)",
+    "cash_transfers": [
+      {
+        "from_team": "BAL",
+        "to_team": "LAA",
+        "amount_m": 10.0,
+        "note": "BAL covers $10M of Alex Cobb $15M salary."
+      }
+    ]
+  },
+  "459122": {
+    "description": "Yu Darvish trade (2020-12-29, CHC -> SD)",
+    "cash_transfers": [
+      {
+        "from_team": "CHC",
+        "to_team": "SD",
+        "amount_m": 3.0,
+        "note": "Offsets Yu Darvish remaining $62M."
+      }
+    ]
+  },
+  "438099": {
+    "description": "Kenta Maeda / Brusdar Graterol trade (2020-02-10, LAD -> MIN)",
+    "cash_transfers": [
+      {
+        "from_team": "LAD",
+        "to_team": "MIN",
+        "amount_m": 10.0,
+        "note": "Cash included with Kenta Maeda (Rosenthal)."
+      }
+    ]
+  },
+  "386152": {
+    "description": "Russell Martin trade (2019-01-11, TOR -> LAD)",
+    "cash_transfers": [
+      {
+        "from_team": "TOR",
+        "to_team": "LAD",
+        "amount_m": 16.4,
+        "note": "TOR covers $16.4M of Russell Martin $20M salary."
+      }
+    ]
+  },
+  "385410": {
+    "description": "Puig / Kemp / Wood / Farmer trade (2018-12-21, LAD -> CIN)",
+    "cash_transfers": [
+      {
+        "from_team": "LAD",
+        "to_team": "CIN",
+        "amount_m": 7.0,
+        "note": "Cash sent with Puig/Kemp/Wood/Farmer."
+      }
+    ]
+  },
+  "384807": {
+    "description": "Santana / Encarnacion / Yandy Diaz 3-team trade (2018-12-13, CLE/SEA/TB)",
+    "cash_transfers": [
+      {
+        "from_team": "TB",
+        "to_team": "SEA",
+        "amount_m": 5.0,
+        "note": "Rosenthal: $5M TB->SEA in Santana/Encarnacion/Yandy Diaz 3-team trade."
+      },
+      {
+        "from_team": "SEA",
+        "to_team": "CLE",
+        "amount_m": 6.0,
+        "note": "Rosenthal: $6M SEA->CLE in Santana/Encarnacion/Yandy Diaz 3-team trade."
+      }
+    ]
+  },
+  "339931": {
+    "description": "Andrew McCutchen trade (2018-01-15, PIT -> SF)",
+    "cash_transfers": [
+      {
+        "from_team": "PIT",
+        "to_team": "SF",
+        "amount_m": 2.5,
+        "note": "Cash sent with Andrew McCutchen."
+      }
+    ]
+  },
+  "293243": {
+    "description": "Brian McCann trade (2016-11-17, NYY -> HOU)",
+    "cash_transfers": [
+      {
+        "from_team": "NYY",
+        "to_team": "HOU",
+        "amount_m": 11.0,
+        "note": "$5.5M/yr (2017-2018) on Brian McCann."
+      }
+    ]
+  },
+  "251402": {
+    "description": "Jedd Gyorko / Jon Jay trade (2015-12-08, SD -> STL)",
+    "cash_transfers": [
+      {
+        "from_team": "SD",
+        "to_team": "STL",
+        "amount_m": 7.5,
+        "note": "Cash sent with Jedd Gyorko."
+      }
+    ]
+  },
+  "250104": {
+    "description": "Andrelton Simmons / Erick Aybar trade (2015-11-12, LAA -> ATL)",
+    "cash_transfers": [
+      {
+        "from_team": "LAA",
+        "to_team": "ATL",
+        "amount_m": 2.5,
+        "note": "Covers 2016 salary difference between Aybar and Simmons."
+      }
+    ]
+  },
+  "934309": {
+    "description": "Luke Weaver trade (2026-08-03, NYM -> PIT)",
+    "cash_transfers": [
+      {
+        "from_team": "NYM",
+        "to_team": "PIT",
+        "amount_m": 8.123529,
+        "note": "AP reported cash offset on Luke Weaver."
+      }
+    ]
+  },
+  "934123": {
+    "description": "Jameson Taillon trade (2026-08-02, CHC -> TOR)",
+    "cash_transfers": [
+      {
+        "from_team": "CHC",
+        "to_team": "TOR",
+        "amount_m": 4.956791,
+        "note": "AP reported cash offset on Jameson Taillon."
+      }
+    ]
+  },
+  "934306": {
+    "description": "Robbie Ray trade (2026-08-03, SF -> SD)",
+    "cash_transfers": [
+      {
+        "from_team": "SF",
+        "to_team": "SD",
+        "amount_m": 4.176471,
+        "note": "AP reported cash offset on Robbie Ray."
+      }
+    ]
+  },
+  "934362": {
+    "description": "Jeff Hoffman trade (2026-08-03, TOR -> MIN)",
+    "cash_transfers": [
+      {
+        "from_team": "TOR",
+        "to_team": "MIN",
+        "amount_m": 3.75,
+        "note": "AP reported cash offset on Jeff Hoffman."
+      }
+    ]
+  },
+  "933930": {
+    "description": "Camilo Doval trade (2026-08-01, NYY -> PIT)",
+    "cash_transfers": [
+      {
+        "from_team": "NYY",
+        "to_team": "PIT",
+        "amount_m": 1.109358,
+        "note": "AP reported cash offset on Camilo Doval."
+      }
+    ]
+  },
+  "928719": {
+    "description": "Aaron Civale trade (2026-07-18, ATH -> CHC)",
+    "cash_transfers": [
+      {
+        "from_team": "ATH",
+        "to_team": "CHC",
+        "amount_m": 1.731925,
+        "note": "AP reported cash offset on Aaron Civale."
+      }
+    ]
+  },
+  "879478": {
+    "description": "Willson Contreras trade (2025-12-22, STL -> BOS)",
+    "cash_transfers": [
+      {
+        "from_team": "STL",
+        "to_team": "BOS",
+        "amount_m": 8.0,
+        "note": "AP reported cash offset on Willson Contreras."
+      }
+    ]
+  },
+  "860423": {
+    "description": "Charlie Morton trade (2025-07-31, BAL -> DET)",
+    "cash_transfers": [
+      {
+        "from_team": "BAL",
+        "to_team": "DET",
+        "amount_m": 2.758065,
+        "note": "AP reported cash offset on Charlie Morton."
+      }
+    ]
+  },
+  "860374": {
+    "description": "Nestor Cortes trade (2025-07-31, MIL -> SD)",
+    "cash_transfers": [
+      {
+        "from_team": "MIL",
+        "to_team": "SD",
+        "amount_m": 2.169,
+        "note": "AP reported cash offset on Nestor Cortes."
+      }
+    ]
+  },
+  "860358": {
+    "description": "Mike Yastrzemski trade (2025-07-31, SF -> KC)",
+    "cash_transfers": [
+      {
+        "from_team": "SF",
+        "to_team": "KC",
+        "amount_m": 1.9341,
+        "note": "AP reported cash offset on Mike Yastrzemski."
+      }
+    ]
+  },
+  "860393": {
+    "description": "Taylor Rogers trade (2025-07-31, PIT -> CHC)",
+    "cash_transfers": [
+      {
+        "from_team": "PIT",
+        "to_team": "CHC",
+        "amount_m": 1.903226,
+        "note": "AP reported cash offset on Taylor Rogers."
+      }
+    ]
+  },
+  "859669": {
+    "description": "Seranthony Domínguez trade (2025-07-29, BAL -> TOR)",
+    "cash_transfers": [
+      {
+        "from_team": "BAL",
+        "to_team": "TOR",
+        "amount_m": 1.75,
+        "note": "AP reported cash offset on Seranthony Domínguez."
+      }
+    ]
+  },
+  "860124": {
+    "description": "Ramón Urías trade (2025-07-31, BAL -> HOU)",
+    "cash_transfers": [
+      {
+        "from_team": "BAL",
+        "to_team": "HOU",
+        "amount_m": 0.52,
+        "note": "AP reported cash offset on Ramón Urías."
+      }
+    ]
+  },
+  "859337": {
+    "description": "Danny Jansen trade (2025-07-28, TB -> MIL)",
+    "cash_transfers": [
+      {
+        "from_team": "TB",
+        "to_team": "MIL",
+        "amount_m": 1.1,
+        "note": "AP reported cash offset on Danny Jansen."
+      }
+    ]
+  },
+  "859104": {
+    "description": "Erick Fedde trade (2025-07-27, STL -> ATL)",
+    "cash_transfers": [
+      {
+        "from_team": "STL",
+        "to_team": "ATL",
+        "amount_m": 2.28,
+        "note": "AP reported cash offset on Erick Fedde."
+      }
+    ]
+  },
+  "812366": {
+    "description": "Ryan Pressly trade (2025-01-28, HOU -> CHC)",
+    "cash_transfers": [
+      {
+        "from_team": "HOU",
+        "to_team": "CHC",
+        "amount_m": 5.5,
+        "note": "AP reported cash offset on Ryan Pressly."
+      }
+    ]
+  },
+  "768021": {
+    "description": "Luis Arraez trade (2024-05-04, MIA -> SD)",
+    "cash_transfers": [
+      {
+        "from_team": "MIA",
+        "to_team": "SD",
+        "amount_m": 7.898602,
+        "note": "AP reported cash offset on Luis Arraez."
+      }
+    ]
+  },
+  "791282": {
+    "description": "Eloy Jiménez trade (2024-07-30, CHW -> BAL)",
+    "cash_transfers": [
+      {
+        "from_team": "CHW",
+        "to_team": "BAL",
+        "amount_m": 4.0,
+        "note": "AP reported cash offset on Eloy Jiménez."
       }
     ]
   }
