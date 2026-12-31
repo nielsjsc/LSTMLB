@@ -29,7 +29,18 @@ from typing import Any, Optional
 
 import numpy as np
 import pandas as pd
-from scipy.stats import norm
+from statistics import NormalDist
+try:
+    from scipy.stats import norm
+except ImportError:
+    _STD_NORM = NormalDist()
+
+    class _NormFallback:
+        @staticmethod
+        def ppf(q: float) -> float:
+            return _STD_NORM.inv_cdf(float(q))
+
+    norm = _NormFallback()  # type: ignore[assignment]
 
 from engine.projections.player_utils import extract_mlbam_from_url, normalize_team_code
 from .config import CURRENT_YEAR, Config, logger

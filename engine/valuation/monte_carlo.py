@@ -35,7 +35,16 @@ from typing import Optional
 
 import numpy as np
 import pandas as pd
-from scipy.special import ndtr
+try:
+    from scipy.special import ndtr
+except ImportError:
+    _inv_sqrt2 = 1.0 / math.sqrt(2.0)
+    _vec_erf = np.frompyfunc(math.erf, 1, 1)
+
+    def ndtr(x):  # type: ignore[misc]
+        arr = np.asarray(x, dtype=float)
+        out = 0.5 * (1.0 + _vec_erf(arr * _inv_sqrt2).astype(float))
+        return float(out) if np.ndim(x) == 0 else out
 
 from engine.projections.player_utils import load_recent_prospect_info
 from .config import CURRENT_YEAR, Config, logger
@@ -1499,6 +1508,39 @@ def calculate_trade_values(
     return result
 
 
+def _sample_v3_wrc_deviations(q_mat: np.ndarray, u_draws: np.ndarray) -> np.ndarray:
+    """Inverse-CDF sampler for V3 batter offensive talent shocks (zero sklearn import)."""
+    try:
+        from scipy.interpolate import PchipInterpolator
+    except ImportError:
+        PchipInterpolator = None  # type: ignore[assignment]
+
+    q_arr = np.asarray([0.05, 0.10, 0.25, 0.50, 0.75, 0.90, 0.95], dtype=float)
+    n_players, n_sims = u_draws.shape
+    out = np.empty((n_players, n_sims), dtype=float)
+    u_clipped = np.clip(u_draws, 0.01, 0.99)
+    for i in range(n_players):
+        y_q = np.sort(np.asarray(q_mat[i], dtype=float))
+        u_i = u_clipped[i]
+        s_lo = max(0.0, (y_q[1] - y_q[0]) / (q_arr[1] - q_arr[0]))
+        s_hi = max(0.0, (y_q[-1] - y_q[-2]) / (q_arr[-1] - q_arr[-2]))
+        sampled = np.empty(n_sims, dtype=float)
+        m_lo = u_i < 0.05
+        m_hi = u_i > 0.95
+        m_mid = (~m_lo) & (~m_hi)
+        if m_mid.any():
+            if PchipInterpolator is not None:
+                sampled[m_mid] = PchipInterpolator(q_arr, y_q, extrapolate=False)(u_i[m_mid])
+            else:
+                sampled[m_mid] = np.interp(u_i[m_mid], q_arr, y_q)
+        if m_lo.any():
+            sampled[m_lo] = y_q[0] - s_lo * (0.05 - u_i[m_lo])
+        if m_hi.any():
+            sampled[m_hi] = y_q[-1] + s_hi * (u_i[m_hi] - 0.95)
+        out[i] = sampled - float(np.mean(sampled))
+    return out
+
+
 def _run_mc_kernel(
     *,
     years_grid: np.ndarray,
@@ -1842,7 +1884,6 @@ def _run_mc_kernel(
         #   `pt_base` (preserving full-time PA like Kwan ~597 PA and <=1% drift on Top-10 stars),
         #   while letting low-PA / bench / AAA players (`pt_base < 0.70`) expand naturally to
         #   550-600 PA on breakout paths as the Y1 depth-chart anchor decays over Y2-Y3.
-        from engine.projections.batter_spread import sample_v3_wrc_deviations
         has_v3 = np.array(
             [(role_codes[i] == 0) and (player_ids[i] in v3_dist_map) for i in range(N)],
             dtype=bool,
@@ -1854,7 +1895,7 @@ def _run_mc_kernel(
             v3_idx_saved = v3_idx
             q_v3_mat = np.vstack([v3_dist_map[player_ids[i]] for i in v3_idx])  # (n_v3, 7)
             u_v3 = rng_draws["u_v3"][v3_idx]
-            delta_wrc = sample_v3_wrc_deviations(q_v3_mat, u_v3)               # (n_v3, M), zero-mean
+            delta_wrc = _sample_v3_wrc_deviations(q_v3_mat, u_v3)              # (n_v3, M), zero-mean
             pt_v3 = pt_full[v3_idx]                                            # (n_v3, T)
             pa_v3 = np.where(pa_mat[v3_idx] > 10.0, pa_mat[v3_idx], 600.0 * pt_v3)
             pt_base_v3 = np.maximum(pa_v3 / 600.0, 0.15)                       # unclipped > 1.0 (Witt=1.12)

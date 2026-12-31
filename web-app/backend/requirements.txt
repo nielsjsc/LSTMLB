@@ -17,3 +17,4 @@ httpx>=0.24.0
 # Data Processing
 numpy>=2.0.0,<3.0.0
 pandas>=2.0.0,<3.0.0
+scipy>=1.11.0

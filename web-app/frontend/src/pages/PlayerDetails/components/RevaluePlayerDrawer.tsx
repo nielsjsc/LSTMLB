@@ -318,9 +318,6 @@ const RevaluePlayerDrawer: React.FC<RevaluePlayerDrawerProps> = ({
                   {playerPosition ? ` · ${playerPosition}` : ''}
                 </span>
               </div>
-              <p className="text-[10px] text-slate-400 mt-0.5">
-                Exact Monte Carlo engine (1,000 paths · common random numbers)
-              </p>
             </div>
             <div className="flex items-center gap-2 shrink-0">
               {hasOverrides && (
