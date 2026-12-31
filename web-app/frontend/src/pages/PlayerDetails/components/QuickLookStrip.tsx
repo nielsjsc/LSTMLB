@@ -39,16 +39,16 @@ const SavantBar: React.FC<PercentileBarItem> = ({ label, pct, rawText }) => {
     clamped >= 70 ? '#DC2626' : clamped >= 35 ? '#64748B' : '#2563EB';
 
   return (
-    <div className="grid grid-cols-[118px_1fr_54px] items-center gap-2 text-[12px]">
+    <div className="grid grid-cols-[126px_1fr_48px] items-center gap-2 text-[10.5px] md:text-[11px] leading-tight">
       <span className="font-medium text-slate-700 truncate">{label}</span>
-      <div className="relative h-2.5 rounded-full bg-slate-200 flex items-center">
+      <div className="relative h-[5px] rounded-full bg-slate-200/90 flex items-center">
         <div
-          className="h-full rounded-full transition-all"
+          className="h-full rounded-full"
           style={{ width: `${clamped}%`, backgroundColor: fillColor }}
         />
         <span
-          className="absolute -translate-x-1/2 w-5 h-5 rounded-full text-[10px] font-bold text-white flex items-center justify-center shadow-sm ring-2 ring-white tabular-nums"
-          style={{ left: `${Math.max(8, Math.min(92, clamped))}%`, backgroundColor: fillColor }}
+          className="absolute -translate-x-1/2 w-[16px] h-[16px] rounded-full text-[8.5px] font-bold text-white flex items-center justify-center ring-1 ring-white tabular-nums"
+          style={{ left: `${Math.max(7, Math.min(93, clamped))}%`, backgroundColor: fillColor }}
         >
           {clamped}
         </span>
@@ -102,7 +102,6 @@ const QuickLookStrip: React.FC<QuickLookStripProps> = ({
     ? [...histPitRows].sort((a, b) => b.year - a.year)[0]
     : null;
 
-  // Career MLB summary for Quick Look Row 3
   const careerBat = (() => {
     const rows = histBatRows;
     if (!rows.length) return null;
@@ -161,7 +160,7 @@ const QuickLookStrip: React.FC<QuickLookStripProps> = ({
     };
   })();
 
-  // Build 4 Savant percentile bars
+  // Build 4 Savant-style percentile bars (position-relative Fielding for hitters)
   const bars: PercentileBarItem[] = [];
   if (percentiles) {
     if (percentiles.trade_value_pct != null && percentiles.trade_value_raw != null) {
@@ -203,8 +202,9 @@ const QuickLookStrip: React.FC<QuickLookStripProps> = ({
       }
       if (percentiles.defense_pct != null && percentiles.defense_raw != null) {
         const d = percentiles.defense_raw;
+        const posTag = percentiles.defense_pos ? ` (vs. ${percentiles.defense_pos})` : '';
         bars.push({
-          label: `${currentYear + 1} Def`,
+          label: `${currentYear + 1} Fielding${posTag}`,
           pct: percentiles.defense_pct,
           rawText: `${d > 0 ? '+' : ''}${d.toFixed(1)}`,
         });
@@ -212,7 +212,6 @@ const QuickLookStrip: React.FC<QuickLookStripProps> = ({
     }
   }
 
-  // Pure MiLB prospect snapshot
   const isProspectOnly = Boolean(player.isProspectOnly);
   const milbBatRows = milbStats?.hitting || [];
   const milbPitRows = milbStats?.pitching || [];
@@ -224,258 +223,238 @@ const QuickLookStrip: React.FC<QuickLookStripProps> = ({
     : null;
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 gap-3">
-      {/* Left Card (lg:col-span-7): Baseball Snapshot */}
-      <div className="lg:col-span-7 bg-white border border-slate-200/90 rounded-lg shadow-[0_1px_2px_rgba(15,23,42,0.04)] overflow-hidden flex flex-col justify-between">
+    <div className="pt-4 border-t border-slate-200 grid grid-cols-1 md:grid-cols-[1.25fr_1fr] gap-6 md:gap-8 items-start">
+      {/* Left: Open 3-Row Baseball Snapshot */}
+      <div className="min-w-0">
         {isProspectOnly ? (
           <div>
-            <div className="px-3 py-1.5 bg-slate-800 text-slate-100 text-[10.5px] font-semibold uppercase tracking-wider flex items-center justify-between">
-              <span>Minor League Snapshot</span>
-              {player.prospectData?.fv && (
-                <span className="text-amber-300 font-bold">FV {player.prospectData.fv}</span>
-              )}
-            </div>
             {!isPitcher && latestMilbBat ? (
-              <table className="w-full text-[12px] tabular-nums border-collapse">
+              <table className="w-full text-[10.5px] md:text-[11px] leading-tight tabular-nums border-collapse">
                 <thead>
-                  <tr className="bg-slate-100 text-[10.5px] uppercase tracking-wider text-slate-600 border-b border-slate-200">
-                    <th className="px-2 py-1.5 text-left font-semibold">Season</th>
-                    <th className="px-1.5 py-1.5 text-left font-semibold">Lvl</th>
-                    <th className="px-1.5 py-1.5 text-right font-semibold">PA</th>
+                  <tr className="text-[9.5px] md:text-[10px] uppercase tracking-wider text-slate-500 border-b-[1.5px] border-slate-900">
+                    <th className="px-1.5 py-1.5 text-left font-semibold">Season</th>
+                    <th className="px-1.5 py-1.5 text-left font-semibold border-r border-slate-300/90">Lvl</th>
+                    <th className="px-1.5 py-1.5 text-right font-semibold border-r border-slate-300/90">PA</th>
                     <th className="px-1.5 py-1.5 text-right font-semibold">AVG</th>
                     <th className="px-1.5 py-1.5 text-right font-semibold">OBP</th>
-                    <th className="px-1.5 py-1.5 text-right font-semibold">SLG</th>
-                    <th className="px-2 py-1.5 text-right font-semibold">wRC+</th>
+                    <th className="px-1.5 py-1.5 text-right font-semibold border-r border-slate-300/90">SLG</th>
+                    <th className="px-1.5 py-1.5 text-right font-semibold">wRC+</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-200/80 text-slate-900">
-                  <tr>
-                    <td className="px-2 py-1.5 font-semibold">{latestMilbBat.season}</td>
-                    <td className="px-1.5 py-1.5 text-slate-600">{latestMilbBat.level}</td>
-                    <td className="px-1.5 py-1.5 text-right">{latestMilbBat.pa ?? '—'}</td>
-                    <td className="px-1.5 py-1.5 text-right">{fmtDec(latestMilbBat.avg, 3, true)}</td>
-                    <td className="px-1.5 py-1.5 text-right">{fmtDec(latestMilbBat.obp, 3, true)}</td>
-                    <td className="px-1.5 py-1.5 text-right">{fmtDec(latestMilbBat.slg, 3, true)}</td>
-                    <td className="px-2 py-1.5 text-right font-bold">
+                <tbody className="text-slate-900">
+                  <tr className="border-b border-slate-200/75">
+                    <td className="px-1.5 py-[4px] font-semibold">{latestMilbBat.season}</td>
+                    <td className="px-1.5 py-[4px] text-slate-600 border-r border-slate-300/90">{latestMilbBat.level}</td>
+                    <td className="px-1.5 py-[4px] text-right border-r border-slate-300/90">{latestMilbBat.pa ?? '—'}</td>
+                    <td className="px-1.5 py-[4px] text-right">{fmtDec(latestMilbBat.avg, 3, true)}</td>
+                    <td className="px-1.5 py-[4px] text-right">{fmtDec(latestMilbBat.obp, 3, true)}</td>
+                    <td className="px-1.5 py-[4px] text-right border-r border-slate-300/90">{fmtDec(latestMilbBat.slg, 3, true)}</td>
+                    <td className="px-1.5 py-[4px] text-right font-bold">
                       {latestMilbBat.wrc_plus != null ? Math.round(latestMilbBat.wrc_plus) : '—'}
                     </td>
                   </tr>
                 </tbody>
               </table>
             ) : isPitcher && latestMilbPit ? (
-              <table className="w-full text-[12px] tabular-nums border-collapse">
+              <table className="w-full text-[10.5px] md:text-[11px] leading-tight tabular-nums border-collapse">
                 <thead>
-                  <tr className="bg-slate-100 text-[10.5px] uppercase tracking-wider text-slate-600 border-b border-slate-200">
-                    <th className="px-2 py-1.5 text-left font-semibold">Season</th>
-                    <th className="px-1.5 py-1.5 text-left font-semibold">Lvl</th>
-                    <th className="px-1.5 py-1.5 text-right font-semibold">IP</th>
+                  <tr className="text-[9.5px] md:text-[10px] uppercase tracking-wider text-slate-500 border-b-[1.5px] border-slate-900">
+                    <th className="px-1.5 py-1.5 text-left font-semibold">Season</th>
+                    <th className="px-1.5 py-1.5 text-left font-semibold border-r border-slate-300/90">Lvl</th>
+                    <th className="px-1.5 py-1.5 text-right font-semibold border-r border-slate-300/90">IP</th>
                     <th className="px-1.5 py-1.5 text-right font-semibold">ERA</th>
-                    <th className="px-1.5 py-1.5 text-right font-semibold">FIP</th>
+                    <th className="px-1.5 py-1.5 text-right font-semibold border-r border-slate-300/90">FIP</th>
                     <th className="px-1.5 py-1.5 text-right font-semibold">K%</th>
-                    <th className="px-2 py-1.5 text-right font-semibold">BB%</th>
+                    <th className="px-1.5 py-1.5 text-right font-semibold">BB%</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-200/80 text-slate-900">
-                  <tr>
-                    <td className="px-2 py-1.5 font-semibold">{latestMilbPit.season}</td>
-                    <td className="px-1.5 py-1.5 text-slate-600">{latestMilbPit.level}</td>
-                    <td className="px-1.5 py-1.5 text-right">{fmtDec(latestMilbPit.ip, 1)}</td>
-                    <td className="px-1.5 py-1.5 text-right">{fmtDec(latestMilbPit.era, 2)}</td>
-                    <td className="px-1.5 py-1.5 text-right font-bold">{fmtDec(latestMilbPit.fip, 2)}</td>
-                    <td className="px-1.5 py-1.5 text-right">{fmtPct(latestMilbPit.k_pct)}</td>
-                    <td className="px-2 py-1.5 text-right">{fmtPct(latestMilbPit.bb_pct)}</td>
+                <tbody className="text-slate-900">
+                  <tr className="border-b border-slate-200/75">
+                    <td className="px-1.5 py-[4px] font-semibold">{latestMilbPit.season}</td>
+                    <td className="px-1.5 py-[4px] text-slate-600 border-r border-slate-300/90">{latestMilbPit.level}</td>
+                    <td className="px-1.5 py-[4px] text-right border-r border-slate-300/90">{fmtDec(latestMilbPit.ip, 1)}</td>
+                    <td className="px-1.5 py-[4px] text-right">{fmtDec(latestMilbPit.era, 2)}</td>
+                    <td className="px-1.5 py-[4px] text-right font-bold border-r border-slate-300/90">{fmtDec(latestMilbPit.fip, 2)}</td>
+                    <td className="px-1.5 py-[4px] text-right">{fmtPct(latestMilbPit.k_pct)}</td>
+                    <td className="px-1.5 py-[4px] text-right">{fmtPct(latestMilbPit.bb_pct)}</td>
                   </tr>
                 </tbody>
               </table>
             ) : (
-              <div className="px-3 py-4 text-xs text-slate-500">No minor-league stats on file.</div>
+              <div className="py-2 text-[11px] text-slate-500">No minor-league stats on file.</div>
             )}
 
-            {/* Prospect FV / ETA / Ranks Strip */}
-            <div className="px-3 py-2 bg-slate-50 border-t border-slate-200/80 grid grid-cols-4 gap-2 text-center tabular-nums">
-              <div>
-                <div className="text-[10px] uppercase tracking-wider text-slate-500 font-semibold">FV</div>
-                <div className="text-[13px] font-bold text-slate-900">{player.prospectData?.fv ?? '—'}</div>
-              </div>
-              <div>
-                <div className="text-[10px] uppercase tracking-wider text-slate-500 font-semibold">Top 100</div>
-                <div className="text-[13px] font-bold text-slate-900">
-                  {latestProspectHist?.top_100 ? `#${latestProspectHist.top_100}` : '—'}
-                </div>
-              </div>
-              <div>
-                <div className="text-[10px] uppercase tracking-wider text-slate-500 font-semibold">Org Rk</div>
-                <div className="text-[13px] font-bold text-slate-900">
-                  {latestProspectHist?.org_rank ? `#${latestProspectHist.org_rank}` : '—'}
-                </div>
-              </div>
-              <div>
-                <div className="text-[10px] uppercase tracking-wider text-slate-500 font-semibold">ETA</div>
-                <div className="text-[13px] font-bold text-slate-900">{player.prospectData?.eta ?? '—'}</div>
-              </div>
+            {/* Open Prospect FV / Ranks / ETA Strip */}
+            <div className="mt-2.5 flex flex-wrap items-center gap-x-5 gap-y-1 text-[11px] tabular-nums text-slate-600">
+              <span>FV <strong className="text-slate-900">{player.prospectData?.fv ?? '—'}</strong></span>
+              <span>Top 100 <strong className="text-slate-900">{latestProspectHist?.top_100 ? `#${latestProspectHist.top_100}` : '—'}</strong></span>
+              <span>Org <strong className="text-slate-900">{latestProspectHist?.org_rank ? `#${latestProspectHist.org_rank}` : '—'}</strong></span>
+              <span>ETA <strong className="text-slate-900">{player.prospectData?.eta ?? '—'}</strong></span>
             </div>
           </div>
         ) : !isPitcher ? (
           /* MLB Hitter 3-Row Baseball Snapshot */
-          <table className="w-full text-[12px] tabular-nums border-collapse">
-            <thead>
-              <tr className="bg-slate-800 text-[10.5px] uppercase tracking-wider text-slate-100">
-                <th className="px-2.5 py-2 text-left font-semibold">Season</th>
-                <th className="hidden min-[380px]:table-cell px-1.5 py-2 text-right font-semibold">G</th>
-                <th className="px-1.5 py-2 text-right font-semibold">WAR</th>
-                <th className="px-1.5 py-2 text-right font-semibold">wRC+</th>
-                <th className="px-1.5 py-2 text-right font-semibold">AVG</th>
-                <th className="px-1.5 py-2 text-right font-semibold">OBP</th>
-                <th className="px-1.5 py-2 text-right font-semibold">SLG</th>
-                <th className="px-2.5 py-2 text-right font-semibold">HR</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-200/80 text-slate-900">
-              {lastActualBat?.hitting && (
-                <tr className="bg-white">
-                  <td className="px-2.5 py-2 font-semibold whitespace-nowrap">{lastActualBat.year}</td>
-                  <td className="hidden min-[380px]:table-cell px-1.5 py-2 text-right text-slate-700">
-                    {Math.round(lastActualBat.hitting.g_bat)}
-                  </td>
-                  <td className="px-1.5 py-2 text-right font-bold">{fmtDec(lastActualBat.hitting.war_bat, 1)}</td>
-                  <td className="px-1.5 py-2 text-right font-semibold">
-                    {lastActualBat.hitting.wrc_plus != null ? Math.round(lastActualBat.hitting.wrc_plus) : '—'}
-                  </td>
-                  <td className="px-1.5 py-2 text-right">{fmtDec(lastActualBat.hitting.avg, 3, true)}</td>
-                  <td className="px-1.5 py-2 text-right">{fmtDec(lastActualBat.hitting.obp, 3, true)}</td>
-                  <td className="px-1.5 py-2 text-right">{fmtDec(lastActualBat.hitting.slg, 3, true)}</td>
-                  <td className="px-2.5 py-2 text-right">{Math.round(lastActualBat.hitting.hr)}</td>
+          <div>
+            <table className="w-full text-[10.5px] md:text-[11px] leading-tight tabular-nums border-collapse">
+              <thead>
+                <tr className="text-[9.5px] md:text-[10px] uppercase tracking-wider text-slate-500 border-b-[1.5px] border-slate-900">
+                  <th className="px-1.5 py-1.5 text-left font-semibold">Season</th>
+                  <th className="hidden min-[360px]:table-cell px-1.5 py-1.5 text-right font-semibold border-r border-slate-300/90">G</th>
+                  <th className="px-1.5 py-1.5 text-right font-semibold">WAR</th>
+                  <th className="px-1.5 py-1.5 text-right font-semibold border-r border-slate-300/90">wRC+</th>
+                  <th className="px-1.5 py-1.5 text-right font-semibold">AVG</th>
+                  <th className="px-1.5 py-1.5 text-right font-semibold">OBP</th>
+                  <th className="px-1.5 py-1.5 text-right font-semibold">SLG</th>
+                  <th className="px-1.5 py-1.5 text-right font-semibold">HR</th>
                 </tr>
-              )}
-              {!isHistorical && nextProj?.hitting && (
-                <tr className="bg-emerald-50/70">
-                  <td className="px-2.5 py-2 font-semibold whitespace-nowrap">
-                    <span>{nextProj.year}</span>
-                    <span className="ml-1.5 px-1 py-0.5 rounded bg-emerald-700 text-white text-[9px] font-bold uppercase tracking-wider align-middle">
-                      Proj
-                    </span>
-                  </td>
-                  <td className="hidden min-[380px]:table-cell px-1.5 py-2 text-right text-slate-700">
-                    {Math.round(nextProj.hitting.g_bat)}
-                  </td>
-                  <td className="px-1.5 py-2 text-right font-bold text-emerald-800">
-                    {fmtDec(nextProj.hitting.war_bat, 1)}
-                  </td>
-                  <td className="px-1.5 py-2 text-right font-semibold">
-                    {nextProj.hitting.wrc_plus != null ? Math.round(nextProj.hitting.wrc_plus) : '—'}
-                  </td>
-                  <td className="px-1.5 py-2 text-right">{fmtDec(nextProj.hitting.avg, 3, true)}</td>
-                  <td className="px-1.5 py-2 text-right">{fmtDec(nextProj.hitting.obp, 3, true)}</td>
-                  <td className="px-1.5 py-2 text-right">{fmtDec(nextProj.hitting.slg, 3, true)}</td>
-                  <td className="px-2.5 py-2 text-right">{Math.round(nextProj.hitting.hr)}</td>
-                </tr>
-              )}
-              {careerBat && (
-                <tr className="bg-slate-100/90 font-semibold">
-                  <td className="px-2.5 py-2 whitespace-nowrap">Career</td>
-                  <td className="hidden min-[380px]:table-cell px-1.5 py-2 text-right">
-                    {Math.round(careerBat.g)}
-                  </td>
-                  <td className="px-1.5 py-2 text-right font-bold">{fmtDec(careerBat.war, 1)}</td>
-                  <td className="px-1.5 py-2 text-right">
-                    {careerBat.wrc_plus != null ? Math.round(careerBat.wrc_plus) : '—'}
-                  </td>
-                  <td className="px-1.5 py-2 text-right">{fmtDec(careerBat.avg, 3, true)}</td>
-                  <td className="px-1.5 py-2 text-right">{fmtDec(careerBat.obp, 3, true)}</td>
-                  <td className="px-1.5 py-2 text-right">{fmtDec(careerBat.slg, 3, true)}</td>
-                  <td className="px-2.5 py-2 text-right">{Math.round(careerBat.hr)}</td>
-                </tr>
-              )}
-            </tbody>
-          </table>
+              </thead>
+              <tbody className="text-slate-900">
+                {lastActualBat?.hitting && (
+                  <tr className="bg-white border-b border-slate-200/75">
+                    <td className="px-1.5 py-[4px] font-semibold whitespace-nowrap">{lastActualBat.year}</td>
+                    <td className="hidden min-[360px]:table-cell px-1.5 py-[4px] text-right text-slate-700 border-r border-slate-300/90">
+                      {Math.round(lastActualBat.hitting.g_bat)}
+                    </td>
+                    <td className="px-1.5 py-[4px] text-right font-semibold">{fmtDec(lastActualBat.hitting.war_bat, 1)}</td>
+                    <td className="px-1.5 py-[4px] text-right font-semibold border-r border-slate-300/90">
+                      {lastActualBat.hitting.wrc_plus != null ? Math.round(lastActualBat.hitting.wrc_plus) : '—'}
+                    </td>
+                    <td className="px-1.5 py-[4px] text-right">{fmtDec(lastActualBat.hitting.avg, 3, true)}</td>
+                    <td className="px-1.5 py-[4px] text-right">{fmtDec(lastActualBat.hitting.obp, 3, true)}</td>
+                    <td className="px-1.5 py-[4px] text-right">{fmtDec(lastActualBat.hitting.slg, 3, true)}</td>
+                    <td className="px-1.5 py-[4px] text-right">{Math.round(lastActualBat.hitting.hr)}</td>
+                  </tr>
+                )}
+                {!isHistorical && nextProj?.hitting && (
+                  <tr className="bg-emerald-50/75 border-b border-slate-200/75">
+                    <td className="px-1.5 py-[4px] font-semibold whitespace-nowrap">{nextProj.year}</td>
+                    <td className="hidden min-[360px]:table-cell px-1.5 py-[4px] text-right text-slate-700 border-r border-slate-300/90">
+                      {Math.round(nextProj.hitting.g_bat)}
+                    </td>
+                    <td className="px-1.5 py-[4px] text-right font-semibold text-emerald-800">
+                      {fmtDec(nextProj.hitting.war_bat, 1)}
+                    </td>
+                    <td className="px-1.5 py-[4px] text-right font-semibold border-r border-slate-300/90">
+                      {nextProj.hitting.wrc_plus != null ? Math.round(nextProj.hitting.wrc_plus) : '—'}
+                    </td>
+                    <td className="px-1.5 py-[4px] text-right">{fmtDec(nextProj.hitting.avg, 3, true)}</td>
+                    <td className="px-1.5 py-[4px] text-right">{fmtDec(nextProj.hitting.obp, 3, true)}</td>
+                    <td className="px-1.5 py-[4px] text-right">{fmtDec(nextProj.hitting.slg, 3, true)}</td>
+                    <td className="px-1.5 py-[4px] text-right">{Math.round(nextProj.hitting.hr)}</td>
+                  </tr>
+                )}
+                {careerBat && (
+                  <tr className="bg-slate-100/90 font-semibold border-b border-slate-300/90">
+                    <td className="px-1.5 py-[4px] whitespace-nowrap">Career</td>
+                    <td className="hidden min-[360px]:table-cell px-1.5 py-[4px] text-right border-r border-slate-300/90">
+                      {Math.round(careerBat.g)}
+                    </td>
+                    <td className="px-1.5 py-[4px] text-right font-bold">{fmtDec(careerBat.war, 1)}</td>
+                    <td className="px-1.5 py-[4px] text-right border-r border-slate-300/90">
+                      {careerBat.wrc_plus != null ? Math.round(careerBat.wrc_plus) : '—'}
+                    </td>
+                    <td className="px-1.5 py-[4px] text-right">{fmtDec(careerBat.avg, 3, true)}</td>
+                    <td className="px-1.5 py-[4px] text-right">{fmtDec(careerBat.obp, 3, true)}</td>
+                    <td className="px-1.5 py-[4px] text-right">{fmtDec(careerBat.slg, 3, true)}</td>
+                    <td className="px-1.5 py-[4px] text-right">{Math.round(careerBat.hr)}</td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+            {!isHistorical && nextProj?.hitting && (
+              <div className="mt-1.5 flex items-center gap-1.5 text-[10px] text-slate-500">
+                <span className="inline-block w-2 h-2 bg-emerald-100 border border-emerald-300/90" />
+                <span>Projected</span>
+              </div>
+            )}
+          </div>
         ) : (
           /* MLB Pitcher 3-Row Baseball Snapshot */
-          <table className="w-full text-[12px] tabular-nums border-collapse">
-            <thead>
-              <tr className="bg-slate-800 text-[10.5px] uppercase tracking-wider text-slate-100">
-                <th className="px-2.5 py-2 text-left font-semibold">Season</th>
-                <th className="px-1.5 py-2 text-right font-semibold">IP</th>
-                <th className="px-1.5 py-2 text-right font-semibold">WAR</th>
-                <th className="px-1.5 py-2 text-right font-semibold">ERA</th>
-                <th className="px-1.5 py-2 text-right font-semibold">FIP</th>
-                <th className="px-1.5 py-2 text-right font-semibold">K%</th>
-                <th className="px-2.5 py-2 text-right font-semibold">BB%</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-200/80 text-slate-900">
-              {lastActualPit?.pitching && (
-                <tr className="bg-white">
-                  <td className="px-2.5 py-2 font-semibold whitespace-nowrap">{lastActualPit.year}</td>
-                  <td className="px-1.5 py-2 text-right">{fmtDec(lastActualPit.pitching.ip, 1)}</td>
-                  <td className="px-1.5 py-2 text-right font-bold">{fmtDec(lastActualPit.pitching.war_pit, 1)}</td>
-                  <td className="px-1.5 py-2 text-right">{fmtDec(lastActualPit.pitching.era, 2)}</td>
-                  <td className="px-1.5 py-2 text-right font-semibold">{fmtDec(lastActualPit.pitching.fip, 2)}</td>
-                  <td className="px-1.5 py-2 text-right">{fmtPct(lastActualPit.pitching.k_pct_pit)}</td>
-                  <td className="px-2.5 py-2 text-right">{fmtPct(lastActualPit.pitching.bb_pct_pit)}</td>
+          <div>
+            <table className="w-full text-[10.5px] md:text-[11px] leading-tight tabular-nums border-collapse">
+              <thead>
+                <tr className="text-[9.5px] md:text-[10px] uppercase tracking-wider text-slate-500 border-b-[1.5px] border-slate-900">
+                  <th className="px-1.5 py-1.5 text-left font-semibold">Season</th>
+                  <th className="px-1.5 py-1.5 text-right font-semibold border-r border-slate-300/90">IP</th>
+                  <th className="px-1.5 py-1.5 text-right font-semibold border-r border-slate-300/90">WAR</th>
+                  <th className="px-1.5 py-1.5 text-right font-semibold">ERA</th>
+                  <th className="px-1.5 py-1.5 text-right font-semibold border-r border-slate-300/90">FIP</th>
+                  <th className="px-1.5 py-1.5 text-right font-semibold">K%</th>
+                  <th className="px-1.5 py-1.5 text-right font-semibold">BB%</th>
                 </tr>
-              )}
-              {!isHistorical && nextProj?.pitching && (
-                <tr className="bg-emerald-50/70">
-                  <td className="px-2.5 py-2 font-semibold whitespace-nowrap">
-                    <span>{nextProj.year}</span>
-                    <span className="ml-1.5 px-1 py-0.5 rounded bg-emerald-700 text-white text-[9px] font-bold uppercase tracking-wider align-middle">
-                      Proj
-                    </span>
-                  </td>
-                  <td className="px-1.5 py-2 text-right">{fmtDec(nextProj.pitching.ip, 1)}</td>
-                  <td className="px-1.5 py-2 text-right font-bold text-emerald-800">
-                    {fmtDec(nextProj.pitching.war_pit, 1)}
-                  </td>
-                  <td className="px-1.5 py-2 text-right">{fmtDec(nextProj.pitching.era, 2)}</td>
-                  <td className="px-1.5 py-2 text-right font-semibold">{fmtDec(nextProj.pitching.fip, 2)}</td>
-                  <td className="px-1.5 py-2 text-right">{fmtPct(nextProj.pitching.k_pct_pit)}</td>
-                  <td className="px-2.5 py-2 text-right">{fmtPct(nextProj.pitching.bb_pct_pit)}</td>
-                </tr>
-              )}
-              {careerPit && (
-                <tr className="bg-slate-100/90 font-semibold">
-                  <td className="px-2.5 py-2 whitespace-nowrap">Career</td>
-                  <td className="px-1.5 py-2 text-right">{fmtDec(careerPit.ip, 1)}</td>
-                  <td className="px-1.5 py-2 text-right font-bold">{fmtDec(careerPit.war, 1)}</td>
-                  <td className="px-1.5 py-2 text-right">{fmtDec(careerPit.era, 2)}</td>
-                  <td className="px-1.5 py-2 text-right">{fmtDec(careerPit.fip, 2)}</td>
-                  <td className="px-1.5 py-2 text-right">{fmtPct(careerPit.k_pct)}</td>
-                  <td className="px-2.5 py-2 text-right">{fmtPct(careerPit.bb_pct)}</td>
-                </tr>
-              )}
-            </tbody>
-          </table>
+              </thead>
+              <tbody className="text-slate-900">
+                {lastActualPit?.pitching && (
+                  <tr className="bg-white border-b border-slate-200/75">
+                    <td className="px-1.5 py-[4px] font-semibold whitespace-nowrap">{lastActualPit.year}</td>
+                    <td className="px-1.5 py-[4px] text-right border-r border-slate-300/90">{fmtDec(lastActualPit.pitching.ip, 1)}</td>
+                    <td className="px-1.5 py-[4px] text-right font-semibold border-r border-slate-300/90">{fmtDec(lastActualPit.pitching.war_pit, 1)}</td>
+                    <td className="px-1.5 py-[4px] text-right">{fmtDec(lastActualPit.pitching.era, 2)}</td>
+                    <td className="px-1.5 py-[4px] text-right font-semibold border-r border-slate-300/90">{fmtDec(lastActualPit.pitching.fip, 2)}</td>
+                    <td className="px-1.5 py-[4px] text-right">{fmtPct(lastActualPit.pitching.k_pct_pit)}</td>
+                    <td className="px-1.5 py-[4px] text-right">{fmtPct(lastActualPit.pitching.bb_pct_pit)}</td>
+                  </tr>
+                )}
+                {!isHistorical && nextProj?.pitching && (
+                  <tr className="bg-emerald-50/75 border-b border-slate-200/75">
+                    <td className="px-1.5 py-[4px] font-semibold whitespace-nowrap">{nextProj.year}</td>
+                    <td className="px-1.5 py-[4px] text-right border-r border-slate-300/90">{fmtDec(nextProj.pitching.ip, 1)}</td>
+                    <td className="px-1.5 py-[4px] text-right font-semibold text-emerald-800 border-r border-slate-300/90">
+                      {fmtDec(nextProj.pitching.war_pit, 1)}
+                    </td>
+                    <td className="px-1.5 py-[4px] text-right">{fmtDec(nextProj.pitching.era, 2)}</td>
+                    <td className="px-1.5 py-[4px] text-right font-semibold border-r border-slate-300/90">{fmtDec(nextProj.pitching.fip, 2)}</td>
+                    <td className="px-1.5 py-[4px] text-right">{fmtPct(nextProj.pitching.k_pct_pit)}</td>
+                    <td className="px-1.5 py-[4px] text-right">{fmtPct(nextProj.pitching.bb_pct_pit)}</td>
+                  </tr>
+                )}
+                {careerPit && (
+                  <tr className="bg-slate-100/90 font-semibold border-b border-slate-300/90">
+                    <td className="px-1.5 py-[4px] whitespace-nowrap">Career</td>
+                    <td className="px-1.5 py-[4px] text-right border-r border-slate-300/90">{fmtDec(careerPit.ip, 1)}</td>
+                    <td className="px-1.5 py-[4px] text-right font-bold border-r border-slate-300/90">{fmtDec(careerPit.war, 1)}</td>
+                    <td className="px-1.5 py-[4px] text-right">{fmtDec(careerPit.era, 2)}</td>
+                    <td className="px-1.5 py-[4px] text-right border-r border-slate-300/90">{fmtDec(careerPit.fip, 2)}</td>
+                    <td className="px-1.5 py-[4px] text-right">{fmtPct(careerPit.k_pct)}</td>
+                    <td className="px-1.5 py-[4px] text-right">{fmtPct(careerPit.bb_pct)}</td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+            {!isHistorical && nextProj?.pitching && (
+              <div className="mt-1.5 flex items-center gap-1.5 text-[10px] text-slate-500">
+                <span className="inline-block w-2 h-2 bg-emerald-100 border border-emerald-300/90" />
+                <span>Projected</span>
+              </div>
+            )}
+          </div>
         )}
       </div>
 
-      {/* Right Card (lg:col-span-5): Savant-Style Percentile Bars + Contract Footer */}
-      <div className="lg:col-span-5 bg-white border border-slate-200/90 rounded-lg shadow-[0_1px_2px_rgba(15,23,42,0.04)] overflow-hidden flex flex-col justify-between">
-        <div className="px-3.5 py-2.5 space-y-2.5">
-          {/* Header Micro-Scale */}
-          <div className="grid grid-cols-[118px_1fr_54px] items-center gap-2 text-[9.5px] font-bold uppercase tracking-wider text-slate-400">
-            <span className="text-slate-700">MLB Percentiles</span>
-            <div className="flex items-center justify-between px-0.5">
-              <span className="text-blue-600">Poor</span>
-              <span>Avg</span>
-              <span className="text-red-600">Great</span>
-            </div>
-            <span className="text-right">Value</span>
+      {/* Right: Sleek Unboxed Position-Relative Percentiles + Quiet Contract Line */}
+      <div className="min-w-0">
+        <div className="grid grid-cols-[126px_1fr_48px] items-center gap-2 pb-1.5 border-b border-slate-200 text-[9px] font-semibold uppercase tracking-wider text-slate-400">
+          <span className="text-slate-600">MLB Percentiles</span>
+          <div className="flex items-center justify-between px-0.5">
+            <span className="text-blue-600">Poor</span>
+            <span>Avg</span>
+            <span className="text-red-600">Great</span>
           </div>
-
-          {bars.length > 0 ? (
-            <div className="space-y-2.5">
-              {bars.map((b) => (
-                <SavantBar key={b.label} {...b} />
-              ))}
-            </div>
-          ) : (
-            <p className="text-xs text-slate-500 py-2">Percentile profile unavailable.</p>
-          )}
+          <span className="text-right">Val</span>
         </div>
 
-        {/* Hairline-Separated 1-Line Contract Footer */}
+        {bars.length > 0 ? (
+          <div className="mt-2 space-y-2">
+            {bars.map((b) => (
+              <SavantBar key={b.label} {...b} />
+            ))}
+          </div>
+        ) : (
+          <p className="text-[11px] text-slate-500 py-2">Percentile profile unavailable.</p>
+        )}
+
         {contractSummaryLine && (
-          <div className="px-3.5 py-2 bg-slate-50 border-t border-slate-200/80 text-[11.5px] font-medium text-slate-700 tabular-nums truncate">
+          <div className="mt-2.5 pt-2 border-t border-slate-200/80 text-[10.5px] md:text-[11px] text-slate-600 tabular-nums truncate">
             {contractSummaryLine}
           </div>
         )}

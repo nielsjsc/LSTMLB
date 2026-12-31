@@ -215,29 +215,39 @@ const CombinedFieldingTable: React.FC<CombinedFieldingTableProps> = ({
   });
 
   const isLeftCol = (key: string) => key === 'season' || key === 'team' || key === 'pos';
+  const groupBreakAfter = new Set([
+    'age',
+    'inn',
+    'sc_total_runs',
+    hasCatcherStats ? 'sc_blocking_runs' : hasInfieldStats ? 'sc_dp_runs' : 'sc_arm_runs',
+  ]);
 
   return (
     <div className="overflow-x-auto bg-white">
-      <table className="min-w-full border-collapse">
+      <table className="min-w-full border-separate border-spacing-0 text-[10.5px] md:text-[11px] leading-tight text-slate-900 tabular-nums">
         <thead className="sticky top-0 z-10">
-          <tr className="bg-slate-50 border-b border-slate-200">
+          <tr className="bg-white">
             {headers.map((header) => {
               const left = isLeftCol(header.key);
+              const isYear = header.key === 'season';
+              const hasBreak = groupBreakAfter.has(header.key);
               return (
                 <th
                   key={header.key}
                   onClick={() => handleSort(header.key)}
-                  className={`px-2 py-2 text-[10px] font-semibold text-slate-500 uppercase tracking-wider cursor-pointer hover:text-slate-900 hover:bg-slate-100/70 select-none transition-colors whitespace-nowrap ${
+                  className={`px-1.5 md:px-2 py-1.5 text-[9.5px] md:text-[10px] font-semibold text-slate-500 uppercase tracking-wider cursor-pointer hover:text-slate-900 select-none transition-colors whitespace-nowrap border-b-[1.5px] border-slate-900 bg-white ${
                     left ? 'text-left' : 'text-right'
+                  } ${isYear ? 'sticky left-0 z-20 min-w-[48px] border-r border-slate-200' : ''} ${
+                    hasBreak ? 'border-r border-slate-300/90' : ''
                   }`}
                 >
                   <span className="inline-flex items-center gap-0.5">
                     {!left && sortKey === header.key && (
-                      <span className="text-brand-500">{sortDirection === 'asc' ? '↑' : '↓'}</span>
+                      <span className="text-slate-900">{sortDirection === 'asc' ? '↑' : '↓'}</span>
                     )}
-                    <InfoTooltip term={header.key}>{header.label}</InfoTooltip>
+                    <InfoTooltip term={header.key} underline={false}>{header.label}</InfoTooltip>
                     {left && sortKey === header.key && (
-                      <span className="text-brand-500">{sortDirection === 'asc' ? '↑' : '↓'}</span>
+                      <span className="text-slate-900">{sortDirection === 'asc' ? '↑' : '↓'}</span>
                     )}
                   </span>
                 </th>
@@ -245,41 +255,60 @@ const CombinedFieldingTable: React.FC<CombinedFieldingTableProps> = ({
             })}
           </tr>
         </thead>
-        <tbody className="divide-y divide-slate-100">
-          {sortedData.map((row, i) => (
-            <tr
-              key={i}
-              className={`text-xs hover:bg-slate-100/70 transition-colors ${
-                i % 2 === 0 ? 'bg-white' : 'bg-paper/60'
-              }`}
-            >
-              {headers.map((header) => {
-                const left = isLeftCol(header.key);
-                const color = getRunValueColor(header.key, row[header.key]);
-                return (
-                  <td
-                    key={header.key}
-                    className={`px-2 py-1.5 whitespace-nowrap ${
-                      left ? 'text-left' : 'text-right tabular-nums'
-                    } ${header.key === 'season' ? 'font-semibold text-slate-900' : 'text-slate-700'}`}
-                    style={color ? { color, fontWeight: 600 } : undefined}
-                  >
-                    {formatCell(header.key, row[header.key])}
-                  </td>
-                );
-              })}
-            </tr>
-          ))}
+        <tbody>
+          {sortedData.map((row, i) => {
+            const isProj = Boolean(row.is_projection);
+            const rowBg = isProj
+              ? 'bg-emerald-50/75'
+              : i % 2 === 1
+              ? 'bg-slate-50/50'
+              : 'bg-white';
+            const stickyBg = isProj
+              ? 'bg-[#ecfdf5]'
+              : i % 2 === 1
+              ? 'bg-[#f8fafc]'
+              : 'bg-white';
+            return (
+              <tr
+                key={i}
+                className={`group hover:bg-blue-50/40 transition-colors ${rowBg}`}
+              >
+                {headers.map((header) => {
+                  const left = isLeftCol(header.key);
+                  const isYear = header.key === 'season';
+                  const hasBreak = groupBreakAfter.has(header.key);
+                  const color = getRunValueColor(header.key, row[header.key]);
+                  return (
+                    <td
+                      key={header.key}
+                      className={`px-1.5 md:px-2 py-[3px] whitespace-nowrap border-b border-slate-200/75 ${
+                        left ? 'text-left' : 'text-right tabular-nums'
+                      } ${isYear ? `sticky left-0 z-10 min-w-[48px] border-r border-slate-200/80 ${stickyBg} group-hover:bg-blue-50 font-semibold text-slate-900` : 'text-slate-900'} ${
+                        hasBreak ? 'border-r border-slate-300/90' : ''
+                      }`}
+                      style={color ? { color, fontWeight: 600 } : undefined}
+                    >
+                      {formatCell(header.key, row[header.key])}
+                    </td>
+                  );
+                })}
+              </tr>
+            );
+          })}
           {showCareerTotals && careerTotals && (
-            <tr className="bg-slate-50 border-t-2 border-slate-300 text-xs font-bold sticky bottom-0">
+            <tr className="bg-slate-100/90 font-bold">
               {headers.map((header) => {
                 const left = isLeftCol(header.key);
+                const isYear = header.key === 'season';
+                const hasBreak = groupBreakAfter.has(header.key);
                 const color = getRunValueColor(header.key, careerTotals[header.key]);
                 return (
                   <td
                     key={header.key}
-                    className={`px-2 py-2 whitespace-nowrap text-slate-900 ${
+                    className={`px-1.5 md:px-2 py-1 whitespace-nowrap text-slate-900 border-t border-b border-slate-400/80 ${
                       left ? 'text-left' : 'text-right tabular-nums'
+                    } ${isYear ? 'sticky left-0 z-10 min-w-[48px] bg-slate-100 border-r border-slate-300' : ''} ${
+                      hasBreak ? 'border-r border-slate-300/90' : ''
                     }`}
                     style={color ? { color } : undefined}
                   >

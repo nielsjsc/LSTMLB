@@ -29,7 +29,7 @@ const BannerHeadshot: React.FC<{
   if (!mlbId || failed) {
     return (
       <div
-        className="w-16 h-16 md:w-[76px] md:h-[76px] rounded-lg ring-2 ring-white/15 flex items-center justify-center text-lg font-extrabold text-white shrink-0 select-none"
+        className="w-12 h-12 md:w-[60px] md:h-[60px] rounded-md border border-slate-200/80 flex items-center justify-center text-sm font-bold text-white shrink-0 select-none"
         style={{ backgroundColor: accentColor }}
       >
         {initials}
@@ -42,7 +42,7 @@ const BannerHeadshot: React.FC<{
       src={`https://img.mlbstatic.com/mlb-photos/image/upload/d_people:generic:headshot:67:current.png/w_213,q_auto:best/v1/people/${mlbId}/headshot/67/current`}
       alt={name}
       onError={() => setFailed(true)}
-      className="w-16 h-16 md:w-[76px] md:h-[76px] rounded-lg object-cover object-top bg-slate-800 ring-2 ring-white/15 shrink-0"
+      className="w-12 h-12 md:w-[60px] md:h-[60px] rounded-md object-cover object-top bg-slate-100 border border-slate-200/80 shrink-0"
     />
   );
 };
@@ -62,7 +62,9 @@ export interface PlayerBannerProps {
   vitalsLine?: string | null;
   latestProspectHist?: ProspectDetailHistory;
   simHref: string | null;
+  canExportCsv?: boolean;
   onCompare: () => void;
+  onExportCsv?: () => void;
 }
 
 const PlayerBanner: React.FC<PlayerBannerProps> = ({
@@ -80,184 +82,176 @@ const PlayerBanner: React.FC<PlayerBannerProps> = ({
   vitalsLine,
   latestProspectHist,
   simHref,
+  canExportCsv = false,
   onCompare,
+  onExportCsv,
 }) => {
   const teamLower = team.toLowerCase();
   const hasTeamPage = !isHistorical && Boolean(teamDivisions[teamLower]);
   const histMeta = player.historicalMeta;
 
   const tvTextColor = isFreeAgent
-    ? 'text-slate-300'
+    ? 'text-slate-500'
     : displayTradeValue == null
     ? 'text-slate-400'
     : displayTradeValue >= 0
-    ? 'text-emerald-400'
-    : 'text-red-400';
+    ? 'text-emerald-700'
+    : 'text-red-600';
 
-  const controlParts: string[] = [];
+  const metaParts: string[] = [];
+  if (vitalsLine) {
+    metaParts.push(vitalsLine);
+  } else if (!isHistorical && age != null) {
+    metaParts.push(`Age ${Math.round(age)}`);
+  }
   if (!isHistorical && !player.isProspectOnly) {
     if (isFreeAgent) {
-      controlParts.push('Free Agent');
+      metaParts.push('Free Agent');
     } else {
-      if (statusLabel) controlParts.push(statusLabel);
-      if (yearsControl != null && yearsControl > 0) controlParts.push(`${yearsControl}y ctrl`);
-      if (faProbable) controlParts.push(`Proj. FA ${faProbable}`);
+      if (statusLabel) metaParts.push(statusLabel);
+      if (yearsControl != null && yearsControl > 0) metaParts.push(`${yearsControl}y ctrl`);
+      if (faProbable) metaParts.push(`Proj. FA ${faProbable}`);
     }
   } else if (player.isProspectOnly && player.prospectData) {
-    if (player.prospectData.level) controlParts.push(player.prospectData.level);
-    if (player.prospectData.eta) controlParts.push(`ETA ${player.prospectData.eta}`);
+    if (player.prospectData.level) metaParts.push(player.prospectData.level);
+    if (player.prospectData.eta) metaParts.push(`ETA ${player.prospectData.eta}`);
   } else if (isHistorical && histMeta) {
-    controlParts.push(`${histMeta.first_year}–${histMeta.last_year}`);
+    metaParts.push(`${histMeta.first_year}–${histMeta.last_year}`);
   }
 
   return (
-    <div className="relative bg-[#0F1E36] text-white rounded-lg border border-slate-800 shadow-[0_2px_6px_rgba(15,23,42,0.12)] overflow-hidden">
-      {/* Crisp 4px team-color accent bar: top on mobile, left on desktop */}
-      <div
-        aria-hidden="true"
-        className="h-1 w-full md:h-full md:w-1 md:absolute md:left-0 md:top-0"
-        style={{ backgroundColor: accentColor }}
-      />
-
-      <div className="px-3.5 py-3 md:pl-5 md:pr-4 md:py-3.5 flex flex-col md:flex-row md:items-center justify-between gap-3">
-        {/* Left: Headshot + Identity */}
-        <div className="flex items-center gap-3.5 min-w-0">
+    <header className="bg-white">
+      <div className="flex items-start justify-between gap-3">
+        {/* Left: Compact Headshot + Open Identity */}
+        <div className="flex items-start gap-3 min-w-0">
           <BannerHeadshot mlbId={player.mlbam_id} name={player.name} accentColor={accentColor} />
 
           <div className="min-w-0">
-            {/* Name + Position Pill + Prospect Badge */}
-            <div className="flex flex-wrap items-center gap-2">
-              <h1 className="text-[20px] md:text-[24px] font-extrabold font-display text-white tracking-tight leading-tight">
+            <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+              <h1 className="text-[18px] md:text-[21px] font-bold tracking-tight text-slate-950 leading-tight">
                 {player.name}
               </h1>
               {player.position && (
-                <span className="px-1.5 py-0.5 rounded bg-white/10 border border-white/15 text-[11px] font-bold tracking-wide text-slate-100 leading-none">
+                <span className="text-[11px] md:text-[11.5px] font-semibold text-slate-500">
                   {player.position}
                 </span>
               )}
               {player.prospectData?.fv && (player.isProspectOnly || latestProspectHist?.top_100) && (
-                <span className="px-1.5 py-0.5 rounded bg-amber-400/15 border border-amber-300/30 text-[10.5px] font-semibold text-amber-200 leading-none tabular-nums">
+                <span className="text-[10.5px] font-semibold text-amber-700 tabular-nums">
                   {latestProspectHist?.top_100 ? `#${latestProspectHist.top_100} OVR · ` : ''}
                   {player.prospectData.fv} FV
                 </span>
               )}
             </div>
 
-            {/* Team + Age + Vitals */}
-            <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[12.5px] text-slate-300 leading-snug">
+            <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-[11px] md:text-[11.5px] text-slate-600 leading-snug">
               {hasTeamPage ? (
                 <Link
                   to={`/teams/${team.toUpperCase()}`}
-                  className="font-semibold text-white hover:text-emerald-300 transition-colors"
+                  className="font-semibold text-slate-800 hover:text-navy-700 hover:underline transition-colors"
                 >
                   {teamName}
                 </Link>
               ) : (
-                <span className="font-semibold text-slate-200">
+                <span className="font-semibold text-slate-800">
                   {isHistorical ? histMeta?.teams?.join(' · ') ?? teamName : teamName}
                 </span>
               )}
-              {vitalsLine ? (
-                <>
-                  <span className="text-slate-600">&middot;</span>
-                  <span className="text-slate-300 tabular-nums">{vitalsLine}</span>
-                </>
-              ) : (
-                !isHistorical &&
-                age != null && (
-                  <>
-                    <span className="text-slate-600">&middot;</span>
-                    <span className="tabular-nums">Age {Math.round(age)}</span>
-                  </>
-                )
-              )}
             </div>
 
-            {/* Control / Prospect Line */}
-            {controlParts.length > 0 && (
-              <div className="mt-0.5 text-[11.5px] text-slate-400 tabular-nums">
-                {controlParts.join(' · ')}
+            {metaParts.length > 0 && (
+              <div className="mt-0.5 text-[11px] md:text-[11.5px] text-slate-500 leading-snug tabular-nums">
+                {metaParts.join(' · ')}
               </div>
             )}
           </div>
         </div>
 
-        {/* Right: Single Unmistakable Trade Value Verdict + Actions */}
-        <div className="flex items-center justify-between md:justify-end gap-3 pt-2.5 md:pt-0 border-t border-white/10 md:border-t-0 shrink-0">
+        {/* Right: Clean Unboxed Trade Value Verdict */}
+        <div className="text-right shrink-0 pl-2">
           {!isHistorical ? (
-            <div className="flex flex-col items-start md:items-end">
-              <div className="px-3 py-1.5 rounded-md bg-slate-900/70 border border-white/10 flex items-baseline gap-2 tabular-nums">
-                <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                  Trade Value
-                </span>
-                <span className={`text-[20px] md:text-[22px] font-extrabold leading-none ${tvTextColor}`}>
-                  {isFreeAgent ? 'FA' : fmtDollar(displayTradeValue, true)}
-                </span>
+            <>
+              <div className="text-[9.5px] font-semibold uppercase tracking-wider text-slate-400 leading-none">
+                Trade Value
               </div>
-
+              <div
+                className={`mt-0.5 text-[18px] md:text-[22px] font-bold tracking-tight leading-none tabular-nums whitespace-nowrap ${tvTextColor}`}
+              >
+                {isFreeAgent ? 'FA' : fmtDollar(displayTradeValue, true)}
+              </div>
               {(player.position_rank != null || player.trade_value_rank != null) && (
-                <div className="mt-1 flex items-center gap-1.5 text-[11px] font-mono text-slate-300 tabular-nums">
+                <div className="mt-1 flex items-center justify-end gap-1 text-[10.5px] text-slate-500 tabular-nums whitespace-nowrap">
                   {player.position_rank != null && player.primary_position && (
                     <Link
                       to={`/tradevalues?pos=${encodeURIComponent(player.primary_position)}&page=${Math.max(1, Math.ceil(player.position_rank / 50))}`}
-                      className="hover:text-white hover:underline"
+                      className="hover:text-slate-900 hover:underline"
                     >
                       #{player.position_rank} {player.primary_position}
                     </Link>
                   )}
                   {player.position_rank != null && player.trade_value_rank != null && (
-                    <span className="text-slate-600">&middot;</span>
+                    <span className="text-slate-300">&middot;</span>
                   )}
                   {player.trade_value_rank != null && (
                     <Link
                       to={`/tradevalues?page=${Math.max(1, Math.ceil(player.trade_value_rank / 50))}`}
-                      className="hover:text-white hover:underline"
+                      className="hover:text-slate-900 hover:underline"
                     >
                       #{player.trade_value_rank} OVR
                     </Link>
                   )}
                 </div>
               )}
-            </div>
+            </>
           ) : (
             histMeta && (
-              <div className="px-3 py-1.5 rounded-md bg-slate-900/70 border border-white/10 flex items-baseline gap-2 tabular-nums">
-                <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+              <>
+                <div className="text-[9.5px] font-semibold uppercase tracking-wider text-slate-400 leading-none">
                   Career WAR
-                </span>
-                <span className="text-[20px] md:text-[22px] font-extrabold text-white leading-none">
+                </div>
+                <div className="mt-0.5 text-[18px] md:text-[22px] font-bold text-slate-950 leading-none tabular-nums whitespace-nowrap">
                   {histMeta.career_war.toFixed(1)}
-                </span>
-              </div>
+                </div>
+              </>
             )
-          )}
-
-          {!isHistorical && (simHref || !player.isProspectOnly) && (
-            <div className="flex items-center gap-1.5">
-              {!player.isProspectOnly && (
-                <button
-                  type="button"
-                  onClick={onCompare}
-                  data-umami-event="player-compare"
-                  className="h-8 px-2.5 rounded-md border border-white/20 bg-white/5 hover:bg-white/15 text-[12px] font-semibold text-slate-100 transition-colors whitespace-nowrap"
-                >
-                  Compare
-                </button>
-              )}
-              {simHref && (
-                <Link
-                  to={simHref}
-                  data-umami-event="simulate-trade-from-player"
-                  className="h-8 px-3 rounded-md bg-emerald-600 hover:bg-emerald-500 text-[12px] font-semibold text-white inline-flex items-center transition-colors whitespace-nowrap"
-                >
-                  Simulate &rarr;
-                </Link>
-              )}
-            </div>
           )}
         </div>
       </div>
-    </div>
+
+      {/* Mobile-only quiet inline action links (desktop uses left sidebar) */}
+      {!isHistorical && (simHref || !player.isProspectOnly || canExportCsv) && (
+        <div className="lg:hidden mt-2.5 pt-2 border-t border-slate-200/80 flex items-center gap-3 text-[11px] font-medium text-slate-600">
+          {simHref && (
+            <Link
+              to={simHref}
+              data-umami-event="simulate-trade-from-player"
+              className="text-emerald-700 font-semibold hover:underline"
+            >
+              Simulate &rarr;
+            </Link>
+          )}
+          {!player.isProspectOnly && (
+            <button
+              type="button"
+              onClick={onCompare}
+              data-umami-event="player-compare"
+              className="hover:text-slate-900 hover:underline"
+            >
+              Compare
+            </button>
+          )}
+          {canExportCsv && onExportCsv && (
+            <button
+              type="button"
+              onClick={onExportCsv}
+              className="ml-auto text-slate-500 hover:text-slate-900 hover:underline"
+            >
+              Export CSV
+            </button>
+          )}
+        </div>
+      )}
+    </header>
   );
 };
 

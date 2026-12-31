@@ -486,17 +486,24 @@ const CombinedHittingTable: React.FC<CombinedHittingTableProps> = ({
   );
 
   const isLeftCol = (key: string) => key === 'year' || key === 'team' || key === 'status';
+  const groupBreakAfter = new Set(
+    viewMode === 'standard'
+      ? ['age', 'war_bat', 'ops', 'sb']
+      : ['age', hasConfidence ? 'proj_accuracy_prob' : 'war_bat', 'ops', 'sb', !hideXStats ? 'xwoba' : 'k_pct_bat', 'def_value']
+  );
 
   return (
     <div className="bg-white">
-      {/* Compact Inline View Mode & MiLB Pill Controls */}
-      <div className="px-3 py-2 border-b border-slate-200/80 flex items-center justify-between gap-2 bg-slate-50/70">
-        <div className="inline-flex rounded-md border border-slate-300 bg-white overflow-hidden divide-x divide-slate-200">
+      {/* Understated Inline View Mode & MiLB Toggle */}
+      <div className="pb-2 flex items-center justify-between gap-2 text-[11px]">
+        <div className="inline-flex items-center gap-3">
           <button
             type="button"
             onClick={() => setViewMode('standard')}
-            className={`px-2.5 py-1 text-[11.5px] font-semibold transition-colors ${
-              viewMode === 'standard' ? 'bg-slate-800 text-white' : 'text-slate-600 hover:bg-slate-50'
+            className={`pb-0.5 font-semibold transition-colors border-b-2 ${
+              viewMode === 'standard'
+                ? 'border-slate-900 text-slate-900'
+                : 'border-transparent text-slate-500 hover:text-slate-800'
             }`}
           >
             Standard
@@ -504,8 +511,10 @@ const CombinedHittingTable: React.FC<CombinedHittingTableProps> = ({
           <button
             type="button"
             onClick={() => setViewMode('advanced')}
-            className={`px-2.5 py-1 text-[11.5px] font-semibold transition-colors ${
-              viewMode === 'advanced' ? 'bg-slate-800 text-white' : 'text-slate-600 hover:bg-slate-50'
+            className={`pb-0.5 font-semibold transition-colors border-b-2 ${
+              viewMode === 'advanced'
+                ? 'border-slate-900 text-slate-900'
+                : 'border-transparent text-slate-500 hover:text-slate-800'
             }`}
           >
             Advanced
@@ -516,31 +525,34 @@ const CombinedHittingTable: React.FC<CombinedHittingTableProps> = ({
           <button
             type="button"
             onClick={() => setShowMinors((v) => !v)}
-            className={`px-2.5 py-1 rounded-md border text-[11.5px] font-semibold inline-flex items-center gap-1 transition-colors ${
+            className={`px-2 py-0.5 rounded border text-[11px] font-medium inline-flex items-center gap-1 transition-colors ${
               showMinors
-                ? 'bg-slate-800 border-slate-800 text-white'
-                : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50'
+                ? 'bg-slate-900 border-slate-900 text-white'
+                : 'bg-white border-slate-300 text-slate-700 hover:border-slate-500 hover:text-slate-900'
             }`}
           >
-            <span>{showMinors ? '− MiLB' : '+ MiLB'}</span>
+            <span>{showMinors ? '− Hide MiLB' : '+ Show MiLB'}</span>
           </button>
         )}
       </div>
 
       <div className="relative">
       <div className="overflow-x-auto bg-white">
-      <table className="min-w-full border-separate border-spacing-0 text-[12px] text-slate-900 tabular-nums">
+      <table className="min-w-full border-separate border-spacing-0 text-[10.5px] md:text-[11px] leading-tight text-slate-900 tabular-nums">
         <thead className="sticky top-0 z-10">
-          <tr className="bg-slate-800">
+          <tr className="bg-white">
             {visibleHeaders.map((header) => {
               const left = isLeftCol(header.key);
               const isYear = header.key === 'year';
+              const hasBreak = groupBreakAfter.has(header.key);
               return (
                 <th
                   key={header.key}
-                  className={`px-2 py-2 text-[10.5px] font-semibold text-slate-100 uppercase tracking-wider select-none whitespace-nowrap border-b border-slate-700 bg-slate-800 ${
+                  className={`px-1.5 md:px-2 py-1.5 text-[9.5px] md:text-[10px] font-semibold text-slate-500 uppercase tracking-wider select-none whitespace-nowrap border-b-[1.5px] border-slate-900 bg-white ${
                     left ? 'text-left' : 'text-right'
-                  } ${isYear ? 'sticky left-0 z-20 min-w-[56px] border-r border-slate-700' : ''}`}
+                  } ${isYear ? 'sticky left-0 z-20 min-w-[48px] border-r border-slate-200' : ''} ${
+                    hasBreak ? 'border-r border-slate-300/90' : ''
+                  }`}
                 >
                   <InfoTooltip term={header.key} underline={false}>{header.label}</InfoTooltip>
                 </th>
@@ -548,7 +560,7 @@ const CombinedHittingTable: React.FC<CombinedHittingTableProps> = ({
             })}
           </tr>
         </thead>
-        <tbody className="divide-y divide-slate-200/80">
+        <tbody>
           {sortedData.map((row, i) => {
             const isMilb = Boolean(row._isMilb);
             const isMilbMulti = Boolean(row._isMilbMulti);
@@ -568,13 +580,13 @@ const CombinedHittingTable: React.FC<CombinedHittingTableProps> = ({
               ? () => toggleMlbYear(row.year)
               : undefined;
             const rowBg = isSplit
-              ? 'bg-slate-100'
+              ? 'bg-slate-100/80'
               : isMilb
-              ? 'bg-slate-50'
+              ? 'bg-slate-50/90'
               : isProj
-              ? 'bg-emerald-50/55'
+              ? 'bg-emerald-50/75'
               : i % 2 === 1
-              ? 'bg-slate-50/70'
+              ? 'bg-slate-50/50'
               : 'bg-white';
             const stickyBg = isSplit
               ? 'bg-slate-100'
@@ -588,18 +600,21 @@ const CombinedHittingTable: React.FC<CombinedHittingTableProps> = ({
             return (
             <React.Fragment key={`${row.year}-${row.team}-${row._levelOrder ?? i}`}>
               {showCareerBandBefore && (
-                <tr className="bg-slate-100 font-semibold text-slate-900">
+                <tr className="bg-slate-100/90 font-semibold text-slate-900">
                   {visibleHeaders.map((header) => {
                     const left = isLeftCol(header.key);
                     const isYear = header.key === 'year';
+                    const hasBreak = groupBreakAfter.has(header.key);
                     return (
                       <td
                         key={header.key}
-                        className={`px-2 py-2 whitespace-nowrap border-t-2 border-b-2 border-slate-300 ${
+                        className={`px-1.5 md:px-2 py-1 whitespace-nowrap border-t border-b border-slate-400/80 ${
                           left ? 'text-left' : 'text-right'
-                        } ${isYear ? 'sticky left-0 z-10 min-w-[56px] bg-slate-100 border-r border-slate-300 font-bold text-[11px] uppercase tracking-wider' : ''}`}
+                        } ${isYear ? 'sticky left-0 z-10 min-w-[48px] bg-slate-100 border-r border-slate-300 font-bold text-[10px] uppercase tracking-wider' : ''} ${
+                          hasBreak ? 'border-r border-slate-300/90' : ''
+                        }`}
                       >
-                        {isYear ? 'MLB Career' : formatCell(header.key, histCareerTotals[header.key])}
+                        {isYear ? 'Career' : formatCell(header.key, histCareerTotals[header.key])}
                       </td>
                     );
                   })}
@@ -619,6 +634,7 @@ const CombinedHittingTable: React.FC<CombinedHittingTableProps> = ({
               {visibleHeaders.map((header) => {
                 const left = isLeftCol(header.key);
                 const isYear = header.key === 'year';
+                const hasBreak = groupBreakAfter.has(header.key);
                 const val = formatCell(header.key, row[header.key]);
                 const warTip =
                   !isMilb &&
@@ -634,7 +650,7 @@ const CombinedHittingTable: React.FC<CombinedHittingTableProps> = ({
                 return (
                   <td
                     key={header.key}
-                    className={`px-2 py-1.5 whitespace-nowrap ${
+                    className={`px-1.5 md:px-2 py-[3px] whitespace-nowrap border-b border-slate-200/75 ${
                       left ? 'text-left' : 'text-right'
                     } ${
                       header.key === 'year' || header.key === 'war_bat'
@@ -646,24 +662,17 @@ const CombinedHittingTable: React.FC<CombinedHittingTableProps> = ({
                         : ''
                     } ${
                       isYear
-                        ? `sticky left-0 z-10 min-w-[56px] border-r border-slate-200/80 ${stickyBg} group-hover:bg-blue-50`
+                        ? `sticky left-0 z-10 min-w-[48px] border-r border-slate-200/80 ${stickyBg} group-hover:bg-blue-50`
                         : ''
-                    }`}
+                    } ${hasBreak ? 'border-r border-slate-300/90' : ''}`}
                   >
                     {isYear && isMulti ? (
                       <span className="inline-flex items-center gap-1">
-                        <span className="text-[10px] text-slate-400">{isExpanded ? '▾' : '▸'}</span>
+                        <span className="text-[9.5px] text-slate-400">{isExpanded ? '▾' : '▸'}</span>
                         <span>{val}</span>
                       </span>
                     ) : isYear && isSplit ? (
-                      <span className="pl-3 text-slate-400">↳</span>
-                    ) : header.key === 'team' && isProj ? (
-                      <span className="inline-flex items-center gap-1">
-                        <span className="font-mono font-semibold text-slate-700">{val}</span>
-                        <span className="px-1 py-0.5 rounded bg-emerald-700 text-white text-[9px] font-bold uppercase leading-none">
-                          Proj
-                        </span>
-                      </span>
+                      <span className="pl-2.5 text-slate-400">↳</span>
                     ) : warTip ? (
                       <InfoTooltip text={warTip} underline={false}>
                         {val}
@@ -679,16 +688,19 @@ const CombinedHittingTable: React.FC<CombinedHittingTableProps> = ({
             );
           })}
           {showCareerTotals && !hasHistAndProj && careerTotals && (
-            <tr className="bg-slate-100 border-t-2 border-slate-300 font-bold">
+            <tr className="bg-slate-100/90 font-bold">
               {visibleHeaders.map((header) => {
                 const left = isLeftCol(header.key);
                 const isYear = header.key === 'year';
+                const hasBreak = groupBreakAfter.has(header.key);
                 return (
                   <td
                     key={header.key}
-                    className={`px-2 py-2 whitespace-nowrap text-slate-900 border-t-2 border-slate-300 ${
+                    className={`px-1.5 md:px-2 py-1 whitespace-nowrap text-slate-900 border-t border-b border-slate-400/80 ${
                       left ? 'text-left' : 'text-right'
-                    } ${isYear ? 'sticky left-0 z-10 min-w-[56px] bg-slate-100 border-r border-slate-300' : ''}`}
+                    } ${isYear ? 'sticky left-0 z-10 min-w-[48px] bg-slate-100 border-r border-slate-300' : ''} ${
+                      hasBreak ? 'border-r border-slate-300/90' : ''
+                    }`}
                   >
                     {formatCell(header.key, careerTotals[header.key])}
                   </td>
@@ -701,7 +713,7 @@ const CombinedHittingTable: React.FC<CombinedHittingTableProps> = ({
       </div>
       <div
         aria-hidden="true"
-        className="md:hidden pointer-events-none absolute top-0 right-0 bottom-0 w-5 bg-gradient-to-l from-white/95 to-transparent"
+        className="md:hidden pointer-events-none absolute top-0 right-0 bottom-0 w-4 bg-gradient-to-l from-white/95 to-transparent"
       />
       </div>
     </div>

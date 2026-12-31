@@ -263,11 +263,14 @@ class TestFiltersAndCsvExport(unittest.TestCase):
         self.assertGreaterEqual(wp.get("offense_pct", 0), 85)
         self.assertIn("defense_pct", wp)
 
-        # Underwater vet (Ty France 664034)
+        # Underwater vet (Ty France 664034): position-relative 1B fielding should rank high vs. 1B peers
         france = get_player_details(664034, db=self.db)
         fp = france.get("percentiles") or {}
         self.assertLessEqual(fp.get("trade_value_pct", 100), 15)
         self.assertIn("offense_pct", fp)
+        self.assertEqual(fp.get("defense_pos"), "1B")
+        self.assertGreaterEqual(fp.get("defense_pct", 0), 65)
+        self.assertGreater(fp.get("defense_raw", -99), 0)
 
         # Star pitcher (Paul Skenes 694973): lower FIP -> high run_prevention_pct
         skenes = get_player_details(694973, db=self.db)

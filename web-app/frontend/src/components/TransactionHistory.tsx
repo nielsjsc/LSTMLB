@@ -27,11 +27,6 @@ function formatDate(dateStr: string): string {
   return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
 }
 
-function formatYear(dateStr: string): string {
-  if (!dateStr) return '';
-  return dateStr.slice(0, 4);
-}
-
 function fixArticleGrammar(text: string): string {
   // Normalize Spotrac's "an 10 year..." -> "a 10 year...", preserving "an" before
   // vowel-sound numbers (8, 11, 18, 80-89).
@@ -123,88 +118,55 @@ interface TransactionHistoryProps {
 const TransactionHistory: React.FC<TransactionHistoryProps> = ({ transactions }) => {
   if (!transactions.length) return null;
 
-  // Group transactions by year for visual separation
-  const yearGroups: { year: string; items: Transaction[] }[] = [];
-  let currentYear = '';
-  for (const txn of transactions) {
-    const yr = formatYear(txn.date);
-    if (yr !== currentYear) {
-      yearGroups.push({ year: yr, items: [] });
-      currentYear = yr;
-    }
-    yearGroups[yearGroups.length - 1].items.push(txn);
-  }
-
   return (
-    <div className="divide-y divide-hairline border border-hairline bg-white">
-      {yearGroups.map((group) => (
-        <div key={group.year}>
-          {/* Editorial year strip */}
-          <div className="px-3.5 py-1.5 bg-paper border-b border-hairline flex items-center justify-between">
-            <span className="text-[11px] font-mono font-bold text-slate-600 uppercase tracking-wider">
-              {group.year}
-            </span>
-            <span className="text-[10px] font-mono text-slate-400">
-              {group.items.length} {group.items.length === 1 ? 'entry' : 'entries'}
-            </span>
+    <div className="divide-y divide-slate-200/75 border-t border-slate-200/80 bg-white">
+      {transactions.map((txn) => {
+        const cfg = TYPE_CONFIG[txn.typeCode] ?? DEFAULT_TYPE;
+        return (
+          <div
+            key={txn.id}
+            className="py-2 transition-colors hover:bg-slate-50/70 grid grid-cols-1 sm:grid-cols-[96px_1fr] gap-x-4 gap-y-0.5 items-baseline"
+          >
+            <div className="flex items-center gap-2 sm:block">
+              <span className="text-[11px] text-slate-500 tabular-nums whitespace-nowrap">
+                {formatDate(txn.date)}
+              </span>
+              <span className={`sm:hidden text-[9.5px] uppercase tracking-wider font-semibold ${cfg.text}`}>
+                {cfg.label}
+              </span>
+            </div>
+
+            <div className="min-w-0">
+              <p className="text-[11px] md:text-[11.5px] text-slate-800 leading-snug">
+                <span className={`hidden sm:inline font-semibold mr-1.5 ${cfg.text}`}>
+                  {cfg.label}:
+                </span>
+                <DescriptionWithLinks
+                  description={txn.description}
+                  linkedPlayers={txn.linkedPlayers}
+                />
+                {(txn.fromTeam || txn.toTeam) && (
+                  <span className="inline-flex items-center gap-1 ml-2 text-[10.5px] text-slate-500 align-middle">
+                    {txn.fromTeam && (
+                      <span className="inline-flex items-center gap-0.5">
+                        <TeamLogo team={txn.fromTeam} size={12} />
+                        <span>{txn.fromTeam}</span>
+                      </span>
+                    )}
+                    {txn.fromTeam && txn.toTeam && <span className="text-slate-400">&rarr;</span>}
+                    {txn.toTeam && (
+                      <span className="inline-flex items-center gap-0.5">
+                        <TeamLogo team={txn.toTeam} size={12} />
+                        <span>{txn.toTeam}</span>
+                      </span>
+                    )}
+                  </span>
+                )}
+              </p>
+            </div>
           </div>
-
-          {/* Flat ledger rows */}
-          <div className="divide-y divide-hairline/70">
-            {group.items.map((txn, idx) => {
-              const cfg = TYPE_CONFIG[txn.typeCode] ?? DEFAULT_TYPE;
-
-              return (
-                <div
-                  key={txn.id}
-                  className={`px-3.5 py-2.5 transition-colors hover:bg-slate-100/70 ${
-                    idx % 2 === 0 ? 'bg-white' : 'bg-paper/60'
-                  }`}
-                >
-                  <div className="flex items-center gap-2 mb-1 flex-wrap">
-                    <span className={`text-[10px] font-mono uppercase tracking-wider px-1.5 py-px rounded-sm font-semibold ${cfg.bg} ${cfg.text}`}>
-                      {cfg.label}
-                    </span>
-
-                      {/* Date */}
-                      <span className="text-xs text-slate-500">{formatDate(txn.date)}</span>
-
-                      {/* Team flow arrow (for trades / moves) */}
-                      {(txn.fromTeam || txn.toTeam) && (
-                        <span className="inline-flex items-center gap-1.5 ml-auto text-xs font-mono text-slate-600">
-                          {txn.fromTeam && (
-                            <span className="inline-flex items-center gap-1 shrink-0">
-                              <TeamLogo team={txn.fromTeam} size={14} />
-                              <span>{txn.fromTeam}</span>
-                            </span>
-                          )}
-                          {txn.fromTeam && txn.toTeam && (
-                            <svg className="w-3.5 h-3.5 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                              <path strokeLinecap="round" strokeLinejoin="round" d="M13 7l5 5m0 0l-5 5m5-5H6" />
-                            </svg>
-                          )}
-                          {txn.toTeam && (
-                            <span className="inline-flex items-center gap-1 shrink-0">
-                              <TeamLogo team={txn.toTeam} size={14} />
-                              <span>{txn.toTeam}</span>
-                            </span>
-                          )}
-                        </span>
-                      )}
-                    </div>
-
-                  <p className="text-[13px] text-slate-700 leading-relaxed">
-                    <DescriptionWithLinks
-                      description={txn.description}
-                      linkedPlayers={txn.linkedPlayers}
-                    />
-                  </p>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      ))}
+        );
+      })}
     </div>
   );
 };

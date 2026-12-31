@@ -292,6 +292,7 @@ export interface PlayerPercentiles {
   offense_raw?: number | null;
   defense_pct?: number | null;
   defense_raw?: number | null;
+  defense_pos?: string | null;
   baserunning_pct?: number | null;
   baserunning_raw?: number | null;
   run_prevention_pct?: number | null;

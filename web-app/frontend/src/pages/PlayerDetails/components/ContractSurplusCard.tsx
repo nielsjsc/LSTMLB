@@ -134,22 +134,23 @@ const ContractSurplusCard: React.FC<ContractSurplusCardProps> = ({
   const prosAdjVal = prospectAdj ?? 0;
   const hasProspBlend = Math.abs(prosAdjVal) >= 50_000;
 
-  // Monte Carlo range bar math (inside collapsible Valuation Math drawer)
   const hasRange = tradeValueP10 != null && tradeValueP90 != null && tradeValueP90 > tradeValueP10 && tradeValue != null;
   const lo = hasRange ? Math.min(tradeValueP10!, tradeValue!, 0) : 0;
   const hi = hasRange ? Math.max(tradeValueP90!, tradeValue!, 0) : 1;
   const span = Math.max(hi - lo, 1_000_000);
   const toPct = (v: number) => Math.max(0, Math.min(100, ((v - lo) / span) * 100));
 
+  const showDiscCol = showMath && totals.hasBreakdown;
+
   return (
-    <div className="bg-white border border-slate-200/90 rounded-lg shadow-[0_1px_2px_rgba(15,23,42,0.04)] overflow-hidden">
-      {/* Card Header */}
-      <div className="px-3.5 py-2.5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-baseline gap-2">
-          <h2 className="text-[13px] font-bold uppercase tracking-wider text-slate-900">
-            Contract &amp; Surplus Value
+    <div className="bg-white">
+      {/* Unboxed Section Header */}
+      <div className="mb-2.5 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+        <div className="flex flex-wrap items-baseline gap-2">
+          <h2 className="text-[13px] font-bold text-slate-900 tracking-tight">
+            Contract &amp; Surplus
           </h2>
-          <span className="text-[11.5px] text-slate-500 tabular-nums">
+          <span className="text-[11px] text-slate-500 tabular-nums">
             {yrsCtrl} {yrsCtrl === 1 ? 'season' : 'seasons'}
             {faProbable ? ` · Proj. FA ${faProbable}` : ''}
             {faLatest && faProbable && faLatest > faProbable ? ` (Deal thru ${faLatest - 1})` : ''}
@@ -160,30 +161,34 @@ const ContractSurplusCard: React.FC<ContractSurplusCardProps> = ({
           type="button"
           onClick={() => setShowMath((v) => !v)}
           aria-expanded={showMath}
-          className="h-7 px-2.5 rounded-md border border-slate-300 bg-slate-50 hover:bg-slate-100 text-[11.5px] font-semibold text-slate-700 inline-flex items-center gap-1 transition-colors"
+          className="text-[11px] font-medium text-slate-600 hover:text-slate-900 hover:underline inline-flex items-center gap-1 transition-colors"
         >
           <span>Valuation Math &amp; Risk Range</span>
-          <span className="text-[10px] text-slate-500">{showMath ? '▴' : '▾'}</span>
+          <span className="text-[10px] text-slate-400">{showMath ? '▴' : '▾'}</span>
         </button>
       </div>
 
-      {/* Ruthless 6-Column Default Table (Fits 100% on 390px with ZERO horizontal scroll) */}
+      {/* Natural Compact Width Table (Fits 100% on 390px with ZERO horizontal scroll) */}
       <div className="w-full overflow-x-auto">
-        <table className="w-full border-separate border-spacing-0 text-[12px] text-slate-900 tabular-nums">
+        <table
+          className={`w-full md:w-auto ${
+            showDiscCol ? 'md:min-w-[560px] md:max-w-[660px]' : 'md:min-w-[500px] md:max-w-[580px]'
+          } border-separate border-spacing-0 text-[10.5px] md:text-[11px] leading-tight text-slate-900 tabular-nums`}
+        >
           <thead>
-            <tr className="bg-slate-800 text-[10.5px] uppercase tracking-wider text-slate-100">
-              <th className="px-2 md:px-3 py-2 text-left font-semibold whitespace-nowrap">Year</th>
-              <th className="px-1.5 md:px-3 py-2 text-left font-semibold whitespace-nowrap">Status</th>
-              <th className="px-1.5 md:px-3 py-2 text-right font-semibold whitespace-nowrap">WAR</th>
-              {showMath && totals.hasBreakdown && (
-                <th className="px-1.5 md:px-3 py-2 text-right font-semibold whitespace-nowrap">Disc/Risk</th>
+            <tr className="text-[9.5px] md:text-[10px] uppercase tracking-wider text-slate-500">
+              <th className="px-1.5 md:px-2.5 py-1.5 text-left font-semibold whitespace-nowrap border-b-[1.5px] border-slate-900">Year</th>
+              <th className="px-1.5 md:px-2.5 py-1.5 text-left font-semibold whitespace-nowrap border-b-[1.5px] border-slate-900">Status</th>
+              <th className="px-1.5 md:px-2.5 py-1.5 text-right font-semibold whitespace-nowrap border-b-[1.5px] border-slate-900 border-r border-slate-300/90">WAR</th>
+              {showDiscCol && (
+                <th className="px-1.5 md:px-2.5 py-1.5 text-right font-semibold whitespace-nowrap border-b-[1.5px] border-slate-900">Disc/Risk</th>
               )}
-              <th className="px-1.5 md:px-3 py-2 text-right font-semibold whitespace-nowrap">Prod $</th>
-              <th className="px-1.5 md:px-3 py-2 text-right font-semibold whitespace-nowrap">Sal $</th>
-              <th className="px-2 md:px-3 py-2 text-right font-semibold whitespace-nowrap">Surplus</th>
+              <th className="px-1.5 md:px-2.5 py-1.5 text-right font-semibold whitespace-nowrap border-b-[1.5px] border-slate-900">Prod $</th>
+              <th className="px-1.5 md:px-2.5 py-1.5 text-right font-semibold whitespace-nowrap border-b-[1.5px] border-slate-900">Sal $</th>
+              <th className="px-1.5 md:px-2.5 py-1.5 text-right font-semibold whitespace-nowrap border-b-[1.5px] border-slate-900">Surplus</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-slate-200/80">
+          <tbody>
             {primaryRows.map((row, idx) => {
               const rowWar = (row.hitting?.war_bat ?? 0) + (row.pitching?.war_pit ?? 0);
               const v = row.value;
@@ -195,31 +200,31 @@ const ContractSurplusCard: React.FC<ContractSurplusCardProps> = ({
               return (
                 <tr
                   key={row.year}
-                  className={`${idx % 2 === 1 ? 'bg-slate-50/70' : 'bg-white'} hover:bg-blue-50/40 transition-colors`}
+                  className={`${idx % 2 === 1 ? 'bg-slate-50/50' : 'bg-white'} hover:bg-blue-50/40 transition-colors`}
                 >
-                  <td className="px-2 md:px-3 py-1.5 font-semibold text-slate-900 whitespace-nowrap">
+                  <td className="px-1.5 md:px-2.5 py-[3.5px] font-semibold text-slate-900 whitespace-nowrap border-b border-slate-200/75">
                     {row.year}
                   </td>
-                  <td className="px-1.5 md:px-3 py-1.5 text-slate-700 whitespace-nowrap">
+                  <td className="px-1.5 md:px-2.5 py-[3.5px] text-slate-700 whitespace-nowrap border-b border-slate-200/75">
                     <span className="md:hidden">{shortMobileStatus(row.status)}</span>
                     <span className="hidden md:inline">{row.status || '—'}</span>
                   </td>
-                  <td className="px-1.5 md:px-3 py-1.5 text-right font-semibold text-slate-900 whitespace-nowrap">
+                  <td className="px-1.5 md:px-2.5 py-[3.5px] text-right font-semibold text-slate-900 whitespace-nowrap border-b border-slate-200/75 border-r border-slate-300/90">
                     {rowWar.toFixed(1)}
                   </td>
-                  {showMath && totals.hasBreakdown && (
-                    <td className="px-1.5 md:px-3 py-1.5 text-right text-slate-600 whitespace-nowrap">
+                  {showDiscCol && (
+                    <td className="px-1.5 md:px-2.5 py-[3.5px] text-right text-slate-600 whitespace-nowrap border-b border-slate-200/75">
                       {Math.abs(pvAndRisk) >= 50_000 ? fmtDollar(pvAndRisk, true) : '—'}
                     </td>
                   )}
-                  <td className="px-1.5 md:px-3 py-1.5 text-right text-slate-900 whitespace-nowrap">
+                  <td className="px-1.5 md:px-2.5 py-[3.5px] text-right text-slate-900 whitespace-nowrap border-b border-slate-200/75">
                     {fmtDollar(v?.production_value)}
                   </td>
-                  <td className="px-1.5 md:px-3 py-1.5 text-right text-slate-900 whitespace-nowrap">
+                  <td className="px-1.5 md:px-2.5 py-[3.5px] text-right text-slate-900 whitespace-nowrap border-b border-slate-200/75">
                     {fmtDollar(v?.salary_cost)}
                   </td>
                   <td
-                    className={`px-2 md:px-3 py-1.5 text-right font-semibold whitespace-nowrap ${
+                    className={`px-1.5 md:px-2.5 py-[3.5px] text-right font-semibold whitespace-nowrap border-b border-slate-200/75 ${
                       surp >= 0 ? 'text-emerald-700' : 'text-red-600'
                     }`}
                   >
@@ -229,17 +234,17 @@ const ContractSurplusCard: React.FC<ContractSurplusCardProps> = ({
               );
             })}
             {tailRows.length > 0 && Math.abs(totals.tailSurp) >= 50_000 && (
-              <tr className="bg-amber-50/50 text-slate-700">
-                <td colSpan={2} className="px-2 md:px-3 py-1.5 text-[11px] font-medium whitespace-nowrap">
+              <tr className="bg-amber-50/40 text-slate-700">
+                <td colSpan={2} className="px-1.5 md:px-2.5 py-[3.5px] text-[10.5px] font-medium whitespace-nowrap border-b border-slate-200/75">
                   Option Tail ({tailRows[0].year}
                   {tailRows.length > 1 ? `–${tailRows[tailRows.length - 1].year}` : ''})
                 </td>
-                <td className="px-1.5 md:px-3 py-1.5 text-right">—</td>
-                {showMath && totals.hasBreakdown && <td className="px-1.5 md:px-3 py-1.5 text-right">—</td>}
-                <td className="px-1.5 md:px-3 py-1.5 text-right">{fmtDollar(totals.tailProd)}</td>
-                <td className="px-1.5 md:px-3 py-1.5 text-right">{fmtDollar(totals.tailSal)}</td>
+                <td className="px-1.5 md:px-2.5 py-[3.5px] text-right border-b border-slate-200/75 border-r border-slate-300/90">—</td>
+                {showDiscCol && <td className="px-1.5 md:px-2.5 py-[3.5px] text-right border-b border-slate-200/75">—</td>}
+                <td className="px-1.5 md:px-2.5 py-[3.5px] text-right border-b border-slate-200/75">{fmtDollar(totals.tailProd)}</td>
+                <td className="px-1.5 md:px-2.5 py-[3.5px] text-right border-b border-slate-200/75">{fmtDollar(totals.tailSal)}</td>
                 <td
-                  className={`px-2 md:px-3 py-1.5 text-right font-semibold ${
+                  className={`px-1.5 md:px-2.5 py-[3.5px] text-right font-semibold border-b border-slate-200/75 ${
                     totals.tailSurp >= 0 ? 'text-emerald-700' : 'text-red-600'
                   }`}
                 >
@@ -249,26 +254,26 @@ const ContractSurplusCard: React.FC<ContractSurplusCardProps> = ({
             )}
           </tbody>
           <tfoot>
-            <tr className="bg-slate-100 border-t-2 border-slate-300 font-semibold text-slate-900">
-              <td colSpan={2} className="px-2 md:px-3 py-2 text-[11px] uppercase tracking-wider text-slate-800 whitespace-nowrap">
+            <tr className="bg-slate-100/90 font-semibold text-slate-900">
+              <td colSpan={2} className="px-1.5 md:px-2.5 py-1.5 text-[10px] uppercase tracking-wider text-slate-800 whitespace-nowrap border-t border-b border-slate-400/80">
                 Control Total ({yrsCtrl}y)
               </td>
-              <td className="px-1.5 md:px-3 py-2 text-right font-bold whitespace-nowrap">
+              <td className="px-1.5 md:px-2.5 py-1.5 text-right font-bold whitespace-nowrap border-t border-b border-slate-400/80 border-r border-slate-300/90">
                 {totals.war.toFixed(1)}
               </td>
-              {showMath && totals.hasBreakdown && (
-                <td className="px-1.5 md:px-3 py-2 text-right text-slate-700 whitespace-nowrap">
+              {showDiscCol && (
+                <td className="px-1.5 md:px-2.5 py-1.5 text-right text-slate-700 whitespace-nowrap border-t border-b border-slate-400/80">
                   {fmtDollar(totals.discRisk, true)}
                 </td>
               )}
-              <td className="px-1.5 md:px-3 py-2 text-right whitespace-nowrap">
+              <td className="px-1.5 md:px-2.5 py-1.5 text-right whitespace-nowrap border-t border-b border-slate-400/80">
                 {fmtDollar(totals.totalEffProd)}
               </td>
-              <td className="px-1.5 md:px-3 py-2 text-right whitespace-nowrap">
+              <td className="px-1.5 md:px-2.5 py-1.5 text-right whitespace-nowrap border-t border-b border-slate-400/80">
                 {fmtDollar(totals.totalEffSal)}
               </td>
               <td
-                className={`px-2 md:px-3 py-2 text-right font-bold whitespace-nowrap ${
+                className={`px-1.5 md:px-2.5 py-1.5 text-right font-bold whitespace-nowrap border-t border-b border-slate-400/80 ${
                   totals.totalSurp >= 0 ? 'text-emerald-700' : 'text-red-600'
                 }`}
               >
@@ -279,16 +284,16 @@ const ContractSurplusCard: React.FC<ContractSurplusCardProps> = ({
         </table>
       </div>
 
-      {/* Progressive Disclosure Drawer: Monte Carlo P10/P50/P90 + Value Bridge */}
+      {/* Unboxed Collapsible Valuation Math & Risk Range Drawer */}
       {showMath && (
-        <div className="px-3.5 py-3 bg-slate-50 border-t border-slate-200 grid grid-cols-1 md:grid-cols-12 gap-4 items-center text-[12px] tabular-nums">
+        <div className="mt-3 pt-3 border-t border-slate-200 max-w-[660px] grid grid-cols-1 md:grid-cols-12 gap-4 items-center text-[11px] tabular-nums">
           {hasRange && (
             <div className="md:col-span-7">
-              <div className="text-[10.5px] font-bold uppercase tracking-wider text-slate-600 mb-1.5">
+              <div className="text-[9.5px] font-semibold uppercase tracking-wider text-slate-500 mb-1.5">
                 Monte Carlo Outcome Range (P10 – P90)
               </div>
-              <div className="relative h-5 flex items-center">
-                <div className="w-full h-2 rounded-full bg-slate-200 relative overflow-hidden">
+              <div className="relative h-4 flex items-center">
+                <div className="w-full h-[5px] rounded-full bg-slate-200 relative overflow-hidden">
                   <div
                     className="absolute top-0 bottom-0 bg-slate-500/70 rounded-full"
                     style={{
@@ -306,25 +311,25 @@ const ContractSurplusCard: React.FC<ContractSurplusCardProps> = ({
                 )}
                 <div
                   aria-hidden="true"
-                  className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-3 h-3 rounded-full bg-[#0F1E36] ring-2 ring-white shadow-sm"
+                  className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-2.5 h-2.5 rounded-full bg-slate-900 ring-2 ring-white"
                   style={{ left: `${toPct(tradeValue!)}%` }}
                 />
               </div>
-              <div className="mt-1 grid grid-cols-3 text-[11.5px]">
+              <div className="mt-1 grid grid-cols-3 text-[10.5px]">
                 <div>
-                  <span className="text-slate-500">P10: </span>
+                  <span className="text-slate-500">P10 </span>
                   <span className={`font-semibold ${tradeValueP10! >= 0 ? 'text-slate-800' : 'text-red-600'}`}>
                     {fmtDollar(tradeValueP10, true)}
                   </span>
                 </div>
                 <div className="text-center">
-                  <span className="text-slate-500">P50: </span>
+                  <span className="text-slate-500">P50 </span>
                   <span className="font-semibold text-slate-900">
                     {fmtDollar(tradeValueP50 ?? tradeValue, true)}
                   </span>
                 </div>
                 <div className="text-right">
-                  <span className="text-slate-500">P90: </span>
+                  <span className="text-slate-500">P90 </span>
                   <span className={`font-semibold ${tradeValueP90! >= 0 ? 'text-emerald-700' : 'text-red-600'}`}>
                     {fmtDollar(tradeValueP90, true)}
                   </span>
@@ -334,16 +339,16 @@ const ContractSurplusCard: React.FC<ContractSurplusCardProps> = ({
           )}
 
           <div className={`${hasRange ? 'md:col-span-5 md:border-l md:border-slate-200 md:pl-4' : 'md:col-span-12'} space-y-1`}>
-            <div className="flex justify-between text-slate-700">
+            <div className="flex justify-between text-slate-600">
               <span>Prod $ (PV &amp; risk adj.)</span>
               <span className="font-semibold text-slate-900">{fmtDollar(totals.totalEffProd)}</span>
             </div>
-            <div className="flex justify-between text-slate-700">
+            <div className="flex justify-between text-slate-600">
               <span>Remaining Salary Cost</span>
               <span className="font-semibold text-slate-900">&minus;{fmtDollar(totals.totalEffSal)}</span>
             </div>
             {hasProspBlend && (
-              <div className="flex justify-between text-slate-700">
+              <div className="flex justify-between text-slate-600">
                 <span>Prospect Value Blend</span>
                 <span className="font-semibold text-slate-900">{fmtDollar(prosAdjVal, true)}</span>
               </div>

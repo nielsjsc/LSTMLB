@@ -33,6 +33,7 @@ from app.models.prospect import Prospect
 from app.models.trade_value_history import TradeValueHistory
 from app.models.statcast_expected import StatcastExpected
 from app.models.spotrac_transaction import SpotracTransaction
+from app.models.fielding_stats import FieldingStats
 from app.config import CURRENT_YEAR, PROSPECT_DEFAULT_YEAR
 import pandas as pd
 import numpy as np
@@ -43,10 +44,19 @@ router = APIRouter()
 # ── Cached Savant-style Percentile Distributions (DB-version keyed) ───────
 _PCT_LOCK = threading.Lock()
 _PCT_DB_VER: str = ""
-_PCT_DISTS: Dict[str, List[float]] = {}
+_PCT_DISTS: Dict[str, Any] = {}
 
 
-def _get_percentile_distributions(db: Session) -> Dict[str, List[float]]:
+def _norm_fielding_pos(pos: Optional[str]) -> str:
+    p = (pos or "").strip().upper()
+    if p in ("SP/DH", "P/DH"):
+        return "DH"
+    if "/" in p:
+        p = p.split("/")[0].strip()
+    return p
+
+
+def _get_percentile_distributions(db: Session) -> Dict[str, Any]:
     """Build and cache sorted numeric arrays for 0–99 percentile lookups (<1ms)."""
     global _PCT_DB_VER, _PCT_DISTS
     db_ver = get_active_db_version()
@@ -82,8 +92,25 @@ def _get_percentile_distributions(db: Session) -> Dict[str, List[float]]:
             continue
         tv_vals.append(float(tv))
 
+    # Pure projected fielding runs keyed by (mlb_id, pos) for position-relative fielding percentiles
+    fld_rows = (
+        db.query(FieldingStats.mlb_id, FieldingStats.pos, FieldingStats.sc_total_runs)
+        .filter(
+            FieldingStats.season == y1_year,
+            FieldingStats.is_projection == True,  # noqa: E712
+            FieldingStats.sc_total_runs.isnot(None),
+        )
+        .all()
+    )
+    fld_lookup: Dict[Tuple[int, str], float] = {}
+    for mid, pos, runs in fld_rows:
+        if mid is not None and pos:
+            fld_lookup[(int(mid), pos.strip().upper())] = float(runs)
+
     y1_rows = (
         db.query(
+            Player.mlbam_id,
+            Player.position,
             Player.war_bat,
             Player.wrc_plus,
             Player.def_value,
@@ -102,13 +129,22 @@ def _get_percentile_distributions(db: Session) -> Dict[str, List[float]]:
     war_bat, wrc, def_v, bsr = [], [], [], []
     war_pit, fip, k_pit, bb_pit = [], [], [], []
     surplus_vals = []
+    fld_by_pos: Dict[str, List[float]] = {}
+    def_by_pos: Dict[str, List[float]] = {}
     for r in y1_rows:
         if r.war_bat is not None:
             war_bat.append(float(r.war_bat))
             if r.wrc_plus is not None:
                 wrc.append(float(r.wrc_plus))
+            pos = _norm_fielding_pos(r.position)
             if r.def_value is not None:
                 def_v.append(float(r.def_value))
+                if pos:
+                    def_by_pos.setdefault(pos, []).append(float(r.def_value))
+            if r.mlbam_id is not None and pos:
+                sc_runs = fld_lookup.get((int(r.mlbam_id), pos))
+                if sc_runs is not None:
+                    fld_by_pos.setdefault(pos, []).append(sc_runs)
             if r.bsr is not None:
                 bsr.append(float(r.bsr))
         if r.war_pit is not None:
@@ -133,6 +169,9 @@ def _get_percentile_distributions(db: Session) -> Dict[str, List[float]]:
         "k_pct_pit": sorted(k_pit),
         "bb_pct_pit": sorted(bb_pit),
         "surplus": sorted(surplus_vals),
+        "fld_by_pos": {k: sorted(v) for k, v in fld_by_pos.items()},
+        "def_by_pos": {k: sorted(v) for k, v in def_by_pos.items()},
+        "fld_lookup": fld_lookup,
     }
     with _PCT_LOCK:
         _PCT_DB_VER = db_ver
@@ -185,9 +224,22 @@ def _compute_player_percentiles(
             if y1_row.wrc_plus is not None:
                 out["offense_pct"] = _pct_rank(dists["wrc_plus"], y1_row.wrc_plus)
                 out["offense_raw"] = round(float(y1_row.wrc_plus), 1)
-            if y1_row.def_value is not None:
-                out["defense_pct"] = _pct_rank(dists["def_value"], y1_row.def_value)
+            pos = _norm_fielding_pos(y1_row.position)
+            sc_runs = (
+                dists["fld_lookup"].get((int(y1_row.mlbam_id), pos))
+                if (y1_row.mlbam_id is not None and pos)
+                else None
+            )
+            if sc_runs is not None and dists["fld_by_pos"].get(pos):
+                out["defense_pct"] = _pct_rank(dists["fld_by_pos"][pos], sc_runs)
+                out["defense_raw"] = round(float(sc_runs), 1)
+                out["defense_pos"] = pos
+            elif y1_row.def_value is not None:
+                pos_pool = dists["def_by_pos"].get(pos) if pos else None
+                out["defense_pct"] = _pct_rank(pos_pool or dists["def_value"], y1_row.def_value)
                 out["defense_raw"] = round(float(y1_row.def_value), 1)
+                if pos:
+                    out["defense_pos"] = pos
             if y1_row.bsr is not None:
                 out["baserunning_pct"] = _pct_rank(dists["bsr"], y1_row.bsr)
                 out["baserunning_raw"] = round(float(y1_row.bsr), 1)
