@@ -523,10 +523,12 @@ def run_valuation_pipeline(
 
     # ── Step 7: Vectorized Monte Carlo simulation & horizon metrics ──────────
     assembled = analyze_contract_options(assembled, current_year=CURRENT_YEAR)
+    snap_path = (OUTPUT_DIR / "player_valuation_inputs.json") if (is_ros and output_filename is None) else None
     assembled = calculate_trade_values(
         assembled,
         current_year=CURRENT_YEAR,
         apply_ros_fraction=is_ros,
+        save_snapshots_path=snap_path,
     )
     assembled = add_control_horizon_metrics(
         assembled,

@@ -1,15 +1,18 @@
+import json
 import sys
 import re
 import time
 import bisect
 import threading
+from collections import OrderedDict
 from datetime import date, datetime
 from pathlib import Path
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import JSONResponse
+from pydantic import BaseModel, Field
 from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
-from typing import Optional, Dict, Any, List, Tuple
+from typing import Optional, Dict, Any, List, Tuple, Literal
 import logging
 
 try:
@@ -34,6 +37,7 @@ from app.models.trade_value_history import TradeValueHistory
 from app.models.statcast_expected import StatcastExpected
 from app.models.spotrac_transaction import SpotracTransaction
 from app.models.fielding_stats import FieldingStats
+from app.models.player_valuation_input import PlayerValuationInput
 from app.config import CURRENT_YEAR, PROSPECT_DEFAULT_YEAR
 import pandas as pd
 import numpy as np
@@ -2125,3 +2129,90 @@ async def get_player_transactions(player_id: str, db: Session = Depends(get_db))
     results.sort(key=lambda x: x["date"], reverse=True)
 
     return JSONResponse(results)
+
+
+# ══════════════════════════════════════════════════════════════════════════
+# Exact-Parity Single-Player Revaluation Endpoints
+# ══════════════════════════════════════════════════════════════════════════
+
+_REVALUE_SNAP_LOCK = threading.Lock()
+_REVALUE_SNAP_CACHE: "OrderedDict[Tuple[str, int], Dict[str, Any]]" = OrderedDict()
+_REVALUE_SNAP_MAX = 256
+
+
+def _load_player_revalue_snapshot(mlbam_id: int, db: Session) -> Dict[str, Any]:
+    db_ver = get_active_db_version()
+    key = (db_ver, int(mlbam_id))
+    with _REVALUE_SNAP_LOCK:
+        cached = _REVALUE_SNAP_CACHE.get(key)
+        if cached is not None:
+            _REVALUE_SNAP_CACHE.move_to_end(key)
+            return cached
+
+    row = (
+        db.query(PlayerValuationInput)
+        .filter(PlayerValuationInput.mlbam_id == int(mlbam_id))
+        .first()
+    )
+    if row is None:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Revaluation snapshot not available for player {mlbam_id} (free agent, prospect-only, or historical).",
+        )
+    snap = json.loads(row.payload_json)
+    with _REVALUE_SNAP_LOCK:
+        _REVALUE_SNAP_CACHE[key] = snap
+        _REVALUE_SNAP_CACHE.move_to_end(key)
+        while len(_REVALUE_SNAP_CACHE) > _REVALUE_SNAP_MAX:
+            _REVALUE_SNAP_CACHE.popitem(last=False)
+    return snap
+
+
+class RevalueRequest(BaseModel):
+    mode: Optional[Literal["hitting", "pitching"]] = None
+    # Hitting overrides
+    woba: Optional[float] = Field(default=None, ge=0.180, le=0.520)
+    g_bat: Optional[float] = Field(default=None, ge=1.0, le=162.0)
+    pa: Optional[float] = Field(default=None, ge=1.0, le=750.0)
+    position: Optional[Literal["C", "SS", "CF", "2B", "3B", "RF", "LF", "1B", "DH"]] = None
+    fielding_runs: Optional[float] = Field(default=None, ge=-30.0, le=35.0)
+    bsr: Optional[float] = Field(default=None, ge=-15.0, le=15.0)
+    # Pitching overrides
+    fip: Optional[float] = Field(default=None, ge=1.50, le=7.50)
+    ip: Optional[float] = Field(default=None, ge=1.0, le=240.0)
+    role: Optional[Literal["SP", "RP"]] = None
+    gmli: Optional[float] = Field(default=None, ge=0.50, le=2.20)
+    # Contract & control overrides
+    years_control: Optional[int] = Field(default=None, ge=1, le=10)
+    contract_status: Optional[Literal["current", "signed", "arb"]] = None
+    annual_salary_m: Optional[float] = Field(default=None, ge=0.0, le=80.0)
+    yearly_salaries_m: Optional[Dict[int, float]] = None
+    yearly_statuses: Optional[Dict[int, str]] = None
+    yearly_wars: Optional[Dict[int, float]] = None
+
+
+@router.get("/{mlbam_id}/revalue-baseline")
+def get_player_revalue_baseline(mlbam_id: int, db: Session = Depends(get_db)):
+    """Return exact engine baseline inputs for the Revalue Player drawer."""
+    if str(_PROJECT_ROOT) not in sys.path:
+        sys.path.append(str(_PROJECT_ROOT))
+    from engine.valuation.revalue import get_revalue_baseline
+
+    snap = _load_player_revalue_snapshot(mlbam_id, db)
+    return get_revalue_baseline(snap)
+
+
+@router.post("/{mlbam_id}/revalue")
+def post_revalue_player(
+    mlbam_id: int,
+    payload: RevalueRequest,
+    db: Session = Depends(get_db),
+):
+    """Run exact production war_engine + Monte Carlo revaluation for a single player."""
+    if str(_PROJECT_ROOT) not in sys.path:
+        sys.path.append(str(_PROJECT_ROOT))
+    from engine.valuation.revalue import revalue_single_player
+
+    snap = _load_player_revalue_snapshot(mlbam_id, db)
+    overrides = payload.model_dump(exclude_none=True)
+    return revalue_single_player(snap, overrides)

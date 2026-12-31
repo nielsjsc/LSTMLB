@@ -35,6 +35,7 @@ export interface ContractSurplusCardProps {
   tradeValueP90?: number | null;
   prospectAdj?: number | null;
   projections: PlayerStats['projections'];
+  onRevalue?: () => void;
 }
 
 const ContractSurplusCard: React.FC<ContractSurplusCardProps> = ({
@@ -48,6 +49,7 @@ const ContractSurplusCard: React.FC<ContractSurplusCardProps> = ({
   tradeValueP90,
   prospectAdj,
   projections,
+  onRevalue,
 }) => {
   const [showMath, setShowMath] = useState(false);
 
@@ -184,15 +186,27 @@ const ContractSurplusCard: React.FC<ContractSurplusCardProps> = ({
           </span>
         </div>
 
-        <button
-          type="button"
-          onClick={() => setShowMath((v) => !v)}
-          aria-expanded={showMath}
-          className="text-[11px] font-medium text-slate-600 hover:text-slate-900 hover:underline inline-flex items-center gap-1 transition-colors"
-        >
-          <span>Valuation Math &amp; Risk Range</span>
-          <span className="text-[10px] text-slate-400">{showMath ? '▴' : '▾'}</span>
-        </button>
+        <div className="flex items-center gap-3">
+          {onRevalue && (
+            <button
+              type="button"
+              onClick={onRevalue}
+              data-umami-event="revalue-player-open"
+              className="text-[11px] font-semibold text-slate-800 hover:text-slate-950 hover:underline transition-colors"
+            >
+              Revalue &rarr;
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setShowMath((v) => !v)}
+            aria-expanded={showMath}
+            className="text-[11px] font-medium text-slate-600 hover:text-slate-900 hover:underline inline-flex items-center gap-1 transition-colors"
+          >
+            <span>Valuation Math &amp; Risk Range</span>
+            <span className="text-[10px] text-slate-400">{showMath ? '▴' : '▾'}</span>
+          </button>
+        </div>
       </div>
 
       {/* Natural Compact Width Table (Fits 100% on 390px with ZERO horizontal scroll) */}

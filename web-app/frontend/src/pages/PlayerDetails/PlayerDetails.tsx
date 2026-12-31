@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { Link, useParams, useNavigate } from 'react-router-dom';
+import { Link, useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   getPlayerDetails,
   getTradeValueHistory,
@@ -40,6 +40,7 @@ import { downloadCsv } from '../../utils/csvExport';
 import PlayerBanner from './components/PlayerBanner';
 import QuickLookStrip from './components/QuickLookStrip';
 import ContractSurplusCard from './components/ContractSurplusCard';
+import RevaluePlayerDrawer from './components/RevaluePlayerDrawer';
 
 // ─── Formatters ──────────────────────────────────────────────
 const fmt = {
@@ -291,6 +292,7 @@ const PlayerPageSkeleton = () => (
 // ─── Main Player Details Page ────────────────────────────────
 const PlayerDetails: React.FC = () => {
   const { playerId } = useParams<{ playerId: string }>();
+  const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const [player, setPlayer] = useState<PlayerStats | null>(null);
   const [loading, setLoading] = useState(true);
@@ -303,12 +305,14 @@ const PlayerDetails: React.FC = () => {
   const [teamSplits, setTeamSplits] = useState<MlbTeamSplitsResponse | null>(null);
   const [fieldingStats, setFieldingStats] = useState<FieldingStat[]>([]);
   const [compareOpen, setCompareOpen] = useState(false);
+  const [revalueOpen, setRevalueOpen] = useState(() => searchParams.get('revalue') === '1');
   const [activeSection, setActiveSection] = useState<string>('overview');
   const [twoWayChoice, setTwoWayChoice] = useState<'batting' | 'pitching' | null>(null);
 
   useEffect(() => {
     setActiveSection('overview');
     setTwoWayChoice(null);
+    setRevalueOpen(searchParams.get('revalue') === '1');
   }, [playerId]);
 
   useEffect(() => {
@@ -843,10 +847,20 @@ const PlayerDetails: React.FC = () => {
                   <Link
                     to={simHref}
                     data-umami-event="simulate-trade-from-player"
-                    className="block text-[11.5px] font-semibold text-emerald-700 hover:text-emerald-800 hover:underline py-0.5"
+                    className="block text-[11.5px] font-semibold text-slate-900 hover:text-slate-700 hover:underline py-0.5"
                   >
                     Simulate Trade &rarr;
                   </Link>
+                )}
+                {showContractBreakdown && !isFreeAgent && player.mlbam_id && (
+                  <button
+                    type="button"
+                    onClick={() => setRevalueOpen(true)}
+                    data-umami-event="revalue-player-open"
+                    className="block text-left text-[11.5px] font-semibold text-slate-900 hover:text-slate-700 hover:underline py-0.5"
+                  >
+                    Revalue Player
+                  </button>
                 )}
                 {!player.isProspectOnly && (
                   <button
@@ -894,6 +908,11 @@ const PlayerDetails: React.FC = () => {
                 latestProspectHist={latestProspectHist}
                 simHref={simHref}
                 canExportCsv={canExportCsv}
+                onRevalue={
+                  showContractBreakdown && !isFreeAgent && player.mlbam_id
+                    ? () => setRevalueOpen(true)
+                    : undefined
+                }
                 onCompare={() => {
                   trackEvent('player_tab_switch', { tab: 'compare' });
                   setCompareOpen(true);
@@ -1005,6 +1024,9 @@ const PlayerDetails: React.FC = () => {
                   tradeValueP90={v?.trade_value_p90}
                   prospectAdj={v?.tv_prospect_adj}
                   projections={player.projections}
+                  onRevalue={
+                    !isFreeAgent && player.mlbam_id ? () => setRevalueOpen(true) : undefined
+                  }
                 />
               </section>
             )}
@@ -1118,6 +1140,16 @@ const PlayerDetails: React.FC = () => {
 
       {compareOpen && (
         <PlayerCompareModal basePlayer={player} onClose={() => setCompareOpen(false)} />
+      )}
+      {showContractBreakdown && !isFreeAgent && player.mlbam_id && (
+        <RevaluePlayerDrawer
+          open={revalueOpen}
+          onClose={() => setRevalueOpen(false)}
+          mlbamId={player.mlbam_id}
+          playerName={player.name}
+          playerPosition={player.position}
+          initialSearchParams={searchParams}
+        />
       )}
     </div>
   );

@@ -67,6 +67,7 @@ export interface PlayerBannerProps {
   latestProspectHist?: ProspectDetailHistory;
   simHref: string | null;
   canExportCsv?: boolean;
+  onRevalue?: () => void;
   onCompare: () => void;
   onExportCsv?: () => void;
 }
@@ -87,6 +88,7 @@ const PlayerBanner: React.FC<PlayerBannerProps> = ({
   latestProspectHist,
   simHref,
   canExportCsv = false,
+  onRevalue,
   onCompare,
   onExportCsv,
 }) => {
@@ -223,16 +225,26 @@ const PlayerBanner: React.FC<PlayerBannerProps> = ({
       </div>
 
       {/* Mobile-only quiet inline action links (desktop uses left sidebar) */}
-      {!isHistorical && (simHref || !player.isProspectOnly || canExportCsv) && (
+      {!isHistorical && (simHref || onRevalue || !player.isProspectOnly || canExportCsv) && (
         <div className="lg:hidden mt-2.5 pt-2 border-t border-slate-200/80 flex items-center gap-3 text-[11px] font-medium text-slate-600">
           {simHref && (
             <Link
               to={simHref}
               data-umami-event="simulate-trade-from-player"
-              className="text-emerald-700 font-semibold hover:underline"
+              className="text-slate-900 font-semibold hover:underline"
             >
               Simulate &rarr;
             </Link>
+          )}
+          {onRevalue && (
+            <button
+              type="button"
+              onClick={onRevalue}
+              data-umami-event="revalue-player-open"
+              className="text-slate-900 font-semibold hover:underline"
+            >
+              Revalue
+            </button>
           )}
           {!player.isProspectOnly && (
             <button

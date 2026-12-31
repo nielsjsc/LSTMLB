@@ -60,6 +60,7 @@ from app.models.statcast_expected import StatcastExpected
 from app.models.spotrac_transaction import SpotracTransaction
 from app.models.fielding_stats import FieldingStats
 from app.models.mlb_team_split import MlbTeamSplit
+from app.models.player_valuation_input import PlayerValuationInput
 from app.config import CURRENT_YEAR, PROSPECT_YEARS, PROSPECT_DEFAULT_YEAR
 from app.database import SessionLocal, engine, Base
 
@@ -110,6 +111,8 @@ DATA_PATHS: Dict[str, Path] = {
     "fielding_projections": PROJECT_ROOT / "data" / "generated" / "value_by_year" / "fielding_projections_complete.csv",
     # ── Multi-team MLB splits ──────────────────────────────────────
     "mlb_team_splits": PROJECT_ROOT / "data" / "historic_mlb" / "mlb_team_split_stats.csv",
+    # ── Exact single-player revaluation snapshots ──────────────────
+    "player_valuation_inputs": PROJECT_ROOT / "data" / "generated" / "value_by_year" / "player_valuation_inputs.json",
 }
 
 
@@ -1638,8 +1641,28 @@ def init_db():
         )
 
         # ── 12. Multi-team MLB split stats ────────────────────────────────
-        logger.info("\n[12/12] Loading multi-team MLB split stats ...")
+        logger.info("\n[12/13] Loading multi-team MLB split stats ...")
         loader.load_mlb_team_splits(DATA_PATHS["mlb_team_splits"])
+
+        # ── 13. Exact per-player revaluation input snapshots ──────────────
+        logger.info("\n[13/13] Loading player valuation input snapshots ...")
+        snap_file = DATA_PATHS["player_valuation_inputs"]
+        if snap_file.exists():
+            import json as _snap_json
+            t_snap = time.perf_counter()
+            raw_snaps = _snap_json.loads(snap_file.read_text(encoding="utf-8"))
+            snap_records = [
+                {"mlbam_id": int(k), "payload_json": _snap_json.dumps(v, separators=(",", ":"))}
+                for k, v in raw_snaps.items()
+            ]
+            if snap_records:
+                db.bulk_insert_mappings(PlayerValuationInput, snap_records)
+                db.commit()
+            logger.info(
+                f"        {len(snap_records):,} valuation snapshots loaded — {time.perf_counter() - t_snap:.2f}s"
+            )
+        else:
+            logger.warning(f"  Skipped (file not found: {snap_file})")
 
         elapsed = time.perf_counter() - t_total
         logger.info(

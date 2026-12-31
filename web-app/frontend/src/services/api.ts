@@ -1649,3 +1649,141 @@ export interface HistoricalSearchResponse {
   players: HistoricalPlayerSummary[];
 }
 
+// ── Exact-Parity Single-Player Revaluation ────────────────────────────
+
+export interface RevalueBaseline {
+  mlbam_id: number;
+  team: string;
+  role: string;
+  position: string;
+  is_two_way: boolean;
+  default_mode: 'hitting' | 'pitching';
+  year1: number;
+  years_control: number;
+  has_signed_extension: boolean;
+  baseline_summary: {
+    trade_value?: number;
+    trade_value_p10?: number;
+    trade_value_p50?: number;
+    trade_value_p90?: number;
+    tv_prospect_adj?: number;
+  };
+  hitting: {
+    woba: number | null;
+    wrc_plus: number | null;
+    g_bat: number | null;
+    pa: number | null;
+    position: string;
+    fielding_runs: number;
+    bsr: number;
+    war_bat: number | null;
+  };
+  pitching: {
+    fip: number | null;
+    ip: number | null;
+    g_pit: number | null;
+    gs: number | null;
+    role: 'SP' | 'RP';
+    gmli: number;
+    war_pit: number | null;
+  };
+  yearly: Array<{
+    year: number;
+    age: number;
+    status: string;
+    status_code: number;
+    war: number;
+    salary_m: number;
+  }>;
+}
+
+export interface RevaluePayload {
+  mode?: 'hitting' | 'pitching';
+  woba?: number;
+  g_bat?: number;
+  pa?: number;
+  position?: string;
+  fielding_runs?: number;
+  bsr?: number;
+  fip?: number;
+  ip?: number;
+  role?: 'SP' | 'RP';
+  gmli?: number;
+  years_control?: number;
+  contract_status?: 'current' | 'signed' | 'arb';
+  annual_salary_m?: number;
+  yearly_salaries_m?: Record<number, number>;
+  yearly_statuses?: Record<number, string>;
+  yearly_wars?: Record<number, number>;
+}
+
+export interface RevalueYearRow {
+  year: number;
+  age: number;
+  status: string;
+  status_code: number;
+  war: number;
+  nominal_prod: number;
+  nominal_sal: number;
+  nominal_surplus: number;
+  pv_prod: number;
+  pv_sal: number;
+  pv_surplus: number;
+  alive_prob: number;
+  salary_is_projected: boolean;
+}
+
+export interface RevalueResult {
+  mlbam_id: number;
+  baseline_trade_value: number;
+  custom_trade_value: number;
+  delta_trade_value: number;
+  baseline_p10: number;
+  baseline_p50: number;
+  baseline_p90: number;
+  custom_p10: number;
+  custom_p50: number;
+  custom_p90: number;
+  baseline_year1_war: number;
+  custom_year1_war: number;
+  year1_wrc_plus: number | null;
+  total_war: number;
+  total_nominal_prod: number;
+  total_nominal_sal: number;
+  total_nominal_surplus: number;
+  pv_risk_adj: number;
+  prospect_adj: number;
+  rows: RevalueYearRow[];
+}
+
+export const getPlayerRevalueBaseline = async (
+  mlbamId: number,
+  signal?: AbortSignal
+): Promise<RevalueBaseline> => {
+  const response = await fetch(`${API_BASE}/players/${mlbamId}/revalue-baseline`, {
+    headers: createApiHeaders(),
+    signal,
+  });
+  if (!response.ok) {
+    throw new Error('Revaluation baseline unavailable for this player');
+  }
+  return response.json();
+};
+
+export const revaluePlayer = async (
+  mlbamId: number,
+  payload: RevaluePayload,
+  signal?: AbortSignal
+): Promise<RevalueResult> => {
+  const response = await fetch(`${API_BASE}/players/${mlbamId}/revalue`, {
+    method: 'POST',
+    headers: createApiHeaders(),
+    body: JSON.stringify(payload),
+    signal,
+  });
+  if (!response.ok) {
+    throw new Error('Revaluation failed');
+  }
+  return response.json();
+};
+
