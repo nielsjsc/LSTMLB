@@ -1,0 +1,10 @@
+import { API_BASE } from '../config';
+
+/**
+ * Returns the self-hosted (or CDN-hosted via VITE_PHOTO_BASE_URL) 180x180 WebP headshot URL
+ * for a player's MLBAM ID.
+ */
+export function getPlayerPhotoUrl(mlbamId: number): string {
+  const base = (import.meta.env.VITE_PHOTO_BASE_URL || `${API_BASE}/headshots`).replace(/\/+$/, '');
+  return `${base}/${mlbamId}.webp`;
+}

@@ -292,6 +292,18 @@ class TestFiltersAndCsvExport(unittest.TestCase):
         mp = made.get("percentiles") or {}
         self.assertGreaterEqual(mp.get("trade_value_pct", 0), 90)
 
+    def test_headshot_route_serves_webp_and_404(self):
+        from fastapi import HTTPException
+        from app.main import get_player_headshot
+
+        res = get_player_headshot(664034)
+        self.assertEqual(res.media_type, "image/webp")
+        self.assertIn("max-age=2592000", res.headers.get("cache-control", ""))
+
+        with self.assertRaises(HTTPException) as ctx:
+            get_player_headshot(999999999)
+        self.assertEqual(ctx.exception.status_code, 404)
+
 
 if __name__ == "__main__":
     unittest.main()

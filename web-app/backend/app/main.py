@@ -14,7 +14,7 @@ from pathlib import Path
 from datetime import datetime
 from typing import Dict, Any
 from starlette.middleware.base import BaseHTTPMiddleware
-from starlette.responses import Response, JSONResponse
+from starlette.responses import Response, JSONResponse, FileResponse
 
 # Add backend to path
 backend_dir = Path(__file__).resolve().parent.parent
@@ -269,6 +269,21 @@ app.include_router(trades.router, prefix="/trades", tags=["trades"], dependencie
 app.include_router(projections.router, prefix="/projections", tags=["projections"], dependencies=[Depends(require_api_key)])
 app.include_router(historical.router, prefix="/historical", tags=["historical"], dependencies=[Depends(require_api_key)])
 app.include_router(admin.router, prefix="/admin", tags=["admin"])
+
+HEADSHOTS_DIR = backend_dir / "data" / "headshots"
+
+
+@app.get("/headshots/{mlbam_id}.webp", tags=["players"])
+def get_player_headshot(mlbam_id: int):
+    """Serve locally cached 180x180 WebP player headshot (strict int ID, zero path traversal)."""
+    photo_path = HEADSHOTS_DIR / f"{mlbam_id}.webp"
+    if not photo_path.is_file():
+        raise HTTPException(status_code=404, detail="Headshot not found")
+    return FileResponse(
+        path=str(photo_path),
+        media_type="image/webp",
+        headers={"Cache-Control": "public, max-age=2592000"},
+    )
 
 
 @app.get("/api/past-trades/featured-daily", tags=["trades"])

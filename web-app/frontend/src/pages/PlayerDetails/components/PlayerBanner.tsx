@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { teamDivisions } from '../../../config/teams';
 import { PlayerStats, ProspectDetailHistory } from '../../../services/api';
+import { getPlayerPhotoUrl } from '../../../utils/playerPhoto';
 
 const fmtDollar = (v: number | null | undefined, signed = false) => {
   if (v == null || isNaN(v)) return '—';
@@ -39,7 +40,7 @@ const BannerHeadshot: React.FC<{
 
   return (
     <img
-      src={`https://img.mlbstatic.com/mlb-photos/image/upload/d_people:generic:headshot:67:current.png/w_213,q_auto:best/v1/people/${mlbId}/headshot/67/current`}
+      src={getPlayerPhotoUrl(mlbId)}
       alt={name}
       onError={() => setFailed(true)}
       className="w-12 h-12 md:w-[60px] md:h-[60px] rounded-md object-cover object-top bg-slate-100 border border-slate-200/80 shrink-0"
