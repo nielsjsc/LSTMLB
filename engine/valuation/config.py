@@ -331,7 +331,7 @@ class MarketValuation:
     BASE_YEAR = 2026
     INFLATION_RATE = 0.04
     DISCOUNT_RATE = 0.085                # Annual time-preference + contention-window discount (4.33% real vs 4.0% inflation)
-    GUARANTEED_SALARY_DISCOUNT_RATE = 0.070  # Risk-free / MLB CBT deferral rate for guaranteed cash obligations (1.5% risk spread)
+    GUARANTEED_SALARY_DISCOUNT_RATE = 0.050  # Risk-free / MLB CBT deferral rate for guaranteed cash obligations (3.5% risk spread)
 
     # Sag-free base linear $/excess-WAR rates (2026$, calibrated to 2023-2026 FA market)
     RATE_BATTER = 6_400_000.0

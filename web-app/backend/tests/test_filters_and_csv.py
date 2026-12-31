@@ -274,7 +274,7 @@ class TestFiltersAndCsvExport(unittest.TestCase):
         self.assertGreater(fp.get("defense_raw", -99), 0)
         fr_2027 = next(p for p in france["projections"] if p["year"] == 2027)
         self.assertFalse(fr_2027["value"]["salary_is_projected"])
-        self.assertAlmostEqual(fr_2027["value"]["raw_salary_cost"], 7_500_000, delta=1000)
+        self.assertAlmostEqual(fr_2027["value"]["raw_salary_cost"], 5_000_000, delta=1000)
 
         # Star pitcher (Paul Skenes 694973): qualified SP pool + unsettled Arb-1 salary_is_projected=True
         skenes = get_player_details(694973, db=self.db)

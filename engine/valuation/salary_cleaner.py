@@ -348,11 +348,15 @@ def clean_salary_data(df: pd.DataFrame) -> pd.DataFrame:
         & (cleaned["_luxury_tax"] > 0)
     ].copy()
     incomplete_base_ids: set = set()
+    implicit_deferred_ids: set = set()
     if not _fut_ltax.empty:
         _fut_ltax["_eff"] = _fut_ltax[["_payroll_annual", "_cash_annual"]].max(axis=1).fillna(0.0)
+        _fut_ltax["_cash_fill"] = _fut_ltax["_cash_annual"].fillna(_fut_ltax["_payroll_annual"]).fillna(0.0)
         _grp_lt = _fut_ltax.groupby("spotrac_id").agg(
             lux_sum=("_luxury_tax", "sum"),
             eff_sum=("_eff", "sum"),
+            cash_sum=("_cash_fill", "sum"),
+            has_cash_cnt=("_cash_annual", lambda s: int(s.notna().sum())),
         )
         incomplete_base_ids = set(
             _grp_lt[
@@ -360,20 +364,44 @@ def clean_salary_data(df: pd.DataFrame) -> pd.DataFrame:
                 & ((_grp_lt["lux_sum"] - _grp_lt["eff_sum"]) >= 3_000_000.0)
             ].index
         )
+        # Detect deferred-money deals whose post-FA payout rows were omitted from the CSV
+        # (e.g. Snell $12.8M cash vs $31.3M ltax, Will Smith $4.5M vs $12.2M, Edman $6M vs $13M):
+        # cash_annual is systematically < 70% of luxury_tax while payroll_annual reflects CBT/base.
+        implicit_deferred_ids = set(
+            _grp_lt[
+                (_grp_lt["has_cash_cnt"] > 0)
+                & (_grp_lt["cash_sum"] < _grp_lt["lux_sum"] * 0.70)
+                & ((_grp_lt["lux_sum"] - _grp_lt["cash_sum"]) >= 3_000_000.0)
+            ].index
+        )
         if incomplete_base_ids:
             logger.info(
                 "Using CBA luxury_tax AAV for %d contracts with incomplete Spotrac base salaries",
                 len(incomplete_base_ids),
             )
+        if implicit_deferred_ids - deferred_spotrac_ids:
+            logger.info(
+                "Detected %d additional deferred-money contracts via cash << luxury_tax (using CBA luxury_tax escrow)",
+                len(implicit_deferred_ids - deferred_spotrac_ids),
+            )
 
     # ── Compute CBA-accurate annual Payroll obligation ───────────────────────
-    use_ltax_contract = cleaned["spotrac_id"].isin(deferred_spotrac_ids | incomplete_base_ids)
+    use_ltax_contract = cleaned["spotrac_id"].isin(
+        deferred_spotrac_ids | incomplete_base_ids | implicit_deferred_ids
+    )
     is_option_row = _is_opt_check
 
-    # Standard contracts + explicit option exercise rows: actual remaining cash -> payroll -> ltax
+    # Standard active contracts: actual remaining cash -> payroll -> ltax
     standard_obligation = (
         cleaned["_cash_annual"]
         .fillna(cleaned["_payroll_annual"])
+        .fillna(cleaned["_luxury_tax"])
+    )
+    # Option rows (Club/Player/Mutual/Vesting): Spotrac puts option exercise salary in
+    # payroll_annual and puts the declined-option buyout in cash_annual (e.g. Carroll $28M vs $5M).
+    option_obligation = (
+        cleaned["_payroll_annual"]
+        .fillna(cleaned["_cash_annual"])
         .fillna(cleaned["_luxury_tax"])
     )
     # Post-FA deferred contracts & incomplete-base-salary deals: CBA AAV = luxury_tax
@@ -384,9 +412,9 @@ def clean_salary_data(df: pd.DataFrame) -> pd.DataFrame:
     )
 
     cleaned["Payroll"] = np.where(
-        use_ltax_contract & ~is_option_row,
-        deferred_obligation,
-        standard_obligation,
+        is_option_row,
+        option_obligation,
+        np.where(use_ltax_contract, deferred_obligation, standard_obligation),
     )
     # Ensure pure FA marker rows never carry salary
     cleaned.loc[cleaned["Status"].map(_has_fa_status), "Payroll"] = np.nan
