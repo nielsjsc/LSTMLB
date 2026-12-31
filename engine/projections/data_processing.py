@@ -1,4 +1,5 @@
 # Data processing and preprocessing functions
+from __future__ import annotations
 
 # Core libraries
 import os
