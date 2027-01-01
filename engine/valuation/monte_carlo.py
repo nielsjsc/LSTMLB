@@ -1405,6 +1405,11 @@ def calculate_trade_values(
     # Per-(mlbam_id, Year) effective valuation & exact breakdown columns
     pid_grid = np.repeat(np.array(player_ids, dtype=int), T)
     yr_grid_flat = np.tile(years_grid, N)
+    _contractual_sal_mask = (
+        (alive_prob > 1e-6)
+        | (np.abs(eff_sal) > 1.0)
+        | (np.isin(st_codes, [_ST_SIGNED, _ST_TEAM_OPT, _ST_PLAYER_OPT, _ST_MUTUAL_OPT]) & (fixed_sal > 0.0))
+    )
     yr_breakdown_df = pd.DataFrame({
         "mlbam_id": pid_grid,
         "Year": yr_grid_flat,
@@ -1412,7 +1417,7 @@ def calculate_trade_values(
         "_eff_sal": np.round(eff_sal.ravel(), 2),
         "_eff_surp": np.round(eff_surp.ravel(), 2),
         "_raw_prod": np.round(proj_nom_prod.ravel(), 2),
-        "_raw_sal": np.round(np.where((alive_prob > 1e-6) | (np.abs(eff_sal) > 1.0), fixed_sal, 0.0).ravel(), 2),
+        "_raw_sal": np.round(np.where(_contractual_sal_mask, fixed_sal, 0.0).ravel(), 2),
         "_dur_adj": np.round(durability_adj.ravel(), 2),
         "_var_opt_adj": np.round(variance_opt_adj.ravel(), 2),
         "_disc_adj": np.round(discount_adj.ravel(), 2),
@@ -3098,11 +3103,14 @@ def _run_mc_kernel(
     eff_prod = e_pv_prod + risk_adj
     eff_sal = e_pv_sal
     eff_surp = eff_prod - eff_sal
-    # Fold expected star upside & blended two-way pricing directly into Projected On-Field Value
-    # (e_nom_prod) so the breakdown reads cleanly: Projected Value -> Discounting -> Risk = Adj Value.
-    proj_nom_prod = e_nom_prod
+    # Export unconditional full-season nominal expected value in `proj_nom_prod` so every
+    # projected row reflects true on-field production dollars (not shrunk by option-decline
+    # probability), while `variance_opt_adj = e_nom_prod - proj_nom_prod` captures option/survival
+    # probability and preserves exact additive reconciliation:
+    #   proj_nom_prod + variance_opt_adj + discount_adj + risk_adj == eff_prod.
+    proj_nom_prod = prod_val.mean(axis=1)
     durability_adj = np.zeros_like(e_nom_prod)
-    variance_opt_adj = np.zeros_like(e_nom_prod)
+    variance_opt_adj = e_nom_prod - proj_nom_prod
     discount_adj = e_pv_prod - e_nom_prod
 
     tv_p10 = np.percentile(npv_surplus, 10, axis=1)

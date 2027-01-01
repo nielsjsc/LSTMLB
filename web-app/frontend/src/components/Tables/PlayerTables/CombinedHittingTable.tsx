@@ -204,20 +204,33 @@ const CombinedHittingTable: React.FC<CombinedHittingTableProps> = ({
     }
   };
 
-  const formattedData = data.map(row => ({
-    ...row,
-    team: row.team ?? '',
-    war_range_80:
-      row.value?.war_p10 != null && row.value?.war_p90 != null
-        ? `${row.value.war_p10.toFixed(1)}–${row.value.war_p90.toFixed(1)}`
-        : null,
-    proj_accuracy_prob: row.value?.proj_accuracy_prob ?? null,
-    production_value: row.value.production_value,
-    salary_cost: (row.value as any).raw_salary_cost ?? row.value.salary_cost,
-    annual_surplus: row.value.annual_surplus,
-    status: row.status,
-    ...row.hitting
-  })) as FormattedRow[];
+  const formattedData = data.map((row) => {
+    const isProjRow = Boolean(dividerYear && row.year >= dividerYear);
+    const nomProd = (row.value as any).raw_production_value ?? row.value.production_value;
+    const nomSal = (row.value as any).raw_salary_cost ?? row.value.salary_cost;
+    const displayProd = isProjRow ? nomProd : row.value.production_value;
+    const displaySal = isProjRow ? nomSal : ((row.value as any).raw_salary_cost ?? row.value.salary_cost);
+    const displaySurp =
+      isProjRow && displayProd != null && displaySal != null
+        ? displayProd - displaySal
+        : isProjRow && displaySal == null
+        ? null
+        : row.value.annual_surplus;
+    return {
+      ...row,
+      team: row.team ?? '',
+      war_range_80:
+        row.value?.war_p10 != null && row.value?.war_p90 != null
+          ? `${row.value.war_p10.toFixed(1)}–${row.value.war_p90.toFixed(1)}`
+          : null,
+      proj_accuracy_prob: row.value?.proj_accuracy_prob ?? null,
+      production_value: displayProd,
+      salary_cost: displaySal,
+      annual_surplus: displaySurp,
+      status: row.status,
+      ...row.hitting,
+    };
+  }) as FormattedRow[];
 
   const careerTotals = useMemo((): Record<string, any> | null => {
     if (formattedData.length === 0) return null;
@@ -693,6 +706,11 @@ const CombinedHittingTable: React.FC<CombinedHittingTableProps> = ({
         className="md:hidden pointer-events-none absolute top-0 right-0 bottom-0 w-4 bg-gradient-to-l from-white/95 to-transparent"
       />
       </div>
+      {dividerYear && (
+        <p className="pt-1.5 text-[10.5px] text-slate-500">
+          Projected Prod, Sal, and Surp are nominal full-season figures (Prod &minus; Sal = Surp). Headline Trade Value incorporates PV discounting, risk, and option probabilities in Contract &amp; Surplus below.
+        </p>
+      )}
     </div>
   );
 }

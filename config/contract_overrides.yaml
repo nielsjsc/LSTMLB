@@ -612,7 +612,7 @@ players:
         tier_top10_sal: 32500000
         tier_top5_sal: 35000000
         tier_2mvp_sal: 35000000
-        player_floor_sal: 20000000
+        player_floor_sal: 18000000
         player_max_sal: 25000000
 
   # NYM can void 2030 Opt-Out by raising 2030-39 salaries by +$4.0M/yr (+$40M total).
