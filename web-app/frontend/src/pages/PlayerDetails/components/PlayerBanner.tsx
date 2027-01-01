@@ -67,9 +67,12 @@ export interface PlayerBannerProps {
   latestProspectHist?: ProspectDetailHistory;
   simHref: string | null;
   canExportCsv?: boolean;
+  canExportCard?: boolean;
+  cardExportStatus?: 'idle' | 'busy' | 'downloaded';
   onRevalue?: () => void;
   onCompare: () => void;
   onExportCsv?: () => void;
+  onExportCard?: () => void;
 }
 
 const PlayerBanner: React.FC<PlayerBannerProps> = ({
@@ -88,9 +91,12 @@ const PlayerBanner: React.FC<PlayerBannerProps> = ({
   latestProspectHist,
   simHref,
   canExportCsv = false,
+  canExportCard = false,
+  cardExportStatus = 'idle',
   onRevalue,
   onCompare,
   onExportCsv,
+  onExportCard,
 }) => {
   const teamLower = team.toLowerCase();
   const hasTeamPage = !isHistorical && Boolean(teamDivisions[teamLower]);
@@ -254,6 +260,21 @@ const PlayerBanner: React.FC<PlayerBannerProps> = ({
               className="hover:text-slate-900 hover:underline"
             >
               Compare
+            </button>
+          )}
+          {canExportCard && onExportCard && (
+            <button
+              type="button"
+              onClick={onExportCard}
+              disabled={cardExportStatus === 'busy'}
+              data-testid="mobile-player-share-card-btn"
+              className="hover:text-slate-900 hover:underline disabled:opacity-50"
+            >
+              {cardExportStatus === 'busy'
+                ? 'Saving…'
+                : cardExportStatus === 'downloaded'
+                ? 'Saved PNG'
+                : 'Share PNG'}
             </button>
           )}
           {canExportCsv && onExportCsv && (

@@ -283,7 +283,10 @@ def get_player_headshot(mlbam_id: int):
     return FileResponse(
         path=str(photo_path),
         media_type="image/webp",
-        headers={"Cache-Control": "public, max-age=300, must-revalidate"},
+        headers={
+            "Cache-Control": "public, max-age=300, must-revalidate",
+            "Access-Control-Allow-Origin": "*",
+        },
     )
 
 

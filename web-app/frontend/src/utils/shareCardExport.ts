@@ -2,18 +2,69 @@ import { domToBlob } from 'modern-screenshot';
 
 export type ShareCardExportResult = 'copied' | 'downloaded' | 'shared' | 'failed';
 
+async function toDataUrl(url: string): Promise<string | null> {
+  try {
+    const res = await fetch(url, { mode: 'cors' });
+    if (!res.ok) return null;
+    const blob = await res.blob();
+    return await new Promise<string | null>((resolve) => {
+      const reader = new FileReader();
+      reader.onloadend = () => resolve(typeof reader.result === 'string' ? reader.result : null);
+      reader.onerror = () => resolve(null);
+      reader.readAsDataURL(blob);
+    });
+  } catch {
+    return null;
+  }
+}
+
 export async function captureNodeToPngBlob(node: HTMLElement, scale: number = 2): Promise<Blob> {
   if (document.fonts?.ready) {
     await document.fonts.ready;
   }
-  const blob = await domToBlob(node, {
-    scale,
-    backgroundColor: '#FFFFFF',
-  });
-  if (!blob) {
-    throw new Error('Failed to rasterize share card');
+  // Inline external <img> sources to data URLs so modern-screenshot never renders blank/broken boxes
+  const imgs = Array.from(node.querySelectorAll('img'));
+  const originals: Array<{ img: HTMLImageElement; src: string }> = [];
+  await Promise.all(
+    imgs.map(async (img) => {
+      const origSrc = img.getAttribute('src') || '';
+      if (origSrc && !origSrc.startsWith('data:')) {
+        const dataUrl = await toDataUrl(img.src);
+        if (dataUrl) {
+          originals.push({ img, src: origSrc });
+          img.setAttribute('src', dataUrl);
+        }
+      }
+      if (!img.complete) {
+        await new Promise<void>((resolve) => {
+          img.addEventListener('load', () => resolve(), { once: true });
+          img.addEventListener('error', () => resolve(), { once: true });
+          setTimeout(resolve, 2500);
+        });
+      }
+      if (typeof img.decode === 'function') {
+        try {
+          await img.decode();
+        } catch {
+          // Ignore decode errors on fallback images
+        }
+      }
+    })
+  );
+  try {
+    const blob = await domToBlob(node, {
+      scale,
+      backgroundColor: '#FFFFFF',
+    });
+    if (!blob) {
+      throw new Error('Failed to rasterize share card');
+    }
+    return blob;
+  } finally {
+    for (const { img, src } of originals) {
+      img.setAttribute('src', src);
+    }
   }
-  return blob;
 }
 
 export function triggerPngDownload(blob: Blob, filename: string): void {

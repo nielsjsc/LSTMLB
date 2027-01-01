@@ -193,12 +193,31 @@ def _get_percentile_distributions(db: Session) -> Dict[str, Any]:
     war_bat, wrc, def_v, bsr = [], [], [], []
     war_sp, fip_sp, k_sp, bb_sp = [], [], [], []
     war_rp, fip_rp, k_rp, bb_rp = [], [], [], []
+    war_all = []
     surplus_vals = []
     fld_by_pos: Dict[str, List[float]] = {}
     def_by_pos: Dict[str, List[float]] = {}
     for r in y1_rows:
+        is_qual_bat = r.war_bat is not None and (r.g_bat or 0) >= 100
+        ip_val = float(r.ip or 0.0)
+        gs_val = float(r.gs or 0.0)
+        is_qual_sp = r.war_pit is not None and (ip_val >= 100.0 or gs_val >= 18.0)
+        is_qual_rp = r.war_pit is not None and (not is_qual_sp) and (ip_val >= 40.0 and gs_val < 5.0)
+        is_two_way_row = (
+            r.war_bat is not None
+            and r.war_pit is not None
+            and (r.g_bat or 0) >= 50
+            and ip_val >= 30.0
+        )
+        if is_two_way_row:
+            war_all.append(float(r.war_bat) + float(r.war_pit))
+        elif is_qual_bat:
+            war_all.append(float(r.war_bat))
+        elif is_qual_sp or is_qual_rp:
+            war_all.append(float(r.war_pit))
+
         # Qualified projected hitters only (g_bat >= 100)
-        if r.war_bat is not None and (r.g_bat or 0) >= 100:
+        if is_qual_bat:
             war_bat.append(float(r.war_bat))
             if r.wrc_plus is not None:
                 wrc.append(float(r.wrc_plus))
@@ -214,30 +233,28 @@ def _get_percentile_distributions(db: Session) -> Dict[str, Any]:
             if r.bsr is not None:
                 bsr.append(float(r.bsr))
         # Role-split qualified projected pitchers (SP: ip >= 100 or gs >= 18; RP: ip >= 40 and gs < 5)
-        if r.war_pit is not None:
-            ip_val = float(r.ip or 0.0)
-            gs_val = float(r.gs or 0.0)
-            if ip_val >= 100.0 or gs_val >= 18.0:
-                war_sp.append(float(r.war_pit))
-                if r.fip is not None:
-                    fip_sp.append(float(r.fip))
-                if r.k_pct_pit is not None:
-                    k_sp.append(float(r.k_pct_pit))
-                if r.bb_pct_pit is not None:
-                    bb_sp.append(float(r.bb_pct_pit))
-            elif ip_val >= 40.0 and gs_val < 5.0:
-                war_rp.append(float(r.war_pit))
-                if r.fip is not None:
-                    fip_rp.append(float(r.fip))
-                if r.k_pct_pit is not None:
-                    k_rp.append(float(r.k_pct_pit))
-                if r.bb_pct_pit is not None:
-                    bb_rp.append(float(r.bb_pct_pit))
+        if is_qual_sp:
+            war_sp.append(float(r.war_pit))
+            if r.fip is not None:
+                fip_sp.append(float(r.fip))
+            if r.k_pct_pit is not None:
+                k_sp.append(float(r.k_pct_pit))
+            if r.bb_pct_pit is not None:
+                bb_sp.append(float(r.bb_pct_pit))
+        elif is_qual_rp:
+            war_rp.append(float(r.war_pit))
+            if r.fip is not None:
+                fip_rp.append(float(r.fip))
+            if r.k_pct_pit is not None:
+                k_rp.append(float(r.k_pct_pit))
+            if r.bb_pct_pit is not None:
+                bb_rp.append(float(r.bb_pct_pit))
         if r.annual_surplus is not None and (r.years_control or 0) > 0:
             surplus_vals.append(float(r.annual_surplus))
 
     dists = {
         "trade_value": sorted(tv_vals),
+        "war_all": sorted(war_all),
         "war_bat": sorted(war_bat),
         "wrc_plus": sorted(wrc),
         "def_value": sorted(def_v),
@@ -322,7 +339,33 @@ def _compute_player_percentiles(
         out["trade_value_raw"] = float(trade_value)
 
     if y1_row is not None:
-        if is_pitcher and y1_row.war_pit is not None:
+        is_two_way = (
+            y1_row.war_bat is not None
+            and y1_row.war_pit is not None
+            and float(y1_row.g_bat or 0.0) >= 50.0
+            and float(y1_row.ip or 0.0) >= 30.0
+        )
+        if is_two_way:
+            total_war = float(y1_row.war_bat) + float(y1_row.war_pit)
+            war_pct = _pct_rank(dists["war_all"], total_war)
+            out["is_two_way"] = True
+            out["pool_label"] = "Qual. MLB"
+            out["war_y1_pct"] = war_pct
+            out["war_y1_raw"] = round(total_war, 2)
+            out["war_pct"] = war_pct
+            out["war_val"] = round(total_war, 1)
+            if y1_row.wrc_plus is not None:
+                off_pct = _pct_rank_anchored(dists["wrc_plus"], y1_row.wrc_plus, anchor=100.0)
+                out["offense_pct"] = off_pct
+                out["offense_raw"] = round(float(y1_row.wrc_plus), 1)
+                out["offense_val"] = round(float(y1_row.wrc_plus), 1)
+            if y1_row.fip is not None:
+                fip_pct = _pct_rank(dists["fip_sp"], y1_row.fip, invert=True)
+                out["run_prevention_pct"] = fip_pct
+                out["run_prevention_raw"] = round(float(y1_row.fip), 2)
+                out["fip_pct"] = fip_pct
+                out["fip_val"] = round(float(y1_row.fip), 2)
+        elif is_pitcher and y1_row.war_pit is not None:
             role_str = (y1_row.player_role or y1_row.position or "").strip().upper()
             is_sp = (y1_row.gs or 0) >= 5 or role_str == "SP"
             suf = "sp" if is_sp else "rp"

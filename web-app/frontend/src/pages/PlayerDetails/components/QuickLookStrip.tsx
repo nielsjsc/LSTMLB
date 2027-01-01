@@ -5,6 +5,7 @@ import {
   PlayerStats,
   ProspectDetailHistory,
 } from '../../../services/api';
+import { getPercentileColor } from '../../../utils/percentileColor';
 
 const fmtDec = (v: number | null | undefined, d = 3, stripZero = false) => {
   if (v == null || isNaN(v)) return '—';
@@ -35,8 +36,7 @@ interface PercentileBarItem {
 
 const SavantBar: React.FC<PercentileBarItem> = ({ label, pct, rawText }) => {
   const clamped = Math.max(1, Math.min(99, Math.round(pct)));
-  const fillColor =
-    clamped >= 70 ? '#DC2626' : clamped >= 35 ? '#64748B' : '#2563EB';
+  const fillColor = getPercentileColor(clamped);
   const D = 16; // dot diameter in px (w-[16px] h-[16px])
   const t = (clamped - 1) / 98; // 0 at 1st, 0.5 at 50th, 1 at 99th
 
@@ -168,7 +168,16 @@ const QuickLookStrip: React.FC<QuickLookStripProps> = ({
     };
   })();
 
-  // Build 4 Savant-style percentile bars (position-relative Fielding for hitters)
+  const isTwoWay =
+    Boolean(percentiles?.is_two_way) ||
+    Boolean(
+      nextProj?.hitting &&
+        nextProj?.pitching &&
+        (nextProj.hitting.g_bat ?? 0) >= 50 &&
+        (nextProj.pitching.ip ?? 0) >= 30
+    );
+
+  // Build 4 Savant-style percentile bars (two-way combined, pitcher, or position-relative hitter)
   const bars: PercentileBarItem[] = [];
   if (percentiles) {
     if (percentiles.trade_value_pct != null && percentiles.trade_value_raw != null) {
@@ -178,44 +187,73 @@ const QuickLookStrip: React.FC<QuickLookStripProps> = ({
         rawText: fmtDollar(percentiles.trade_value_raw, true),
       });
     }
-    if (percentiles.war_y1_pct != null && percentiles.war_y1_raw != null) {
-      bars.push({
-        label: `${currentYear + 1} WAR`,
-        pct: percentiles.war_y1_pct,
-        rawText: percentiles.war_y1_raw.toFixed(1),
-      });
-    }
-    if (isPitcher) {
-      if (percentiles.run_prevention_pct != null && percentiles.run_prevention_raw != null) {
+    if (isTwoWay) {
+      const twWarPct = percentiles.war_pct ?? percentiles.war_y1_pct;
+      const twWarVal = percentiles.war_val ?? percentiles.war_y1_raw;
+      if (twWarPct != null && twWarVal != null) {
         bars.push({
-          label: `${currentYear + 1} FIP`,
-          pct: percentiles.run_prevention_pct,
-          rawText: percentiles.run_prevention_raw.toFixed(2),
+          label: `${currentYear + 1} Total WAR`,
+          pct: twWarPct,
+          rawText: twWarVal.toFixed(1),
         });
       }
-      if (percentiles.strikeout_pct != null && percentiles.strikeout_raw != null) {
-        bars.push({
-          label: `${currentYear + 1} K%`,
-          pct: percentiles.strikeout_pct,
-          rawText: fmtPct(percentiles.strikeout_raw),
-        });
-      }
-    } else {
-      if (percentiles.offense_pct != null && percentiles.offense_raw != null) {
+      const offVal = percentiles.offense_val ?? percentiles.offense_raw;
+      if (percentiles.offense_pct != null && offVal != null) {
         bars.push({
           label: `${currentYear + 1} wRC+`,
           pct: percentiles.offense_pct,
-          rawText: String(Math.round(percentiles.offense_raw)),
+          rawText: String(Math.round(offVal)),
         });
       }
-      if (percentiles.defense_pct != null && percentiles.defense_raw != null) {
-        const d = percentiles.defense_raw;
-        const posTag = percentiles.defense_pos ? ` (vs. Qual. ${percentiles.defense_pos})` : '';
+      const fipPct = percentiles.fip_pct ?? percentiles.run_prevention_pct;
+      const fipVal = percentiles.fip_val ?? percentiles.run_prevention_raw;
+      if (fipPct != null && fipVal != null) {
         bars.push({
-          label: `${currentYear + 1} Fielding${posTag}`,
-          pct: percentiles.defense_pct,
-          rawText: `${d > 0 ? '+' : ''}${d.toFixed(1)}`,
+          label: `${currentYear + 1} FIP`,
+          pct: fipPct,
+          rawText: fipVal.toFixed(2),
         });
+      }
+    } else {
+      if (percentiles.war_y1_pct != null && percentiles.war_y1_raw != null) {
+        bars.push({
+          label: `${currentYear + 1} WAR`,
+          pct: percentiles.war_y1_pct,
+          rawText: percentiles.war_y1_raw.toFixed(1),
+        });
+      }
+      if (isPitcher) {
+        if (percentiles.run_prevention_pct != null && percentiles.run_prevention_raw != null) {
+          bars.push({
+            label: `${currentYear + 1} FIP`,
+            pct: percentiles.run_prevention_pct,
+            rawText: percentiles.run_prevention_raw.toFixed(2),
+          });
+        }
+        if (percentiles.strikeout_pct != null && percentiles.strikeout_raw != null) {
+          bars.push({
+            label: `${currentYear + 1} K%`,
+            pct: percentiles.strikeout_pct,
+            rawText: fmtPct(percentiles.strikeout_raw),
+          });
+        }
+      } else {
+        if (percentiles.offense_pct != null && percentiles.offense_raw != null) {
+          bars.push({
+            label: `${currentYear + 1} wRC+`,
+            pct: percentiles.offense_pct,
+            rawText: String(Math.round(percentiles.offense_raw)),
+          });
+        }
+        if (percentiles.defense_pct != null && percentiles.defense_raw != null) {
+          const d = percentiles.defense_raw;
+          const posTag = percentiles.defense_pos ? ` (vs. Qual. ${percentiles.defense_pos})` : '';
+          bars.push({
+            label: `${currentYear + 1} Fielding${posTag}`,
+            pct: percentiles.defense_pct,
+            rawText: `${d > 0 ? '+' : ''}${d.toFixed(1)}`,
+          });
+        }
       }
     }
   }
@@ -300,15 +338,15 @@ const QuickLookStrip: React.FC<QuickLookStripProps> = ({
               <span>ETA <strong className="text-slate-900">{player.prospectData?.eta ?? '—'}</strong></span>
             </div>
           </div>
-        ) : !isPitcher ? (
-          /* MLB Hitter 3-Row Baseball Snapshot */
+        ) : !isPitcher || isTwoWay ? (
+          /* MLB Hitter (or Two-Way Primary Batting) 3-Row Baseball Snapshot */
           <div>
             <table className="w-full text-[10.5px] md:text-[11px] leading-tight tabular-nums border-collapse">
               <thead>
                 <tr className="text-[9.5px] md:text-[10px] uppercase tracking-wider text-slate-500 border-b-[1.5px] border-slate-900">
-                  <th className="px-1.5 py-1.5 text-left font-semibold">Season</th>
+                  <th className="px-1.5 py-1.5 text-left font-semibold">{isTwoWay ? 'Batting' : 'Season'}</th>
                   <th className="hidden min-[360px]:table-cell px-1.5 py-1.5 text-right font-semibold border-r border-slate-300/90">G</th>
-                  <th className="px-1.5 py-1.5 text-right font-semibold">WAR</th>
+                  <th className="px-1.5 py-1.5 text-right font-semibold">{isTwoWay ? 'Bat WAR' : 'WAR'}</th>
                   <th className="px-1.5 py-1.5 text-right font-semibold border-r border-slate-300/90">wRC+</th>
                   <th className="px-1.5 py-1.5 text-right font-semibold">AVG</th>
                   <th className="px-1.5 py-1.5 text-right font-semibold">OBP</th>
@@ -369,6 +407,22 @@ const QuickLookStrip: React.FC<QuickLookStripProps> = ({
                 )}
               </tbody>
             </table>
+            {isTwoWay && !isHistorical && nextProj?.pitching && (
+              <div className="mt-2 pt-1.5 border-t border-slate-200/80 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-[10.5px] md:text-[11px] tabular-nums text-slate-700">
+                <span>
+                  <strong className="text-slate-900">{nextProj.year} Pitching:</strong>{' '}
+                  {fmtDec(nextProj.pitching.ip, 1)} IP · {fmtDec(nextProj.pitching.era, 2)} ERA ·{' '}
+                  {fmtDec(nextProj.pitching.fip, 2)} FIP ·{' '}
+                  <strong className="text-emerald-800">{fmtDec(nextProj.pitching.war_pit, 1)} Pit WAR</strong>
+                </span>
+                {nextProj.hitting && (
+                  <span className="font-semibold text-slate-900">
+                    Total {nextProj.year} WAR:{' '}
+                    {fmtDec((nextProj.hitting.war_bat ?? 0) + (nextProj.pitching.war_pit ?? 0), 1)}
+                  </span>
+                )}
+              </div>
+            )}
           </div>
         ) : (
           /* MLB Pitcher 3-Row Baseball Snapshot */

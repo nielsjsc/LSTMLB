@@ -135,23 +135,38 @@ const PastTradeShareCard = forwardRef<HTMLDivElement, PastTradeShareCardProps>(
         ? 'grid-cols-1 max-w-[720px]'
         : 'grid-cols-2';
 
+    const cardTitle =
+      sortedSides.length === 3
+        ? `3-Team Trade: ${sortedSides.map((s) => getTeamShortName(s.team_name, s.team)).join(' · ')}`
+        : sortedSides.length === 2
+        ? `${getTeamShortName(sortedSides[0].team_name, sortedSides[0].team)} ↔ ${getTeamShortName(sortedSides[1].team_name, sortedSides[1].team)} Trade`
+        : `${sortedSides[0]?.team_name || 'MLB'} Trade`;
+
+    const cardSubtitle = `${fmtShortDate(trade.date)} · ${
+      isProjected
+        ? 'Projected Surplus Valuation'
+        : hasProjectedRemaining
+        ? 'Realized + Projected Surplus'
+        : 'Completed Trade Valuation'
+    }`;
+
     return (
       <div
         ref={ref}
         data-testid="past-trade-share-card"
         style={{
           width: '1200px',
-          minHeight: '600px',
+          minHeight: '620px',
           backgroundColor: '#FFFFFF',
           color: '#0F172A',
           fontFamily: "'IBM Plex Sans', system-ui, -apple-system, sans-serif",
           boxSizing: 'border-box',
         }}
-        className="px-10 py-9 flex flex-col justify-between"
+        className="px-10 py-8 flex flex-col justify-between"
       >
         {/* 1. Minimal Top Bar */}
         <div
-          className="flex items-center justify-between pb-3.5"
+          className="flex items-center justify-between pb-3"
           style={{ borderBottom: '2px solid #0E1F3D' }}
         >
           <div className="flex items-baseline gap-3.5">
@@ -161,18 +176,15 @@ const PastTradeShareCard = forwardRef<HTMLDivElement, PastTradeShareCardProps>(
                 color: '#0E1F3D',
                 letterSpacing: '-0.01em',
               }}
-              className="text-[22px] font-bold leading-none"
+              className="text-[20px] font-bold leading-none"
             >
               BASEBALLVALUES.COM
             </span>
             <span
-              style={{
-                fontFamily: "'IBM Plex Mono', monospace",
-                color: '#64748B',
-              }}
+              style={{ color: '#64748B' }}
               className="text-[13px] font-medium"
             >
-              {fmtShortDate(trade.date)}
+              Past Trades Archive
             </span>
           </div>
 
@@ -181,14 +193,37 @@ const PastTradeShareCard = forwardRef<HTMLDivElement, PastTradeShareCardProps>(
               fontFamily: "'IBM Plex Mono', monospace",
               color: '#0E1F3D',
             }}
-            className="text-[13.5px] font-semibold"
+            className="text-[13px] font-semibold"
           >
             @bbvalues
           </span>
         </div>
 
-        {/* 2. Side-by-Side Team Cards (Zero Editorial Verdict Headline) */}
-        <div className="my-auto py-8">
+        {/* 1b. Crisp Editorial Card Title */}
+        <div className="pt-5 pb-1 flex items-baseline justify-between gap-4">
+          <h1
+            style={{
+              fontFamily: "'Source Serif 4', Georgia, serif",
+              color: '#0E1F3D',
+              letterSpacing: '-0.015em',
+            }}
+            className="text-[32px] font-bold leading-tight truncate"
+          >
+            {cardTitle}
+          </h1>
+          <span
+            style={{
+              color: '#64748B',
+              fontFamily: "'IBM Plex Mono', monospace",
+            }}
+            className="text-[12.5px] font-medium whitespace-nowrap shrink-0"
+          >
+            {cardSubtitle}
+          </span>
+        </div>
+
+        {/* 2. Side-by-Side Team Cards */}
+        <div className="my-auto py-5">
           <div className={`grid gap-6 ${gridColsClass}`}>
             {sortedSides.map((side) => {
               const code = side.team.toUpperCase();

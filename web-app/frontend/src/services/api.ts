@@ -285,12 +285,16 @@ export const filterPlayers = async (filters: PlayerFilter): Promise<PlayerRespon
 
 export interface PlayerPercentiles {
   pool_label?: string | null;
+  is_two_way?: boolean;
   trade_value_pct?: number | null;
   trade_value_raw?: number | null;
   war_y1_pct?: number | null;
   war_y1_raw?: number | null;
+  war_pct?: number | null;
+  war_val?: number | null;
   offense_pct?: number | null;
   offense_raw?: number | null;
+  offense_val?: number | null;
   defense_pct?: number | null;
   defense_raw?: number | null;
   defense_pos?: string | null;
@@ -298,6 +302,8 @@ export interface PlayerPercentiles {
   baserunning_raw?: number | null;
   run_prevention_pct?: number | null;
   run_prevention_raw?: number | null;
+  fip_pct?: number | null;
+  fip_val?: number | null;
   strikeout_pct?: number | null;
   strikeout_raw?: number | null;
   command_pct?: number | null;

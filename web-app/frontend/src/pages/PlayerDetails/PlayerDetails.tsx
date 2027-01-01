@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { Link, useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   getPlayerDetails,
@@ -37,10 +37,13 @@ import MiLBStatsTable from '../../components/MiLBStatsTable';
 import TableSkeleton from '../../components/TableSkeleton';
 import { trackEvent } from '../../utils/analytics';
 import { downloadCsv } from '../../utils/csvExport';
+import { downloadShareCard } from '../../utils/shareCardExport';
+import { getPlayerPhotoUrl } from '../../utils/playerPhoto';
 import PlayerBanner from './components/PlayerBanner';
 import QuickLookStrip from './components/QuickLookStrip';
 import ContractSurplusCard from './components/ContractSurplusCard';
 import RevaluePlayerDrawer from './components/RevaluePlayerDrawer';
+import PlayerShareCard from './components/PlayerShareCard';
 
 // ─── Formatters ──────────────────────────────────────────────
 const fmt = {
@@ -306,6 +309,8 @@ const PlayerDetails: React.FC = () => {
   const [fieldingStats, setFieldingStats] = useState<FieldingStat[]>([]);
   const [compareOpen, setCompareOpen] = useState(false);
   const [revalueOpen, setRevalueOpen] = useState(() => searchParams.get('revalue') === '1');
+  const [cardExportStatus, setCardExportStatus] = useState<'idle' | 'busy' | 'downloaded'>('idle');
+  const playerShareCardRef = useRef<HTMLDivElement | null>(null);
   const [activeSection, setActiveSection] = useState<string>('overview');
   const [twoWayChoice, setTwoWayChoice] = useState<'batting' | 'pitching' | null>(null);
 
@@ -884,6 +889,33 @@ const PlayerDetails: React.FC = () => {
                     Export CSV
                   </button>
                 )}
+                {!isHistorical && !player.isProspectOnly && (
+                  <button
+                    type="button"
+                    data-testid="player-share-card-btn"
+                    disabled={cardExportStatus === 'busy'}
+                    onClick={async () => {
+                      if (!playerShareCardRef.current || cardExportStatus === 'busy') return;
+                      setCardExportStatus('busy');
+                      try {
+                        const slug = (player.name || 'player').toLowerCase().replace(/[^a-z0-9]+/g, '-');
+                        await downloadShareCard(playerShareCardRef.current, `baseballvalues-${slug}.png`);
+                        trackEvent('share_or_export', { feature: 'player_card_download', page: 'player_detail' });
+                        setCardExportStatus('downloaded');
+                        setTimeout(() => setCardExportStatus('idle'), 2000);
+                      } catch {
+                        setCardExportStatus('idle');
+                      }
+                    }}
+                    className="block text-left text-[11.5px] font-medium text-slate-600 hover:text-slate-950 hover:underline py-0.5 disabled:opacity-50"
+                  >
+                    {cardExportStatus === 'busy'
+                      ? 'Exporting PNG…'
+                      : cardExportStatus === 'downloaded'
+                      ? 'Saved PNG ✓'
+                      : 'Download PNG Card'}
+                  </button>
+                )}
               </div>
             )}
           </aside>
@@ -908,6 +940,8 @@ const PlayerDetails: React.FC = () => {
                 latestProspectHist={latestProspectHist}
                 simHref={simHref}
                 canExportCsv={canExportCsv}
+                canExportCard={!isHistorical && !player.isProspectOnly}
+                cardExportStatus={cardExportStatus}
                 onRevalue={
                   showContractBreakdown && !isFreeAgent && player.mlbam_id
                     ? () => setRevalueOpen(true)
@@ -918,6 +952,19 @@ const PlayerDetails: React.FC = () => {
                   setCompareOpen(true);
                 }}
                 onExportCsv={handleExportPlayerCsv}
+                onExportCard={async () => {
+                  if (!playerShareCardRef.current || cardExportStatus === 'busy') return;
+                  setCardExportStatus('busy');
+                  try {
+                    const slug = (player.name || 'player').toLowerCase().replace(/[^a-z0-9]+/g, '-');
+                    await downloadShareCard(playerShareCardRef.current, `baseballvalues-${slug}.png`);
+                    trackEvent('share_or_export', { feature: 'player_card_download', page: 'player_detail' });
+                    setCardExportStatus('downloaded');
+                    setTimeout(() => setCardExportStatus('idle'), 2000);
+                  } catch {
+                    setCardExportStatus('idle');
+                  }
+                }}
               />
 
               <QuickLookStrip
@@ -1150,6 +1197,31 @@ const PlayerDetails: React.FC = () => {
           playerPosition={player.position}
           initialSearchParams={searchParams}
         />
+      )}
+      {!isHistorical && !player.isProspectOnly && (
+        <div
+          className="fixed -left-[9999px] top-0 pointer-events-none"
+          aria-hidden="true"
+        >
+          <PlayerShareCard
+            ref={playerShareCardRef}
+            player={player}
+            currentYear={CURRENT_YEAR}
+            isPitcher={pitchingFirst}
+            percentiles={player.percentiles}
+            contractSummaryLine={contractSummaryLine}
+            tradeValue={displayTradeValue ?? null}
+            p10={v?.trade_value_p10 ?? null}
+            p90={v?.trade_value_p90 ?? null}
+            controlWar={v?.control_war ?? null}
+            controlProd={v?.control_production_value ?? null}
+            controlSal={v?.control_salary_cost ?? null}
+            yearsControl={v?.years_control ?? null}
+            controlThrough={v?.control_through ?? null}
+            age={heroAge}
+            headshotUrl={player.mlbam_id ? getPlayerPhotoUrl(player.mlbam_id) : null}
+          />
+        </div>
       )}
     </div>
   );

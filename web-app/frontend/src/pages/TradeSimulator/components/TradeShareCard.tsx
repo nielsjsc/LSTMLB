@@ -82,6 +82,11 @@ const TradeShareCard = forwardRef<HTMLDivElement, TradeShareCardProps>(
       1
     );
     const isCompactDeal = maxItemsAnySide <= 3 && !isThreeTeam;
+    const cardTitle = isThreeTeam
+      ? `3-Team Trade: ${columns.map((c) => getTeamShortName(c.teamCode)).join(' · ')}`
+      : columns.length === 2
+      ? `${getTeamShortName(columns[0].teamCode)} ↔ ${getTeamShortName(columns[1].teamCode)} Trade`
+      : 'Proposed MLB Trade';
 
     return (
       <div
@@ -89,17 +94,17 @@ const TradeShareCard = forwardRef<HTMLDivElement, TradeShareCardProps>(
         data-testid="trade-share-card"
         style={{
           width: '1200px',
-          minHeight: '600px',
+          minHeight: '620px',
           backgroundColor: '#FFFFFF',
           color: '#0F172A',
           fontFamily: "'IBM Plex Sans', system-ui, -apple-system, sans-serif",
           boxSizing: 'border-box',
         }}
-        className="px-10 py-9 flex flex-col justify-between"
+        className="px-10 py-8 flex flex-col justify-between"
       >
         {/* 1. Minimal Top Bar */}
         <div
-          className="flex items-center justify-between pb-3.5"
+          className="flex items-center justify-between pb-3"
           style={{ borderBottom: '2px solid #0E1F3D' }}
         >
           <div className="flex items-baseline gap-3.5">
@@ -109,19 +114,19 @@ const TradeShareCard = forwardRef<HTMLDivElement, TradeShareCardProps>(
                 color: '#0E1F3D',
                 letterSpacing: '-0.01em',
               }}
-              className="text-[22px] font-bold leading-none"
+              className="text-[20px] font-bold leading-none"
             >
               BASEBALLVALUES.COM
             </span>
             <span
               style={{ color: '#64748B' }}
-              className="text-[13.5px] font-medium"
+              className="text-[13px] font-medium"
             >
               Trade Simulator
             </span>
           </div>
 
-          <div className="flex items-center gap-2 text-[13.5px]">
+          <div className="flex items-center gap-2 text-[13px]">
             <span
               style={{
                 fontFamily: "'IBM Plex Mono', monospace",
@@ -138,8 +143,31 @@ const TradeShareCard = forwardRef<HTMLDivElement, TradeShareCardProps>(
           </div>
         </div>
 
-        {/* 2. Side-by-Side Team Cards (Zero Editorial Verdict / Pills / Bars) */}
-        <div className="my-auto py-8">
+        {/* 1b. Crisp Editorial Card Title */}
+        <div className="pt-5 pb-1 flex items-baseline justify-between gap-4">
+          <h1
+            style={{
+              fontFamily: "'Source Serif 4', Georgia, serif",
+              color: '#0E1F3D',
+              letterSpacing: '-0.015em',
+            }}
+            className="text-[32px] font-bold leading-tight truncate"
+          >
+            {cardTitle}
+          </h1>
+          <span
+            style={{
+              color: '#64748B',
+              fontFamily: "'IBM Plex Mono', monospace",
+            }}
+            className="text-[12.5px] font-medium whitespace-nowrap shrink-0"
+          >
+            2027+ Surplus Valuation
+          </span>
+        </div>
+
+        {/* 2. Side-by-Side Team Cards */}
+        <div className="my-auto py-5">
           <div className={`grid gap-6 ${isThreeTeam ? 'grid-cols-3' : 'grid-cols-2'}`}>
             {columns.map((col) => {
               const code = col.teamCode.toUpperCase();

@@ -301,6 +301,23 @@ class TestFiltersAndCsvExport(unittest.TestCase):
         self.assertLess(_pct_rank_anchored(wrc_pool, 95.0, anchor=100.0), 50)
         self.assertGreater(fp.get("offense_pct", 0), 50)  # Ty France (104 wRC+)
 
+        # True two-way player (Shohei Ohtani 660271): combined Total WAR + wRC+ + FIP
+        ohtani = get_player_details(660271, db=self.db)
+        op = ohtani.get("percentiles") or {}
+        oh_2027 = next(p for p in ohtani["projections"] if p["year"] == 2027)
+        expected_total_war = round(
+            float(oh_2027["hitting"]["war_bat"]) + float(oh_2027["pitching"]["war_pit"]), 1
+        )
+        self.assertTrue(op.get("is_two_way"))
+        self.assertEqual(op.get("pool_label"), "Qual. MLB")
+        self.assertAlmostEqual(op.get("war_val"), expected_total_war, places=1)
+        self.assertGreater(op.get("war_val", 0), 5.0)
+        self.assertGreaterEqual(op.get("war_pct", 0), 95)
+        self.assertIsNotNone(op.get("offense_val"))
+        self.assertGreaterEqual(op.get("offense_pct", 0), 90)
+        self.assertIsNotNone(op.get("fip_val"))
+        self.assertGreaterEqual(op.get("fip_pct", 0), 60)
+
     def test_headshot_route_serves_webp_and_404(self):
         from fastapi import HTTPException
         from app.main import get_player_headshot
