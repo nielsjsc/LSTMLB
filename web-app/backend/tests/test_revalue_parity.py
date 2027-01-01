@@ -59,6 +59,8 @@ class TestRevalueParityAndSensitivity(unittest.TestCase):
             695670,  # Harry Ford (catcher + prospect blend)
             669373,  # Tarik Skubal (signed SP)
             695243,  # Mason Miller (elite RP)
+            831664,  # Teruaki Sato (unprojected international batter)
+            838343,  # Kaima Taira (unprojected international pitcher)
         ]
         all_snap_ids = [
             r[0]
@@ -201,6 +203,26 @@ class TestRevalueParityAndSensitivity(unittest.TestCase):
         better_pit = post_revalue_player(660271, RevalueRequest(mode="pitching", fip=2.70), db=self.db)
         self.assertGreater(better_bat["custom_year1_war"], base["custom_year1_war"])
         self.assertGreater(better_pit["custom_year1_war"], base["custom_year1_war"])
+
+    def test_05_unprojected_international_baseline_zero_and_custom_revalue(self):
+        # Teruaki Sato (831664) and Kaima Taira (838343) baseline == $0.00M, custom stats != $0.00M
+        sato_base = post_revalue_player(831664, RevalueRequest(), db=self.db)
+        self.assertAlmostEqual(sato_base["custom_trade_value"], 0.0, delta=1.0)
+        sato_custom = post_revalue_player(
+            831664,
+            RevalueRequest(woba=0.350, g_bat=145),
+            db=self.db,
+        )
+        self.assertNotAlmostEqual(sato_custom["custom_trade_value"], 0.0, delta=1e5)
+
+        taira_base = post_revalue_player(838343, RevalueRequest(), db=self.db)
+        self.assertAlmostEqual(taira_base["custom_trade_value"], 0.0, delta=1.0)
+        taira_custom = post_revalue_player(
+            838343,
+            RevalueRequest(fip=3.20, ip=70.0),
+            db=self.db,
+        )
+        self.assertNotAlmostEqual(taira_custom["custom_trade_value"], 0.0, delta=1e5)
 
 
 if __name__ == "__main__":

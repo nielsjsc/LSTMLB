@@ -1254,8 +1254,7 @@ def calculate_trade_values(
     # Resolve structural contract clauses from config/contract_overrides.yaml -> mlbam_id
     contract_clauses_map: dict[int, list[dict]] = {}
     try:
-        from .salary_cleaner import load_contract_clauses
-        from engine.projections.name_utils import normalize_name as _mc_norm_name
+        from .salary_cleaner import load_contract_clauses, _normalize_name_no_suffix as _mc_norm_name
         from engine.projections.player_utils import normalize_team_code as _mc_norm_team
         raw_clauses = load_contract_clauses()
         if raw_clauses:
@@ -1344,6 +1343,15 @@ def calculate_trade_values(
     war_p90_mat = k_out["war_p90_mat"]
     proj_acc_mat = k_out["proj_acc_mat"]
 
+    unproj_intl_arr = k_out["unprojected_international"]
+    if unproj_intl_arr.any():
+        _unproj_pids = [int(player_ids[i]) for i in np.where(unproj_intl_arr)[0]]
+        logger.info(
+            "Zeroed %d unprojected international debutants (preserved raw_salary_cost): mlbam_ids=%s",
+            len(_unproj_pids),
+            _unproj_pids,
+        )
+
     if save_snapshots_path is not None:
         snaps: dict[str, dict] = {}
         for i, pid in enumerate(player_ids):
@@ -1372,6 +1380,7 @@ def calculate_trade_values(
                 "rp_stuff": {k: float(v) for k, v in rp_s.items()} if rp_s is not None else None,
                 "prospect_blend": resolved_prospect_blends.get(int(pid)),
                 "contract_clauses": contract_clauses_map.get(int(pid)),
+                "unprojected_international": bool(unproj_intl_arr[i]),
                 "baseline_summary": {
                     "trade_value": float(round(tv_mean[i])),
                     "trade_value_p10": float(round(tv_p10[i])),
@@ -3199,6 +3208,35 @@ def _run_mc_kernel(
         war_p90_mat[:, t] = np.percentile(w_disp_t, 90, axis=1)
         proj_acc_mat[:, t] = (np.abs(w_disp_t - mu_t) <= war_tol_col).mean(axis=1)
 
+    # Unprojected international debutants (e.g. NPB/KBO signings with active 2027+ signed salary,
+    # zero projected WAR/PA/IP, and zero MLB/MiLB historical volume): hold at $0.00M TV/surplus
+    # while preserving alive_prob so real raw_salary_cost stays visible on their contract schedule.
+    fut_sl = slice(1, T) if T > 1 else slice(0, T)
+    has_signed_fut = (
+        np.isin(st_codes[:, fut_sl], [_ST_SIGNED, _ST_TEAM_OPT, _ST_PLAYER_OPT, _ST_MUTUAL_OPT]).any(axis=1)
+        & (fixed_sal[:, fut_sl] > 0.0).any(axis=1)
+    )
+    no_proj_fut = (
+        (np.abs(mu_war[:, fut_sl]).sum(axis=1) == 0.0)
+        & (raw_prod_arr[:, fut_sl].sum(axis=1) == 0.0)
+    )
+    no_hist_vol = (career_vols <= 0.0) & (eff_epistemic_vols <= 0.0)
+    unproj_intl_mask = has_signed_fut & no_proj_fut & no_hist_vol
+    if unproj_intl_mask.any():
+        tv_mean[unproj_intl_mask] = 0.0
+        tv_p10[unproj_intl_mask] = 0.0
+        tv_p50[unproj_intl_mask] = 0.0
+        tv_p90[unproj_intl_mask] = 0.0
+        prospect_adj[unproj_intl_mask] = 0.0
+        eff_prod[unproj_intl_mask, :] = 0.0
+        eff_sal[unproj_intl_mask, :] = 0.0
+        eff_surp[unproj_intl_mask, :] = 0.0
+        proj_nom_prod[unproj_intl_mask, :] = 0.0
+        durability_adj[unproj_intl_mask, :] = 0.0
+        variance_opt_adj[unproj_intl_mask, :] = 0.0
+        discount_adj[unproj_intl_mask, :] = 0.0
+        risk_adj[unproj_intl_mask, :] = 0.0
+
     return {
         "tv_mean": tv_mean,
         "tv_p10": tv_p10,
@@ -3217,6 +3255,7 @@ def _run_mc_kernel(
         "war_p10_mat": war_p10_mat,
         "war_p90_mat": war_p90_mat,
         "proj_acc_mat": proj_acc_mat,
+        "unprojected_international": unproj_intl_mask,
     }
 
 

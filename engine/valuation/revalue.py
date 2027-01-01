@@ -357,8 +357,8 @@ def revalue_single_player(
                 def_t0 = float(st_yr["def_value"]) if st_yr.get("def_value") is not None else pos_adj_t0
                 fld_t0 = float(st_yr["fld"]) if st_yr.get("fld") is not None else (def_t0 - pos_adj_t0)
 
-                g_t1 = float(np.clip(g_t0 * pt_ratio, 0.0, 162.0))
-                pa_t1 = float(np.clip(pa_t0 * pt_ratio, 0.0, 750.0))
+                g_t1 = float(np.clip(new_g1 if g_t0 <= 0 else g_t0 * pt_ratio, 0.0, 162.0))
+                pa_t1 = float(np.clip(new_pa1 if pa_t0 <= 0 else pa_t0 * pt_ratio, 0.0, 750.0))
                 woba_t1 = float(np.clip(woba_t0 + d_woba, 0.180, 0.520))
 
                 bat_t0 = ((woba_t0 - float(LG_WOBA)) / float(WOBA_SCALE)) * pa_t0
@@ -397,13 +397,14 @@ def revalue_single_player(
 
         # 3. Pitcher Stat Overrides (`fip`, `ip`, `role`, `gmli`)
         pitcher_keys = ("fip", "ip", "role", "gmli")
-        if mode == "pitching" and any(ov.get(k) is not None for k in pitcher_keys):
+        allow_pit_override = mode == "pitching" or bool(snapshot.get("unprojected_international"))
+        if allow_pit_override and any(ov.get(k) is not None for k in pitcher_keys):
             base_role_pit = "SP" if role == "SP" else "RP"
             new_role_pit = str(ov["role"]).upper() if ov.get("role") is not None else base_role_pit
             if new_role_pit not in ("SP", "RP"):
                 new_role_pit = base_role_pit
             role_changed = new_role_pit != base_role_pit
-            if role in ("SP", "RP"):
+            if role in ("SP", "RP") or bool(snapshot.get("unprojected_international")):
                 role = new_role_pit
                 position = new_role_pit
 
@@ -428,7 +429,7 @@ def revalue_single_player(
                 gmli_t0 = float(st_yr.get("gmli") or base_gmli1)
 
                 fip_t1 = float(np.clip(fip_t0 + d_fip, 1.50, 7.50))
-                ip_t1 = float(np.clip(ip_t0 * ip_ratio, 1.0, 240.0))
+                ip_t1 = float(np.clip(new_ip1 if ip_t0 <= 0 else ip_t0 * ip_ratio, 1.0, 240.0))
                 if role_changed:
                     if new_role_pit == "SP":
                         gs_t1 = float(np.clip(round(ip_t1 / 5.5), 1, 35))

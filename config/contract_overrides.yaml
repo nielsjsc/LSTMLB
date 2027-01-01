@@ -525,13 +525,16 @@ players:
         award_war_thresh: 6.0
         buyout: 0
 
+  # 2027 $12.5M base (excludes $6M sunk-at-signing bonus);
   # 2028 $16M Player Option; if declined, TOR holds $40M Club Option ($1.5M buyout).
   - name: "Jazz Chisholm Jr."
     team: "TOR"
     fa_year: 2029
     salaries:
+      2027: 12500000
       2028: 16000000
     statuses:
+      2027: "Active"
       2028: "Player Option"
     clauses:
       - type: "converting_option"

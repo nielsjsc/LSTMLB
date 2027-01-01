@@ -564,8 +564,8 @@ def apply_contract_overrides(cleaned: pd.DataFrame) -> pd.DataFrame:
         if not isinstance(entry, dict) or not entry.get("name"):
             continue
         target_name = str(entry["name"]).strip()
-        target_norm = normalize_name(target_name)
-        name_norms = df["Player Name"].astype(str).map(normalize_name)
+        target_norm = _normalize_name_no_suffix(target_name)
+        name_norms = df["Player Name"].astype(str).map(_normalize_name_no_suffix)
         mask = name_norms == target_norm
 
         # Homonym-safe matching (e.g. Max Muncy LAD vs ATH)
@@ -690,7 +690,7 @@ def load_contract_clauses() -> list[dict]:
             continue
         out.append({
             "name": str(entry["name"]).strip(),
-            "norm_name": normalize_name(str(entry["name"]).strip()),
+            "norm_name": _normalize_name_no_suffix(str(entry["name"]).strip()),
             "match_team": normalize_team_code(entry.get("match_team") or entry.get("team"))
             if (entry.get("match_team") or entry.get("team"))
             else None,

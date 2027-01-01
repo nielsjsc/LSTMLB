@@ -39,10 +39,12 @@ class TestOpsStudioAndGuardrails(unittest.TestCase):
         self.assertTrue(ok_forced)
 
     def test_02_merge_guardrail_allows_normal_growth(self):
-        existing = pd.DataFrame({"Season": [2026] * 500, "PA": [100.0] * 500})
-        incoming = pd.DataFrame({"Season": [2026] * 520, "PA": [105.0] * 520})
+        from datetime import datetime
+        cur_yr = datetime.now().year
+        existing = pd.DataFrame({"Season": [cur_yr] * 500, "PA": [100.0] * 500})
+        incoming = pd.DataFrame({"Season": [cur_yr] * 520, "PA": [105.0] * 520})
 
-        ok, _ = _validate_season_merge("batting", 2026, existing, incoming, force_overwrite=False)
+        ok, _ = _validate_season_merge("batting", cur_yr, existing, incoming, force_overwrite=False)
         self.assertTrue(ok)
 
     def test_03_studio_api_endpoints_and_spa(self):
