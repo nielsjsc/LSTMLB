@@ -61,18 +61,69 @@ def _norm_clause_name(name: str) -> str:
     return " ".join(s.replace(".", "").split())
 
 
+def _parse_contract_display_meta_stdlib(text: str) -> List[Dict[str, Any]]:
+    """Zero-dependency parser for `name`, `team`, `match_team`, `display_statuses`, `clause_summary`."""
+    import re as _re
+    entries: List[Dict[str, Any]] = []
+    cur: Optional[Dict[str, Any]] = None
+    in_ds = False
+    for raw_line in text.splitlines():
+        line = raw_line.rstrip()
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        indent = len(line) - len(line.lstrip(" "))
+        m_name = _re.match(r'^-\s+name:\s*"?([^"#]+?)"?\s*$', stripped)
+        if indent <= 2 and m_name:
+            if cur is not None:
+                entries.append(cur)
+            cur = {"name": m_name.group(1).strip(), "display_statuses": {}, "clause_summary": None}
+            in_ds = False
+            continue
+        if cur is None:
+            continue
+        if indent <= 4:
+            in_ds = False
+            m_tm = _re.match(r'^(match_team|team):\s*"?([^"#]+?)"?\s*$', stripped)
+            if m_tm:
+                cur[m_tm.group(1)] = m_tm.group(2).strip()
+                continue
+            if stripped.startswith("display_statuses:"):
+                in_ds = True
+                continue
+            m_cs = _re.match(r'^clause_summary:\s*"(.*)"\s*$', stripped)
+            if m_cs:
+                cur["clause_summary"] = m_cs.group(1).strip()
+                continue
+            m_cs2 = _re.match(r"^clause_summary:\s*'(.*)'\s*$", stripped)
+            if m_cs2:
+                cur["clause_summary"] = m_cs2.group(1).strip()
+                continue
+        elif in_ds and indent >= 6:
+            m_kv = _re.match(r'^(\d{4}):\s*"?([^"#]+?)"?\s*$', stripped)
+            if m_kv:
+                cur["display_statuses"][int(m_kv.group(1))] = m_kv.group(2).strip()
+    if cur is not None:
+        entries.append(cur)
+    return entries
+
+
 def _get_contract_display_meta(name: str, team: Optional[str] = None) -> Tuple[Dict[int, str], Optional[str]]:
     """Return `(display_statuses_by_year, clause_summary)` from `config/contract_overrides.yaml`."""
     global _CLAUSE_META_CACHE
     if _CLAUSE_META_CACHE is None:
         cache: Dict[str, List[Dict[str, Any]]] = {}
         try:
-            import yaml as _yaml
             ovr_path = _PROJECT_ROOT / "config" / "contract_overrides.yaml"
             if ovr_path.exists():
-                with open(ovr_path, "r", encoding="utf-8") as _f:
-                    cfg = _yaml.safe_load(_f) or {}
-                for entry in (cfg.get("players") or []):
+                raw_text = ovr_path.read_text(encoding="utf-8")
+                try:
+                    import yaml as _yaml
+                    cfg = _yaml.safe_load(raw_text) or {}
+                    entries = cfg.get("players") or []
+                except ImportError:
+                    entries = _parse_contract_display_meta_stdlib(raw_text)
+                for entry in entries:
                     if not isinstance(entry, dict) or not entry.get("name"):
                         continue
                     ds = entry.get("display_statuses") or {}
