@@ -416,8 +416,24 @@ def clean_salary_data(df: pd.DataFrame) -> pd.DataFrame:
         option_obligation,
         np.where(use_ltax_contract, deferred_obligation, standard_obligation),
     )
-    # Ensure pure FA marker rows never carry salary
-    cleaned.loc[cleaned["Status"].map(_has_fa_status), "Payroll"] = np.nan
+    # Auto-extract exact option buyouts from Spotrac cash_annual on Club/Mutual/Vesting rows
+    # (e.g. Kristian Campbell $4M, Corbin Carroll $5M, Tyler Rogers $1M) instead of falling back to 10%.
+    _is_club_mut_vest = cleaned["Status"].astype(str).str.contains(
+        "CLUB|MUTUAL|VESTING", case=False, na=False
+    )
+    _auto_bo_mask = (
+        _is_club_mut_vest
+        & cleaned["_cash_annual"].notna()
+        & (cleaned["_cash_annual"] > 0)
+        & cleaned["_payroll_annual"].notna()
+        & (cleaned["_cash_annual"] < 0.50 * cleaned["_payroll_annual"])
+    )
+    cleaned["Option_Buyout"] = np.where(_auto_bo_mask, cleaned["_cash_annual"], np.nan)
+    n_auto_bo = int(_auto_bo_mask.sum())
+    if n_auto_bo:
+        logger.info("Auto-extracted %d exact option buyouts from Spotrac cash_annual", n_auto_bo)
+    # Ensure pure FA marker rows never carry salary or buyout
+    cleaned.loc[cleaned["Status"].map(_has_fa_status), ["Payroll", "Option_Buyout"]] = np.nan
 
     # Spotrac frequently emits a trailing row after the last paid contract year
     # with Status="Active" and Payroll=NaN (representing the player's UFA year).
@@ -454,12 +470,14 @@ def clean_salary_data(df: pd.DataFrame) -> pd.DataFrame:
     def _agg_components(g: pd.DataFrame) -> pd.Series:
         non_fa = g[~g["Status"].map(_has_fa_status)]
         primary = non_fa if len(non_fa) > 0 else g
+        bo_vals = primary["Option_Buyout"].dropna() if "Option_Buyout" in primary.columns else pd.Series(dtype=float)
         return pd.Series({
             "Player Name": g["Player Name"].dropna().iloc[0] if g["Player Name"].notna().any() else np.nan,
             "Team": g["Team"].dropna().iloc[0] if g["Team"].notna().any() else "FA",
             "Payroll": primary["Payroll"].sum() if primary["Payroll"].notna().any() else np.nan,
             "Status": primary["Status"].dropna().iloc[0] if primary["Status"].notna().any() else np.nan,
             "Years_of_Service": g["Years_of_Service"].dropna().iloc[0] if g["Years_of_Service"].notna().any() else np.nan,
+            "Option_Buyout": float(bo_vals.iloc[0]) if len(bo_vals) > 0 else np.nan,
             "_has_fa_marker": bool(g["Status"].map(_has_fa_status).any()),
         })
 
@@ -514,9 +532,8 @@ def clean_salary_data(df: pd.DataFrame) -> pd.DataFrame:
         pre_dedup,
         len(cleaned),
     )
-    output_cols = ["spotrac_id", "Player Name", "Year", "Team", "Payroll", "Status", "Years_of_Service"]
+    output_cols = ["spotrac_id", "Player Name", "Year", "Team", "Payroll", "Status", "Years_of_Service", "Option_Buyout"]
     result = cleaned[output_cols].copy()
-    result["Option_Buyout"] = np.nan
     return apply_contract_overrides(result)
 
 
@@ -547,7 +564,22 @@ def apply_contract_overrides(cleaned: pd.DataFrame) -> pd.DataFrame:
         if not isinstance(entry, dict) or not entry.get("name"):
             continue
         target_name = str(entry["name"]).strip()
-        mask = df["Player Name"].astype(str).str.strip().str.lower() == target_name.lower()
+        target_norm = normalize_name(target_name)
+        name_norms = df["Player Name"].astype(str).map(normalize_name)
+        mask = name_norms == target_norm
+
+        # Homonym-safe matching (e.g. Max Muncy LAD vs ATH)
+        match_team_raw = entry.get("match_team")
+        if match_team_raw:
+            mt = normalize_team_code(match_team_raw)
+            tm_mask = mask & (df["Team"].astype(str).map(normalize_team_code) == mt)
+            if tm_mask.any():
+                mask = tm_mask
+        elif mask.any() and df.loc[mask, "spotrac_id"].nunique() > 1 and entry.get("team"):
+            mt = normalize_team_code(entry["team"])
+            tm_mask = mask & (df["Team"].astype(str).map(normalize_team_code) == mt)
+            if tm_mask.any():
+                mask = tm_mask
 
         if mask.any():
             sp_id = int(df.loc[mask, "spotrac_id"].iloc[0])
@@ -635,6 +667,36 @@ def apply_contract_overrides(cleaned: pd.DataFrame) -> pd.DataFrame:
     if applied:
         logger.info("Applied %d manual contract overrides from %s", applied, override_path.name)
     return df
+
+
+def load_contract_clauses() -> list[dict]:
+    """Load structural `clauses` entries from `config/contract_overrides.yaml` for Monte Carlo valuation."""
+    override_path = Path(__file__).resolve().parents[2] / "config" / "contract_overrides.yaml"
+    if not override_path.exists():
+        return []
+    try:
+        import yaml
+        with open(override_path, "r", encoding="utf-8") as f:
+            cfg = yaml.safe_load(f) or {}
+    except Exception as exc:
+        logger.warning("Could not read contract clauses from %s: %s", override_path, exc)
+        return []
+    out: list[dict] = []
+    for entry in (cfg.get("players") or []):
+        if not isinstance(entry, dict) or not entry.get("name"):
+            continue
+        clauses = entry.get("clauses")
+        if not clauses:
+            continue
+        out.append({
+            "name": str(entry["name"]).strip(),
+            "norm_name": normalize_name(str(entry["name"]).strip()),
+            "match_team": normalize_team_code(entry.get("match_team") or entry.get("team"))
+            if (entry.get("match_team") or entry.get("team"))
+            else None,
+            "clauses": list(clauses),
+        })
+    return out
 
 
 def _resolve_spotrac_to_fg_id(

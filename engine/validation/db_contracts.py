@@ -464,15 +464,28 @@ def validate_database(
                             min_guar += float(bo_v)
                     if min_guar <= 0:
                         continue
-                    prow = conn.execute(
-                        """
-                        SELECT name, years_control, control_salary_cost
-                        FROM players
-                        WHERE projection_type = 'ros' AND year = ? AND LOWER(name) = LOWER(?)
-                        LIMIT 1
-                        """,
-                        (current_year, nm),
-                    ).fetchone()
+                    match_tm = entry.get("match_team")
+                    if match_tm:
+                        prow = conn.execute(
+                            """
+                            SELECT name, years_control, control_salary_cost
+                            FROM players
+                            WHERE projection_type = 'ros' AND year = ? AND LOWER(name) = LOWER(?)
+                              AND UPPER(team) = UPPER(?)
+                            LIMIT 1
+                            """,
+                            (current_year, nm, str(match_tm).strip()),
+                        ).fetchone()
+                    else:
+                        prow = conn.execute(
+                            """
+                            SELECT name, years_control, control_salary_cost
+                            FROM players
+                            WHERE projection_type = 'ros' AND year = ? AND LOWER(name) = LOWER(?)
+                            LIMIT 1
+                            """,
+                            (current_year, nm),
+                        ).fetchone()
                     if prow is None:
                         continue
                     yc = int(prow["years_control"] or 0)

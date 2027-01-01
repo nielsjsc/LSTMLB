@@ -80,15 +80,23 @@ players:
       2027: "Active"
       2028: "Active"
 
-  # 2028 $30M Club Option converts to $21.5625M Player Option if declined;
-  # model as Player Option at $21.5625M so LAD does not get a fake $21.56M Club Option.
+  # 2028 $30M Club Option converts to $21.5625M Player Option if declined (collar).
   - name: "Tyler Glasnow"
     team: "LAD"
     fa_year: 2029
     salaries:
-      2028: 21562500
+      2028: 30000000
     statuses:
-      2028: "Player Option"
+      2028: "Club"
+    buyouts:
+      2028: 0
+    clauses:
+      - type: "converting_option"
+        mode: "club_to_player"
+        year: 2028
+        club_sal: 30000000
+        player_sal: 21562500
+        buyout: 0
 
   # 6-year, $83M SD extension ($45M guaranteed over 2027-2030 + two $19M Player Options in 2031-2032);
   # prevents Spotrac Estimate placeholders ($13.83M CBT x 4 + $19M x 2 = $93.33M) from overcharging $10.33M.
@@ -128,3 +136,524 @@ players:
       2028: "Mutual Option"
     buyouts:
       2028: 3000000
+
+  # ── False-positive deferral overrides (frontloaded / buyout deals) ──────────
+  # $15M bonus already paid in 2024; zero deferrals.
+  - name: "Jose Altuve"
+    team: "HOU"
+    fa_year: 2030
+    salaries:
+      2027: 30000000
+      2028: 10000000
+      2029: 10000000
+    statuses:
+      2027: "Active"
+      2028: "Active"
+      2029: "Active"
+
+  # 2028 is a $17M Vesting/Mutual Option ($6M buyout), zero deferrals.
+  - name: "Eduardo Rodriguez"
+    team: "ARI"
+    fa_year: 2029
+    salaries:
+      2027: 19000000
+      2028: 17000000
+    statuses:
+      2027: "Active"
+      2028: "Vesting Option"
+    buyouts:
+      2028: 6000000
+    clauses:
+      - type: "vesting_option"
+        year: 2028
+        vest_sal: 17000000
+        healthy_opp_thresh: 0.85
+        fallback_type: "mutual"
+        fallback_sal: 17000000
+        buyout: 6000000
+
+  # ── Sunk upfront signing bonuses + 5.0% CBA PV of remaining deferrals ───────
+  # Strips sunk $52M 2025 bonus; keeps $12.8M cash + 5% PV of $13.2M/yr deferred to 2035-46.
+  # 2030 $10M Club Option is injury-conditional only ($0 buyout).
+  - name: "Blake Snell"
+    team: "LAD"
+    fa_year: 2031
+    salaries:
+      2027: 21500000
+      2028: 21500000
+      2029: 21500000
+      2030: 10000000
+    statuses:
+      2027: "Active"
+      2028: "Active"
+      2029: "Active"
+      2030: "Club"
+    buyouts:
+      2030: 0
+    clauses:
+      - type: "conditional_injury_option"
+        year: 2030
+        club_sal: 10000000
+        injury_window_years: [2027, 2028, 2029]
+        injury_opp_thresh: 0.55
+
+  # Strips sunk $23M Jan 2026 bonus; adds 5% PV of $9M/yr deferred to 2033-46 onto $21M->$16M cash.
+  - name: "Dylan Cease"
+    team: "TOR"
+    fa_year: 2033
+    salaries:
+      2027: 26200000
+      2028: 25400000
+      2029: 24700000
+      2030: 23900000
+      2031: 23200000
+      2032: 22500000
+    statuses:
+      2027: "Active"
+      2028: "Active"
+      2029: "Active"
+      2030: "Active"
+      2031: "Active"
+      2032: "Active"
+
+  # Strips sunk $10M 2025 bonus; adds 5% PV of $11M/yr deferred to 2031-36 onto $24M/yr cash.
+  - name: "Corbin Burnes"
+    team: "ARI"
+    fa_year: 2031
+    salaries:
+      2027: 32400000
+      2028: 32800000
+      2029: 33200000
+      2030: 33600000
+    statuses:
+      2027: "Active"
+      2028: "Active"
+      2029: "Active"
+      2030: "Active"
+
+  # Exact cash + 5% PV of annual deferrals paid 2033-44 (strips sunk $65M bonus).
+  - name: "Mookie Betts"
+    team: "LAD"
+    fa_year: 2033
+    salaries:
+      2027: 24700000
+      2028: 29000000
+      2029: 29300000
+      2030: 29500000
+      2031: 27300000
+      2032: 27500000
+    statuses:
+      2027: "Active"
+      2028: "Active"
+      2029: "Active"
+      2030: "Active"
+      2031: "Active"
+      2032: "Active"
+
+  # Exact cash + 5% PV of $7.5M/yr deferred (2034-43), stripping sunk signing bonus proration.
+  - name: "Rafael Devers"
+    team: "SF"
+    fa_year: 2034
+    salaries:
+      2027: 28700000
+      2028: 28900000
+      2029: 29200000
+      2030: 29500000
+      2031: 27800000
+      2032: 28100000
+      2033: 28400000
+    statuses:
+      2027: "Active"
+      2028: "Active"
+      2029: "Active"
+      2030: "Active"
+      2031: "Active"
+      2032: "Active"
+      2033: "Active"
+
+  # $27M/yr cash + 5% PV of $5M/yr deferred to 2032-41, stripping sunk $21M bonus.
+  - name: "Francisco Lindor"
+    team: "NYM"
+    fa_year: 2032
+    salaries:
+      2027: 30200000
+      2028: 30400000
+      2029: 30600000
+      2030: 30800000
+      2031: 31000000
+    statuses:
+      2027: "Active"
+      2028: "Active"
+      2029: "Active"
+      2030: "Active"
+      2031: "Active"
+
+  # $15M/yr cash + 5% PV of $10M/yr deferred 10 yrs (matches Spotrac CBT).
+  - name: "José Ramírez"
+    team: "CLE"
+    fa_year: 2033
+    salaries:
+      2027: 20800000
+      2028: 20800000
+      2029: 20800000
+      2030: 20800000
+      2031: 20800000
+      2032: 20800000
+    statuses:
+      2027: "Active"
+      2028: "Active"
+      2029: "Active"
+      2030: "Active"
+      2031: "Active"
+      2032: "Active"
+
+  # Exact cash + 5% PV of $21M deferred through 2050.
+  - name: "Seiya Suzuki"
+    team: "SD"
+    fa_year: 2032
+    salaries:
+      2027: 11800000
+      2028: 21600000
+      2029: 21700000
+      2030: 21800000
+      2031: 21900000
+    statuses:
+      2027: "Active"
+      2028: "Active"
+      2029: "Active"
+      2030: "Active"
+      2031: "Active"
+
+  # $45M / $50M / $50M cash + 5% PV of $10M/yr deferred to 2036-45; excludes $10M Feb 2027 signing bonus.
+  - name: "Kyle Tucker"
+    team: "LAD"
+    fa_year: 2030
+    salaries:
+      2027: 50200000
+      2028: 55400000
+      2029: 55700000
+    statuses:
+      2027: "Active"
+      2028: "Opt-Out"
+      2029: "Opt-Out"
+
+  # $42.22M/yr cash + 5% PV of $2.78M/yr deferred to 2038-46; excludes $45M signing bonus.
+  - name: "Tarik Skubal"
+    team: "NYM"
+    fa_year: 2036
+    salaries:
+      2027: 43500000
+      2028: 43500000
+      2029: 43500000
+      2030: 43500000
+      2031: 43500000
+      2032: 43500000
+      2033: 43500000
+      2034: 43500000
+      2035: 43500000
+    statuses:
+      2027: "Active"
+      2028: "Active"
+      2029: "Active"
+      2030: "Active"
+      2031: "Active"
+      2032: "Active"
+      2033: "Active"
+      2034: "Active"
+      2035: "Active"
+
+  # 5yr/$175M deal with NO signing bonus ($35M/yr nominal with $10/$10/$15/$20M deferred to 2034-41).
+  - name: "Alex Bregman"
+    team: "CHC"
+    fa_year: 2031
+    salaries:
+      2027: 31000000
+      2028: 31300000
+      2029: 29900000
+      2030: 28900000
+    statuses:
+      2027: "Active"
+      2028: "Active"
+      2029: "Active"
+      2030: "Active"
+
+  # ── Option buyout leakage, missing options & structural clauses ─────────────
+  # Homonym-safe: LAD 3B only (do not touch ATH SS Max Muncy).
+  - name: "Max Muncy"
+    match_team: "LAD"
+    team: "LAD"
+    fa_year: 2029
+    salaries:
+      2027: 7000000
+      2028: 10000000
+    statuses:
+      2027: "Active"
+      2028: "Club"
+    buyouts:
+      2028: 3000000
+
+  # 2035-37 is a single 3-yr $89M ($33M/$28M/$28M) Club Option block ($0 buyout).
+  - name: "Bobby Witt Jr."
+    team: "KC"
+    fa_year: 2038
+    salaries:
+      2035: 33000000
+      2036: 28000000
+      2037: 28000000
+    statuses:
+      2035: "Club"
+      2036: "Club"
+      2037: "Club"
+    buyouts:
+      2035: 0
+      2036: 0
+      2037: 0
+    clauses:
+      - type: "multi_year_block_option"
+        year: 2035
+        block_years: [2035, 2036, 2037]
+        block_salaries: [33000000, 28000000, 28000000]
+        buyout: 0
+
+  # Missing 2031 $20M Vesting/Player Option ($2M buyout if unvested).
+  - name: "Cal Raleigh"
+    team: "SEA"
+    fa_year: 2032
+    salaries:
+      2031: 20000000
+    statuses:
+      2031: "Vesting Option"
+    buyouts:
+      2031: 2000000
+    clauses:
+      - type: "vesting_option"
+        year: 2031
+        vest_sal: 20000000
+        vest_as_player_option: true
+        healthy_opp_thresh: 0.85
+        fallback_type: "buyout_only"
+        fallback_sal: 20000000
+        buyout: 2000000
+
+  # 2029-32 are sequential Vesting Options (575 PA proxy, Club Option if unvested, $0 buyout).
+  - name: "Carlos Correa"
+    team: "HOU"
+    fa_year: 2033
+    salaries:
+      2029: 25000000
+      2030: 20000000
+      2031: 15000000
+      2032: 10000000
+    statuses:
+      2029: "Vesting Option"
+      2030: "Vesting Option"
+      2031: "Vesting Option"
+      2032: "Vesting Option"
+    buyouts:
+      2029: 0
+      2030: 0
+      2031: 0
+      2032: 0
+    clauses:
+      - type: "vesting_option"
+        year: 2029
+        vest_sal: 25000000
+        healthy_opp_thresh: 0.85
+        fallback_type: "club"
+        fallback_sal: 25000000
+        buyout: 0
+      - type: "vesting_option"
+        year: 2030
+        vest_sal: 20000000
+        healthy_opp_thresh: 0.85
+        fallback_type: "club"
+        fallback_sal: 20000000
+        buyout: 0
+      - type: "vesting_option"
+        year: 2031
+        vest_sal: 15000000
+        healthy_opp_thresh: 0.85
+        fallback_type: "club"
+        fallback_sal: 15000000
+        buyout: 0
+      - type: "vesting_option"
+        year: 2032
+        vest_sal: 10000000
+        healthy_opp_thresh: 0.85
+        fallback_type: "club"
+        fallback_sal: 10000000
+        buyout: 0
+
+  # $18.5M cash + 5% PV of $4.5M/yr deferred 10 yrs; 2029 $6.5M option is injury-conditional only.
+  - name: "Edwin Díaz"
+    team: "LAD"
+    fa_year: 2030
+    salaries:
+      2027: 21200000
+      2028: 21200000
+      2029: 6500000
+    statuses:
+      2027: "Active"
+      2028: "Active"
+      2029: "Club"
+    buyouts:
+      2029: 0
+    clauses:
+      - type: "conditional_injury_option"
+        year: 2029
+        club_sal: 6500000
+        injury_window_years: [2027, 2028]
+        injury_opp_thresh: 0.55
+
+  # 2035 $30M Club Option converts to $30M Player Option on MVP-tier performance (>= 6.0 WAR in 2027-34).
+  - name: "Jackson Merrill"
+    team: "SD"
+    fa_year: 2036
+    salaries:
+      2035: 30000000
+    statuses:
+      2035: "Club"
+    buyouts:
+      2035: 0
+    clauses:
+      - type: "converting_option"
+        mode: "award_club_to_player"
+        year: 2035
+        club_sal: 30000000
+        player_sal: 30000000
+        award_window_years: [2027, 2028, 2029, 2030, 2031, 2032, 2033, 2034]
+        award_war_thresh: 6.0
+        buyout: 0
+
+  # 2028 $16M Player Option; if declined, TOR holds $40M Club Option ($1.5M buyout).
+  - name: "Jazz Chisholm Jr."
+    team: "TOR"
+    fa_year: 2029
+    salaries:
+      2028: 16000000
+    statuses:
+      2028: "Player Option"
+    clauses:
+      - type: "converting_option"
+        mode: "player_to_club"
+        year: 2028
+        player_sal: 16000000
+        club_sal: 40000000
+        buyout: 1500000
+
+  # If France declines 2028 $8.5M PO -> SD 3yr/$45M ($15M/yr, 2028-30) Club Option block;
+  # if he exercises 2028 and declines 2029 -> SD 2yr/$28M ($14M/yr, 2029-30) Club Option block.
+  - name: "Ty France"
+    team: "SD"
+    clauses:
+      - type: "converting_option"
+        mode: "player_to_club_block"
+        year: 2028
+        player_sal: 8500000
+        club_block_years: [2028, 2029, 2030]
+        club_block_salaries: [15000000, 15000000, 15000000]
+        buyout: 0
+      - type: "converting_option"
+        mode: "player_to_club_block"
+        year: 2029
+        player_sal: 8500000
+        club_block_years: [2029, 2030]
+        club_block_salaries: [14000000, 14000000]
+        buyout: 0
+
+  # Julio already locked into 8yr/$240M ($30M/yr) Club Option floor (3 Top-10 MVP finishes, 1 Top-5, 3 AS, 2 SS).
+  # SEA decides after 2028 (using 2027-28 WAR only); if declined, Julio decides 5yr PO (2030-34, $20M-$25M/yr) after 2029.
+  - name: "Julio Rodríguez"
+    team: "SEA"
+    fa_year: 2040
+    salaries:
+      2027: 18000000
+      2028: 18000000
+      2029: 18000000
+      2030: 30000000
+      2031: 30000000
+      2032: 30000000
+      2033: 30000000
+      2034: 30000000
+      2035: 30000000
+      2036: 30000000
+      2037: 30000000
+      2038: 35000000
+      2039: 35000000
+    statuses:
+      2027: "Active"
+      2028: "Active"
+      2029: "Active"
+      2030: "Club"
+      2031: "Club"
+      2032: "Club"
+      2033: "Club"
+      2034: "Club"
+      2035: "Club"
+      2036: "Club"
+      2037: "Club"
+      2038: "Club"
+      2039: "Club"
+    buyouts:
+      2030: 0
+    clauses:
+      - type: "julio_cascading_option"
+        year: 2030
+        eval_years: [2027, 2028]
+        club_decision_year: 2028
+        player_decision_year: 2029
+        base_club_years: [2030, 2031, 2032, 2033, 2034, 2035, 2036, 2037]
+        ext_club_years: [2030, 2031, 2032, 2033, 2034, 2035, 2036, 2037, 2038, 2039]
+        player_block_years: [2030, 2031, 2032, 2033, 2034]
+        tier_floor_sal: 30000000
+        tier_top10_sal: 32500000
+        tier_top5_sal: 35000000
+        tier_2mvp_sal: 35000000
+        player_floor_sal: 20000000
+        player_max_sal: 25000000
+
+  # NYM can void 2030 Opt-Out by raising 2030-39 salaries by +$4.0M/yr (+$40M total).
+  - name: "Juan Soto"
+    team: "NYM"
+    clauses:
+      - type: "voidable_opt_out"
+        year: 2030
+        annual_bump: 4000000
+        bump_through_year: 2039
+
+  # TOR can void 2028 Opt-Out by exercising 2030 $15M Club Option early (+$2.5M/yr escalator on 2028-29).
+  - name: "Anthony Santander"
+    team: "TOR"
+    clauses:
+      - type: "voidable_opt_out"
+        year: 2028
+        annual_bump: 2500000
+        bump_through_year: 2029
+        exercise_option_year: 2030
+        exercise_option_sal: 15000000
+
+  # $5.0M opt-out bonus on 2028 Player Option.
+  - name: "Bo Bichette"
+    team: "NYM"
+    clauses:
+      - type: "opt_out_bonus"
+        year: 2028
+        bonus: 5000000
+
+  # 2029 $12M Vesting Option (60+ G proxy), else $9M Club Option with $1M buyout.
+  - name: "Tyler Rogers"
+    team: "TOR"
+    statuses:
+      2029: "Vesting Option"
+    salaries:
+      2029: 9000000
+    buyouts:
+      2029: 1000000
+    clauses:
+      - type: "vesting_option"
+        year: 2029
+        vest_sal: 12000000
+        healthy_opp_thresh: 0.85
+        fallback_type: "club"
+        fallback_sal: 9000000
+        buyout: 1000000

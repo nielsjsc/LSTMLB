@@ -558,6 +558,14 @@ def revalue_single_player(
         else {}
     )
 
+    # Inherit structural contract clauses unless the user explicitly altered contract structure/years
+    has_contract_override = any(
+        ov.get(k) is not None
+        for k in ("years_control", "contract_structure", "yearly_statuses", "yearly_salaries_m")
+    )
+    snap_clauses = snapshot.get("contract_clauses")
+    resolved_clauses = {pid: snap_clauses} if (snap_clauses and not has_contract_override) else None
+
     k_out = _run_mc_kernel(
         years_grid=years_grid,
         current_year=current_year,
@@ -593,6 +601,7 @@ def revalue_single_player(
         v3_dist_map=v3_dist_map,
         rp_stuff_lu=rp_stuff_lu,
         resolved_prospect_blends=resolved_pb,
+        contract_clauses=resolved_clauses,
     )
 
     custom_tv = float(round(k_out["tv_mean"][0]))

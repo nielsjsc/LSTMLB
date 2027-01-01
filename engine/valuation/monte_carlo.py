@@ -1251,6 +1251,43 @@ def calculate_trade_values(
             "pinfo_pos": pinfo_pos,
         }
 
+    # Resolve structural contract clauses from config/contract_overrides.yaml -> mlbam_id
+    contract_clauses_map: dict[int, list[dict]] = {}
+    try:
+        from .salary_cleaner import load_contract_clauses
+        from engine.projections.name_utils import normalize_name as _mc_norm_name
+        from engine.projections.player_utils import normalize_team_code as _mc_norm_team
+        raw_clauses = load_contract_clauses()
+        if raw_clauses:
+            _name_col_mc = "Name" if "Name" in future_df.columns else ("name" if "name" in future_df.columns else None)
+            if _name_col_mc is not None:
+                _pid_info = (
+                    future_df.drop_duplicates(subset=["mlbam_id"])
+                    .set_index("mlbam_id")[ [_name_col_mc, "Team"] ]
+                    .to_dict("index")
+                )
+                _by_norm: dict[str, list[tuple[int, str]]] = {}
+                for _pid_i in player_ids:
+                    _inf = _pid_info.get(int(_pid_i))
+                    if not _inf:
+                        continue
+                    _nn = _mc_norm_name(str(_inf.get(_name_col_mc) or ""))
+                    _tm = _mc_norm_team(str(_inf.get("Team") or ""))
+                    _by_norm.setdefault(_nn, []).append((int(_pid_i), _tm))
+                for _cl_entry in raw_clauses:
+                    _cands = _by_norm.get(_cl_entry["norm_name"], [])
+                    if not _cands:
+                        continue
+                    if len(_cands) > 1 and _cl_entry.get("match_team"):
+                        _filt = [c for c in _cands if c[1] == _cl_entry["match_team"]]
+                        if _filt:
+                            _cands = _filt
+                    contract_clauses_map[_cands[0][0]] = _cl_entry["clauses"]
+                if contract_clauses_map:
+                    logger.info("Matched structural contract clauses for %d players", len(contract_clauses_map))
+    except Exception as _cl_exc:
+        logger.warning("Could not load structural contract clauses: %s", _cl_exc)
+
     k_out = _run_mc_kernel(
         years_grid=years_grid,
         current_year=current_year,
@@ -1286,6 +1323,7 @@ def calculate_trade_values(
         v3_dist_map=v3_dist_map,
         rp_stuff_lu=rp_stuff_lu,
         resolved_prospect_blends=resolved_prospect_blends,
+        contract_clauses=contract_clauses_map,
     )
 
     tv_mean = k_out["tv_mean"]
@@ -1333,6 +1371,7 @@ def calculate_trade_values(
                 "v3_dist": [float(x) for x in v3_v] if v3_v is not None else None,
                 "rp_stuff": {k: float(v) for k, v in rp_s.items()} if rp_s is not None else None,
                 "prospect_blend": resolved_prospect_blends.get(int(pid)),
+                "contract_clauses": contract_clauses_map.get(int(pid)),
                 "baseline_summary": {
                     "trade_value": float(round(tv_mean[i])),
                     "trade_value_p10": float(round(tv_p10[i])),
@@ -1611,6 +1650,7 @@ def _run_mc_kernel(
     v3_dist_map: dict[int, np.ndarray],
     rp_stuff_lu: dict[int, dict[str, float]],
     resolved_prospect_blends: dict[int, dict],
+    contract_clauses: Optional[dict[int, list[dict]]] = None,
 ) -> dict[str, np.ndarray]:
     """Pure vectorized Monte Carlo simulation kernel shared by batch & single-player revaluation."""
     Config.Market.load_calibration()
@@ -2276,7 +2316,10 @@ def _run_mc_kernel(
         fut_opt_value += np.where(non_fa_tau, path_surp_tau.mean(axis=1), 0.0)
 
     # ── 2. Non-anticipative pathwise contract & option valuation ─────────────
-    control_alive = np.broadcast_to(st_codes[:, 0:1] != _ST_FA, (N, M)).copy()
+    _alive_init = (st_codes[:, 0] != _ST_FA) | (
+        (is_offseason_i & (st_codes[:, 1] != _ST_FA)) if T > 1 else np.zeros(N, dtype=bool)
+    )
+    control_alive = np.broadcast_to(_alive_init[:, None], (N, M)).copy()
     prearb_opts_used = np.zeros((N, M), dtype=int)
     waiver_rng_draws = rng_draws["waiver_rng"]
     npv_surplus = np.zeros((N, M), dtype=float)
@@ -2296,10 +2339,103 @@ def _run_mc_kernel(
     e_pv_prod = np.zeros((N, T), dtype=float)
     e_pv_sal = np.zeros((N, T), dtype=float)
 
+    # Structural contract clause routing (zero overhead for players without clauses)
+    yr_to_t: dict[int, int] = {int(y): idx for idx, y in enumerate(years_grid)}
+    clauses_by_idx: dict[int, dict[int, list[dict]]] = {}
+    if contract_clauses:
+        for idx_i, pid_i in enumerate(player_ids):
+            c_list = contract_clauses.get(int(pid_i))
+            if not c_list:
+                continue
+            by_t: dict[int, list[dict]] = {}
+            for cl in c_list:
+                cl_yr = cl.get("year")
+                if cl_yr is not None and int(cl_yr) in yr_to_t:
+                    by_t.setdefault(yr_to_t[int(cl_yr)], []).append(cl)
+            if by_t:
+                clauses_by_idx[idx_i] = by_t
+
+    path_sal_override: dict[tuple[int, int], np.ndarray] = {}
+    path_locked_signed: dict[tuple[int, int], np.ndarray] = {}
+    path_forced_fa: dict[tuple[int, int], np.ndarray] = {}
+
+    def _cond_prod_vec(idx_i: int, tau: int, info_t: int) -> np.ndarray:
+        """Exact conditional E[SCURVE(WAR_tau) | F_{info_t}] vector (M,) for player idx_i."""
+        if info_t < 0 or (info_t == 0 and bool(is_offseason_i[idx_i])):
+            e_war_tau = np.full(M, max(0.0, float(ref_war[idx_i, tau])), dtype=float)
+        else:
+            steps_ahead = max(1, tau - info_t)
+            rho_pow = rho ** steps_ahead
+            cond_var_tau = max(1e-8, s_var[idx_i, tau] - (rho_pow * rho_pow) * s_var[idx_i, info_t])
+            e_war_tau = _truncated_normal_pos_mean(
+                m_loc[idx_i, tau] + rho_pow * z[idx_i, :, info_t],
+                math.sqrt(cond_var_tau),
+            )
+        return _hedonic_prod_val(
+            eff_war=np.asarray(e_war_tau, dtype=float),
+            ref_war=float(ref_war[idx_i, tau]),
+            role_code=int(role_codes[idx_i]),
+            econ_delta=float(econ_delta[idx_i, tau]),
+            fip_gap_0=float(fip_gap_0[idx_i, tau]),
+            w_slot_full=float(w_slot_full[idx_i, tau]),
+            s_min_full=float(s_min_vec[tau]),
+            inflation=float(inflation_vec[tau]),
+            mkt_cfg=mkt_cfg,
+            sf=1.0,
+            pit_share=float(pit_war_share[idx_i, tau]),
+            def_war=float(def_war_mat[idx_i, tau]),
+            is_catcher=bool(is_catcher_arr[idx_i]),
+            rp_sp_w=float(rp_sp_w_mat[idx_i, tau]),
+            rp_ip=float(rp_ip_mat[idx_i, tau]),
+        )
+
+    def _window_npv(
+        idx_i: int,
+        tau_list: list[int],
+        sal_per_tau: list[np.ndarray | float],
+        info_t: int,
+        disc_anchor_t: int,
+    ) -> tuple[np.ndarray, np.ndarray]:
+        p_npv = np.zeros(M, dtype=float)
+        s_npv = np.zeros(M, dtype=float)
+        for tau, s_val in zip(tau_list, sal_per_tau):
+            if tau < 0 or tau >= T:
+                continue
+            df_p = (1.0 + mkt_cfg.DISCOUNT_RATE) ** -(tau - disc_anchor_t)
+            df_s = (1.0 + mkt_cfg.GUARANTEED_SALARY_DISCOUNT_RATE) ** -(tau - disc_anchor_t)
+            p_npv += _cond_prod_vec(idx_i, tau, info_t) * df_p
+            s_npv += np.asarray(s_val, dtype=float) * df_s
+        return p_npv, s_npv
+
+    def _set_path_lock(idx_i: int, tau: int, mask_m: np.ndarray, sal_m: np.ndarray | float) -> None:
+        if tau < 0 or tau >= T:
+            return
+        prev_l = path_locked_signed.get((idx_i, tau))
+        path_locked_signed[(idx_i, tau)] = mask_m.copy() if prev_l is None else (prev_l | mask_m)
+        prev_s = path_sal_override.get((idx_i, tau))
+        base_s = np.full(M, float(fixed_sal[idx_i, tau]), dtype=float) if prev_s is None else prev_s
+        path_sal_override[(idx_i, tau)] = np.where(mask_m, sal_m, base_s)
+
+    def _set_path_fa(idx_i: int, tau: int, mask_m: np.ndarray) -> None:
+        if tau < 0 or tau >= T:
+            return
+        prev_f = path_forced_fa.get((idx_i, tau))
+        path_forced_fa[(idx_i, tau)] = mask_m.copy() if prev_f is None else (prev_f | mask_m)
+
     for t in range(T):
         st_t = st_codes[:, t]                       # (N,)
-        active_fa = st_t == _ST_FA
+        # In offseason ROS (t == 0 and rem_frac <= 0.02), a newly signed NPB / FA player whose
+        # 2026 row is FA must NOT kill control_alive before their 2027+ signed contract starts.
+        if t == 0 and T > 1:
+            active_fa = (st_t == _ST_FA) & ~(is_offseason_i & (st_codes[:, 1] != _ST_FA))
+        else:
+            active_fa = st_t == _ST_FA
         control_alive = control_alive & (~active_fa[:, None])
+        # Apply any per-path forced FA masks (e.g. Julio 2035-39 on 5-yr PO paths)
+        for idx_i in clauses_by_idx:
+            ffa = path_forced_fa.get((idx_i, t))
+            if ffa is not None:
+                control_alive[idx_i] = control_alive[idx_i] & (~ffa)
         if not control_alive.any():
             break
 
@@ -2364,6 +2500,9 @@ def _run_mc_kernel(
         m_signed = st_t == _ST_SIGNED
         if m_signed.any():
             sal_t[m_signed] = fixed_sal[m_signed, t][:, None]
+            for idx_i in clauses_by_idx:
+                if m_signed[idx_i] and (idx_i, t) in path_sal_override:
+                    sal_t[idx_i] = path_sal_override[(idx_i, t)]
 
         # (b) Pre-Arb years: active on 26-man roster iff E[SCURVE(WAR_t)] >= p_min;
         # otherwise club can option player to AAA ($0 surplus, retains future Pre-Arb/Arb rights)
@@ -2478,25 +2617,331 @@ def _run_mc_kernel(
                 control_alive[m_arb] = control_alive[m_arb] & tender
                 sal_t[m_arb] = proposed_arb
 
-        # (d) Option years (Team Option, Player Option / Opt-Out, Mutual Option)
+        # (d) Option years (Team Option, Player Option / Opt-Out, Mutual Option) + Structural Clauses
         m_opt = np.isin(st_t, [_ST_TEAM_OPT, _ST_PLAYER_OPT, _ST_MUTUAL_OPT])
-        if m_opt.any():
-            opt_indices = np.where(m_opt)[0]
+        extra_clause_indices = [
+            idx_i for idx_i in clauses_by_idx
+            if (t in clauses_by_idx[idx_i] or (idx_i, t) in path_locked_signed) and not m_opt[idx_i]
+        ]
+        if m_opt.any() or extra_clause_indices:
+            opt_indices = list(np.where(m_opt)[0]) + extra_clause_indices
             for idx_i in opt_indices:
                 # In offseason ROS (rem_frac <= 0.02, i.e. season complete including 161-game clubs),
                 # t == 0 is already finished; never evaluate an expired prior-year option or kill a newly signed t >= 1 deal.
                 if t == 0 and rem_frac_arr[idx_i] <= 0.02:
                     continue
+
+                locked_m = path_locked_signed.get((idx_i, t))
+                if locked_m is not None and locked_m.all():
+                    sal_t[idx_i] = path_sal_override.get((idx_i, t), np.full(M, float(fixed_sal[idx_i, t])))
+                    continue
+
+                active_eval = np.ones(M, dtype=bool) if locked_m is None else (~locked_m)
+                cl_list = clauses_by_idx.get(idx_i, {}).get(t)
+                if cl_list:
+                    cl = cl_list[0]
+                    ctype = cl.get("type", "")
+                    info_prev = t - 1
+                    cur_sal = path_sal_override.get((idx_i, t), np.full(M, float(fixed_sal[idx_i, t]), dtype=float)).copy()
+
+                    if ctype == "voidable_opt_out":
+                        # Standard remaining window up to next FA / Team / Mutual option
+                        win_taus: list[int] = []
+                        win_sals: list[float] = []
+                        for tau in range(t, T):
+                            c_tau = st_codes[idx_i, tau]
+                            if c_tau in (_ST_FA, _ST_TEAM_OPT, _ST_MUTUAL_OPT):
+                                break
+                            win_taus.append(tau)
+                            win_sals.append(float(fixed_sal[idx_i, tau]))
+                        rem_prod_npv, rem_sal_npv = _window_npv(idx_i, win_taus, win_sals, info_prev, t)
+                        wants_out = active_eval & (rem_prod_npv > rem_sal_npv)
+
+                        bump = float(cl.get("annual_bump", 0.0))
+                        bump_end = yr_to_t.get(int(cl.get("bump_through_year", years_grid[-1])), T - 1)
+                        ex_opt_yr = cl.get("exercise_option_year")
+                        ex_opt_t = yr_to_t.get(int(ex_opt_yr)) if ex_opt_yr is not None else None
+                        ex_opt_sal = float(cl.get("exercise_option_sal", 0.0))
+
+                        void_taus = list(win_taus)
+                        void_sals = [
+                            s + (bump if tau <= bump_end else 0.0)
+                            for tau, s in zip(win_taus, win_sals)
+                        ]
+                        if ex_opt_t is not None and ex_opt_t not in void_taus:
+                            void_taus.append(ex_opt_t)
+                            void_sals.append(ex_opt_sal)
+                        void_prod_npv, void_sal_npv = _window_npv(idx_i, void_taus, void_sals, info_prev, t)
+                        club_voids = wants_out & (void_prod_npv > void_sal_npv)
+                        player_leaves = wants_out & (~club_voids)
+
+                        control_alive[idx_i] = control_alive[idx_i] & (~player_leaves)
+                        if club_voids.any():
+                            for tau, vsal in zip(void_taus, void_sals):
+                                if tau == t:
+                                    cur_sal = np.where(club_voids, vsal, cur_sal)
+                                else:
+                                    _set_path_lock(idx_i, tau, club_voids, vsal)
+                        sal_t[idx_i] = cur_sal
+                        continue
+
+                    elif ctype == "converting_option":
+                        mode = cl.get("mode", "")
+                        c_sal = float(cl.get("club_sal", fixed_sal[idx_i, t]))
+                        p_sal = float(cl.get("player_sal", fixed_sal[idx_i, t]))
+                        bo = float(cl.get("buyout", 0.0))
+
+                        if mode == "club_to_player":
+                            # Club exercises at c_sal iff E[Prod] >= c_sal; else converts to Player Option at p_sal
+                            club_ex = active_eval & (exp_prod_t[idx_i] >= c_sal)
+                            player_ex = active_eval & (~club_ex) & (exp_prod_t[idx_i] <= p_sal)
+                            leaves = active_eval & (~club_ex) & (~player_ex)
+                            control_alive[idx_i] = control_alive[idx_i] & (~leaves)
+                            cur_sal = np.where(club_ex, c_sal, np.where(player_ex, p_sal, cur_sal))
+                            sal_t[idx_i] = cur_sal
+                            continue
+
+                        elif mode == "player_to_club":
+                            # Player exercises at p_sal iff E[Prod] <= p_sal; else Club Option at c_sal (buyout bo)
+                            player_ex = active_eval & (exp_prod_t[idx_i] <= p_sal)
+                            club_ex = active_eval & (~player_ex) & ((exp_prod_t[idx_i] - c_sal) >= -bo)
+                            club_decl = control_alive[idx_i] & active_eval & (~player_ex) & (~club_ex)
+                            buyout_cost_t[idx_i, club_decl] = bo
+                            control_alive[idx_i] = control_alive[idx_i] & (~(active_eval & (~player_ex) & (~club_ex)))
+                            cur_sal = np.where(player_ex, p_sal, np.where(club_ex, c_sal, cur_sal))
+                            sal_t[idx_i] = cur_sal
+                            continue
+
+                        elif mode == "player_to_club_block":
+                            # Player evaluates remaining Player Option NPV; if he declines, club holds multi-year block
+                            win_taus = []
+                            win_sals = []
+                            for tau in range(t, T):
+                                c_tau = st_codes[idx_i, tau]
+                                if c_tau in (_ST_FA, _ST_TEAM_OPT, _ST_MUTUAL_OPT):
+                                    break
+                                win_taus.append(tau)
+                                win_sals.append(float(fixed_sal[idx_i, tau]))
+                            rem_p, rem_s = _window_npv(idx_i, win_taus, win_sals, info_prev, t)
+                            player_ex = active_eval & (rem_s >= rem_p)
+                            blk_taus = [yr_to_t[int(y)] for y in cl.get("club_block_years", []) if int(y) in yr_to_t]
+                            blk_sals = [float(s) for s in cl.get("club_block_salaries", [])]
+                            blk_p, blk_s = _window_npv(idx_i, blk_taus, blk_sals, info_prev, t)
+                            club_ex = active_eval & (~player_ex) & ((blk_p - blk_s) >= -bo)
+                            club_decl = control_alive[idx_i] & active_eval & (~player_ex) & (~club_ex)
+                            buyout_cost_t[idx_i, club_decl] = bo
+                            control_alive[idx_i] = control_alive[idx_i] & (~(active_eval & (~player_ex) & (~club_ex)))
+                            if club_ex.any():
+                                for tau_b, sal_b in zip(blk_taus, blk_sals):
+                                    if tau_b == t:
+                                        cur_sal = np.where(club_ex, sal_b, cur_sal)
+                                    else:
+                                        _set_path_lock(idx_i, tau_b, club_ex, sal_b)
+                                # After club block ends, player becomes FA (no remaining PO years)
+                                last_blk = max(blk_taus) if blk_taus else t
+                                for tau_after in range(last_blk + 1, T):
+                                    _set_path_fa(idx_i, tau_after, club_ex)
+                            cur_sal = np.where(player_ex, p_sal, cur_sal)
+                            sal_t[idx_i] = cur_sal
+                            continue
+
+                        elif mode == "award_club_to_player":
+                            # Converts from Club Option to Player Option if peak prior WAR >= award_war_thresh
+                            aw_taus = [yr_to_t[int(y)] for y in cl.get("award_window_years", []) if int(y) in yr_to_t and yr_to_t[int(y)] < t]
+                            aw_thresh = float(cl.get("award_war_thresh", 6.0))
+                            if aw_taus:
+                                peak_aw = eff_war[idx_i, :, aw_taus].max(axis=0)
+                                is_po_path = active_eval & (peak_aw >= aw_thresh)
+                            else:
+                                is_po_path = np.zeros(M, dtype=bool)
+                            is_co_path = active_eval & (~is_po_path)
+                            po_stays = is_po_path & (exp_prod_t[idx_i] <= p_sal)
+                            co_ex = is_co_path & ((exp_prod_t[idx_i] - c_sal) >= -bo)
+                            co_decl = control_alive[idx_i] & is_co_path & (~co_ex)
+                            buyout_cost_t[idx_i, co_decl] = bo
+                            stays_all = (~active_eval) | po_stays | co_ex
+                            control_alive[idx_i] = control_alive[idx_i] & stays_all
+                            cur_sal = np.where(po_stays, p_sal, np.where(co_ex, c_sal, cur_sal))
+                            sal_t[idx_i] = cur_sal
+                            continue
+
+                    elif ctype == "multi_year_block_option":
+                        blk_taus = [yr_to_t[int(y)] for y in cl.get("block_years", []) if int(y) in yr_to_t]
+                        blk_sals = [float(s) for s in cl.get("block_salaries", [])]
+                        bo = float(cl.get("buyout", 0.0))
+                        blk_p, blk_s = _window_npv(idx_i, blk_taus, blk_sals, info_prev, t)
+                        club_ex = active_eval & ((blk_p - blk_s) >= -bo)
+                        decl = control_alive[idx_i] & active_eval & (~club_ex)
+                        buyout_cost_t[idx_i, decl] = bo
+                        control_alive[idx_i] = control_alive[idx_i] & ((~active_eval) | club_ex)
+                        if club_ex.any():
+                            for tau_b, sal_b in zip(blk_taus, blk_sals):
+                                if tau_b == t:
+                                    cur_sal = np.where(club_ex, sal_b, cur_sal)
+                                else:
+                                    _set_path_lock(idx_i, tau_b, club_ex, sal_b)
+                        sal_t[idx_i] = cur_sal
+                        continue
+
+                    elif ctype == "julio_cascading_option":
+                        # SEA decides after 2028 using strictly 2027-28 WAR & 2028 state (no peeking at 2029!).
+                        # Base floor already locked at 8yr/$240M ($30M/yr) from 3 prior Top-10 MVP finishes.
+                        eval_taus = [yr_to_t[int(y)] for y in cl.get("eval_years", [2027, 2028]) if int(y) in yr_to_t]
+                        t_club_dec = yr_to_t.get(int(cl.get("club_decision_year", 2028)), max(0, t - 2))
+                        t_po_dec = yr_to_t.get(int(cl.get("player_decision_year", 2029)), max(0, t - 1))
+                        base_taus = [yr_to_t[int(y)] for y in cl.get("base_club_years", []) if int(y) in yr_to_t]
+                        ext_taus = [yr_to_t[int(y)] for y in cl.get("ext_club_years", []) if int(y) in yr_to_t]
+                        po_taus = [yr_to_t[int(y)] for y in cl.get("player_block_years", []) if int(y) in yr_to_t]
+
+                        w_eval = eff_war[idx_i, :, eval_taus]  # (len(eval_taus), M)
+                        n_top10 = (w_eval >= 5.5).sum(axis=0)
+                        n_top5 = (w_eval >= 6.5).sum(axis=0)
+                        n_mvp = (w_eval >= 8.0).sum(axis=0)
+
+                        is_10yr = n_mvp >= 2
+                        club_sal_vec = np.full(M, float(cl.get("tier_floor_sal", 30_000_000.0)), dtype=float)
+                        club_sal_vec = np.where(n_top10 >= 1, float(cl.get("tier_top10_sal", 32_500_000.0)), club_sal_vec)
+                        club_sal_vec = np.where((n_top5 >= 2) | (n_mvp >= 1), float(cl.get("tier_top5_sal", 35_000_000.0)), club_sal_vec)
+                        club_sal_vec = np.where(is_10yr, float(cl.get("tier_2mvp_sal", 35_000_000.0)), club_sal_vec)
+
+                        # Club evaluates 8-yr or 10-yr block at end of 2028 (info_t = t_club_dec)
+                        p8, s8 = _window_npv(idx_i, base_taus, [club_sal_vec] * len(base_taus), t_club_dec, t)
+                        p10, s10 = _window_npv(idx_i, ext_taus, [club_sal_vec] * len(ext_taus), t_club_dec, t)
+                        club_p = np.where(is_10yr, p10, p8)
+                        club_s = np.where(is_10yr, s10, s8)
+                        club_ex = active_eval & (club_p >= club_s)
+
+                        # If SEA declines, Julio evaluates 5-yr Player Option (2030-34) after 2029 (info_t = t_po_dec)
+                        po_floor = float(cl.get("player_floor_sal", 20_000_000.0))
+                        po_max = float(cl.get("player_max_sal", 25_000_000.0))
+                        w_29 = eff_war[idx_i, :, t_po_dec] if t_po_dec < T else np.zeros(M)
+                        extra_awards = n_top10 + (w_29 >= 5.5).astype(int)
+                        po_sal_vec = np.minimum(po_max, po_floor + extra_awards * 2_500_000.0)
+                        po_p, po_s = _window_npv(idx_i, po_taus, [po_sal_vec] * len(po_taus), t_po_dec, t)
+                        player_ex = active_eval & (~club_ex) & (po_s >= po_p)
+                        leaves = active_eval & (~club_ex) & (~player_ex)
+
+                        control_alive[idx_i] = control_alive[idx_i] & (~leaves)
+                        # Lock 8-yr or 10-yr club paths
+                        club_ex_8 = club_ex & (~is_10yr)
+                        club_ex_10 = club_ex & is_10yr
+                        if club_ex_8.any():
+                            for tau_b in base_taus:
+                                if tau_b == t:
+                                    cur_sal = np.where(club_ex_8, club_sal_vec, cur_sal)
+                                else:
+                                    _set_path_lock(idx_i, tau_b, club_ex_8, club_sal_vec)
+                            for tau_fa in ext_taus:
+                                if tau_fa not in base_taus:
+                                    _set_path_fa(idx_i, tau_fa, club_ex_8)
+                        if club_ex_10.any():
+                            for tau_b in ext_taus:
+                                if tau_b == t:
+                                    cur_sal = np.where(club_ex_10, club_sal_vec, cur_sal)
+                                else:
+                                    _set_path_lock(idx_i, tau_b, club_ex_10, club_sal_vec)
+                        # Lock 5-yr player option paths and force FA after 2034
+                        if player_ex.any():
+                            for tau_b in po_taus:
+                                if tau_b == t:
+                                    cur_sal = np.where(player_ex, po_sal_vec, cur_sal)
+                                else:
+                                    _set_path_lock(idx_i, tau_b, player_ex, po_sal_vec)
+                            for tau_fa in ext_taus:
+                                if tau_fa not in po_taus:
+                                    _set_path_fa(idx_i, tau_fa, player_ex)
+                        sal_t[idx_i] = cur_sal
+                        continue
+
+                    elif ctype == "vesting_option":
+                        v_sal = float(cl.get("vest_sal", fixed_sal[idx_i, t]))
+                        opp_th = float(cl.get("healthy_opp_thresh", 0.85))
+                        min_w = float(cl.get("vest_min_war", 0.25 if role_codes[idx_i] == 2 else 0.50))
+                        fb_type = str(cl.get("fallback_type", "club"))
+                        fb_sal = float(cl.get("fallback_sal", v_sal))
+                        bo = float(cl.get("buyout", 0.0))
+                        vest_as_po = bool(cl.get("vest_as_player_option", False))
+
+                        if t > 0:
+                            vested = active_eval & (opp_mult[idx_i, :, t - 1] >= opp_th) & (eff_war[idx_i, :, t - 1] >= min_w)
+                        else:
+                            vested = np.zeros(M, dtype=bool)
+                        unvested = active_eval & (~vested)
+
+                        if vest_as_po:
+                            # Vests as a Player Option (e.g. Cal Raleigh 2031)
+                            v_stays = vested & (exp_prod_t[idx_i] <= v_sal)
+                            v_leaves = vested & (~v_stays)
+                        else:
+                            # Vests automatically as Signed year
+                            v_stays = vested
+                            v_leaves = np.zeros(M, dtype=bool)
+
+                        if fb_type == "club":
+                            fb_stays = unvested & ((exp_prod_t[idx_i] - fb_sal) >= -bo)
+                            fb_decl = control_alive[idx_i] & unvested & (~fb_stays)
+                            buyout_cost_t[idx_i, fb_decl] = bo
+                        elif fb_type == "mutual":
+                            fb_stays = unvested & (exp_prod_t[idx_i] >= fb_sal * 0.95) & (exp_prod_t[idx_i] <= fb_sal * 1.15)
+                            fb_decl = control_alive[idx_i] & unvested & (~fb_stays)
+                            buyout_cost_t[idx_i, fb_decl] = bo
+                        else:
+                            # buyout_only
+                            fb_stays = np.zeros(M, dtype=bool)
+                            fb_decl = control_alive[idx_i] & unvested
+                            buyout_cost_t[idx_i, fb_decl] = bo
+
+                        stays_all = (~active_eval) | v_stays | fb_stays
+                        control_alive[idx_i] = control_alive[idx_i] & stays_all
+                        cur_sal = np.where(v_stays, v_sal, np.where(fb_stays, fb_sal, cur_sal))
+                        sal_t[idx_i] = cur_sal
+                        continue
+
+                    elif ctype == "opt_out_bonus":
+                        bonus = float(cl.get("bonus", 0.0))
+                        win_taus = []
+                        win_sals = []
+                        for tau in range(t, T):
+                            c_tau = st_codes[idx_i, tau]
+                            if c_tau in (_ST_FA, _ST_TEAM_OPT, _ST_MUTUAL_OPT):
+                                break
+                            win_taus.append(tau)
+                            win_sals.append(float(fixed_sal[idx_i, tau]))
+                        rem_p, rem_s = _window_npv(idx_i, win_taus, win_sals, info_prev, t)
+                        opts_out = active_eval & ((rem_p + bonus) > rem_s)
+                        pays_bonus = control_alive[idx_i] & opts_out
+                        buyout_cost_t[idx_i, pays_bonus] = bonus
+                        control_alive[idx_i] = control_alive[idx_i] & (~opts_out)
+                        sal_t[idx_i] = cur_sal
+                        continue
+
+                    elif ctype == "conditional_injury_option":
+                        c_sal = float(cl.get("club_sal", fixed_sal[idx_i, t]))
+                        win_taus = [yr_to_t[int(y)] for y in cl.get("injury_window_years", []) if int(y) in yr_to_t and yr_to_t[int(y)] < t]
+                        inj_war_th = float(cl.get("injury_war_thresh", 0.15))
+                        if win_taus:
+                            had_injury = active_eval & (eff_war[idx_i, :, win_taus].min(axis=0) <= inj_war_th)
+                        else:
+                            had_injury = np.zeros(M, dtype=bool)
+                        club_ex = had_injury & (exp_prod_t[idx_i] >= c_sal)
+                        control_alive[idx_i] = control_alive[idx_i] & ((~active_eval) | club_ex)
+                        cur_sal = np.where(club_ex, c_sal, cur_sal)
+                        sal_t[idx_i] = cur_sal
+                        continue
+
+                if not m_opt[idx_i]:
+                    continue
+
                 code_i = st_t[idx_i]
                 opt_sal = fixed_sal[idx_i, t]
                 exp_bo = fixed_buyout[idx_i, t]
                 if code_i == _ST_TEAM_OPT:
                     buyout = float(exp_bo) if np.isfinite(exp_bo) else (opt_sal * mc_cfg.OPTION_BUYOUT_FRACTION)
                     exercise = (exp_prod_t[idx_i] - opt_sal) >= -buyout
-                    declined_now = control_alive[idx_i] & (~exercise)
+                    declined_now = control_alive[idx_i] & active_eval & (~exercise)
                     buyout_cost_t[idx_i, declined_now] = buyout
-                    control_alive[idx_i] = control_alive[idx_i] & exercise
-                    sal_t[idx_i] = opt_sal
+                    control_alive[idx_i] = control_alive[idx_i] & ((~active_eval) | exercise)
+                    sal_t[idx_i] = np.where(active_eval, opt_sal, path_sal_override.get((idx_i, t), opt_sal))
                 elif code_i == _ST_PLAYER_OPT:
                     rem_prod_npv = np.zeros(M, dtype=float)
                     rem_sal_npv = np.zeros(M, dtype=float)
@@ -2535,15 +2980,15 @@ def _run_mc_kernel(
                         rem_sal_npv += fixed_sal[idx_i, tau] * dfac_sal
 
                     player_stays = rem_sal_npv >= rem_prod_npv
-                    control_alive[idx_i] = control_alive[idx_i] & player_stays
-                    sal_t[idx_i] = opt_sal
+                    control_alive[idx_i] = control_alive[idx_i] & ((~active_eval) | player_stays)
+                    sal_t[idx_i] = np.where(active_eval, opt_sal, path_sal_override.get((idx_i, t), opt_sal))
                 elif code_i == _ST_MUTUAL_OPT:
                     buyout = float(exp_bo) if np.isfinite(exp_bo) else (opt_sal * mc_cfg.OPTION_BUYOUT_FRACTION * 0.5)
                     both_agree = (exp_prod_t[idx_i] >= opt_sal * 0.95) & (exp_prod_t[idx_i] <= opt_sal * 1.15)
-                    declined_now = control_alive[idx_i] & (~both_agree)
+                    declined_now = control_alive[idx_i] & active_eval & (~both_agree)
                     buyout_cost_t[idx_i, declined_now] = buyout
-                    control_alive[idx_i] = control_alive[idx_i] & both_agree
-                    sal_t[idx_i] = opt_sal
+                    control_alive[idx_i] = control_alive[idx_i] & ((~active_eval) | both_agree)
+                    sal_t[idx_i] = np.where(active_eval, opt_sal, path_sal_override.get((idx_i, t), opt_sal))
 
         # Accrue risk-matched discounted realized year-t surplus for paths still under club control:
         # risky production & non-tenderable Pre-Arb/Arb salaries use `discount_mat` (13% + epistemic),
@@ -2556,7 +3001,7 @@ def _run_mc_kernel(
         renewable_prearb = (st_t == _ST_PREARB) & (fixed_sal[:, t] <= p_min_full_t * 1.35)
         sub_hurdle_prearb = renewable_prearb & (ref_war[:, t] < w_slot_full[:, t])
 
-        active_mlb_t = control_alive & (~optioned_t)
+        active_mlb_t = control_alive & (~optioned_t) & (st_t != _ST_FA)[:, None]
         pv_prod_t = prod_disc_t * prod_val[:, :, t]
         pv_sal_t = sal_disc_t * sal_t
         pv_net = pv_prod_t - pv_sal_t
