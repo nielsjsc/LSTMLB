@@ -388,7 +388,7 @@ const PlayerDetails: React.FC = () => {
         year: proj.year,
         age: proj.age,
         team: proj.team,
-        status: proj.status,
+        status: proj.display_status || proj.status,
         value: proj.value,
         pitching: proj.pitching!,
       }));
@@ -407,7 +407,7 @@ const PlayerDetails: React.FC = () => {
         year: proj.year,
         age: proj.age,
         team: proj.team,
-        status: proj.status,
+        status: proj.display_status || proj.status,
         value: proj.value,
         hitting: proj.hitting!,
       }));
@@ -1070,6 +1070,7 @@ const PlayerDetails: React.FC = () => {
                   tradeValueP50={v?.trade_value_p50}
                   tradeValueP90={v?.trade_value_p90}
                   prospectAdj={v?.tv_prospect_adj}
+                  clauseSummary={player.clause_summary}
                   projections={player.projections}
                   onRevalue={
                     !isFreeAgent && player.mlbam_id ? () => setRevalueOpen(true) : undefined

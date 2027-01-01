@@ -199,7 +199,7 @@ const CombinedPitchingTable: React.FC<CombinedPitchingTableProps> = ({
       production_value: displayProd,
       salary_cost: displaySal as any,
       annual_surplus: displaySurp as any,
-      status: row.status,
+      status: (row as any).display_status ?? row.status,
       ...row.pitching,
     };
   }) as FormattedPitchingRow[];

@@ -14,6 +14,9 @@ const shortMobileStatus = (status: string | null | undefined): string => {
   if (!status) return '—';
   const s = status.trim();
   const l = s.toLowerCase();
+  if (l.startsWith('opt blk') || l.startsWith('team opt (') || l.startsWith('cond.') || l.includes('/')) return s;
+  if (l.includes('voidable')) return 'Void. Opt-Out';
+  if (l.includes('injury cond')) return 'Inj. Opt';
   if (l.includes('super 2')) return 'Arb-1*';
   if (l.includes('player opt')) return 'Pl. Opt';
   if (l.includes('team opt') || l.includes('club opt')) return 'Tm. Opt';
@@ -34,6 +37,7 @@ export interface ContractSurplusCardProps {
   tradeValueP50?: number | null;
   tradeValueP90?: number | null;
   prospectAdj?: number | null;
+  clauseSummary?: string | null;
   projections: PlayerStats['projections'];
   onRevalue?: () => void;
 }
@@ -48,6 +52,7 @@ const ContractSurplusCard: React.FC<ContractSurplusCardProps> = ({
   tradeValueP50,
   tradeValueP90,
   prospectAdj,
+  clauseSummary,
   projections,
   onRevalue,
 }) => {
@@ -66,7 +71,15 @@ const ContractSurplusCard: React.FC<ContractSurplusCardProps> = ({
   const primaryRows = useMemo(
     () =>
       projections
-        .filter((p) => p.year >= startYear && p.year <= ctrlEndYear)
+        .filter((p) => {
+          if (p.year < startYear || p.year > ctrlEndYear) return false;
+          // Exclude <1% conditional award extension years (e.g. Julio 2038-39 2-MVP tier)
+          // from Control Total so they don't inflate guaranteed/base totals.
+          const ds = (p as any).display_status as string | null | undefined;
+          const alive = p.value?.control_alive_prob ?? 1;
+          if (ds && ds.startsWith('Cond.') && alive < 0.01) return false;
+          return true;
+        })
         .sort((a, b) => a.year - b.year),
     [projections, startYear, ctrlEndYear]
   );
@@ -209,6 +222,12 @@ const ContractSurplusCard: React.FC<ContractSurplusCardProps> = ({
         </div>
       </div>
 
+      {clauseSummary && (
+        <p className="mb-2.5 text-[11px] leading-snug text-slate-500">
+          {clauseSummary}
+        </p>
+      )}
+
       {/* Natural Compact Width Table (Fits 100% on 390px with ZERO horizontal scroll) */}
       <div className="w-full overflow-x-auto">
         <table
@@ -249,8 +268,8 @@ const ContractSurplusCard: React.FC<ContractSurplusCardProps> = ({
                     {row.year}
                   </td>
                   <td className="px-1.5 md:px-2.5 py-[3.5px] text-slate-700 whitespace-nowrap border-b border-slate-200/75">
-                    <span className="md:hidden">{shortMobileStatus(row.status)}</span>
-                    <span className="hidden md:inline">{row.status || '—'}</span>
+                    <span className="md:hidden">{shortMobileStatus((row as any).display_status ?? row.status)}</span>
+                    <span className="hidden md:inline">{(row as any).display_status || row.status || '—'}</span>
                   </td>
                   <td className="px-1.5 md:px-2.5 py-[3.5px] text-right font-semibold text-slate-900 whitespace-nowrap border-b border-slate-200/75 border-r border-slate-300/90">
                     {rowWar.toFixed(1)}
@@ -302,7 +321,7 @@ const ContractSurplusCard: React.FC<ContractSurplusCardProps> = ({
           <tfoot>
             <tr className="bg-slate-100/90 font-semibold text-slate-900">
               <td colSpan={2} className="px-1.5 md:px-2.5 py-1.5 text-[10px] uppercase tracking-wider text-slate-800 whitespace-nowrap border-t border-b border-slate-400/80">
-                Control Total ({yrsCtrl}y)
+                Control Total ({primaryRows.length}y)
               </td>
               <td className="px-1.5 md:px-2.5 py-1.5 text-right font-bold whitespace-nowrap border-t border-b border-slate-400/80 border-r border-slate-300/90">
                 {totals.war.toFixed(1)}

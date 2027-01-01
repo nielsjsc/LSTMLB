@@ -324,6 +324,7 @@ export interface PlayerStats {
   trade_value_rank?: number | null;
   position_rank?: number | null;
   primary_position?: string | null;
+  clause_summary?: string | null;
   percentiles?: PlayerPercentiles | null;
   prospectData?: {
     prospect_id: number;
@@ -363,6 +364,7 @@ export interface PlayerStats {
     year: number;
     age: number;
     status: string;
+    display_status?: string | null;
     position: string;
     fa_year: number;
     team: string;

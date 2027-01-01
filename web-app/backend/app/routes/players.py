@@ -50,6 +50,56 @@ _PCT_LOCK = threading.Lock()
 _PCT_DB_VER: str = ""
 _PCT_DISTS: Dict[str, Any] = {}
 
+_CLAUSE_META_CACHE: Optional[Dict[str, List[Dict[str, Any]]]] = None
+
+
+def _norm_clause_name(name: str) -> str:
+    import re as _re
+    import unicodedata as _ud
+    s = _ud.normalize("NFKD", str(name or "")).encode("ascii", "ignore").decode("ascii").lower()
+    s = _re.sub(r"\b(jr|sr|ii|iii|iv)\b\.?", "", s)
+    return " ".join(s.replace(".", "").split())
+
+
+def _get_contract_display_meta(name: str, team: Optional[str] = None) -> Tuple[Dict[int, str], Optional[str]]:
+    """Return `(display_statuses_by_year, clause_summary)` from `config/contract_overrides.yaml`."""
+    global _CLAUSE_META_CACHE
+    if _CLAUSE_META_CACHE is None:
+        cache: Dict[str, List[Dict[str, Any]]] = {}
+        try:
+            import yaml as _yaml
+            ovr_path = _PROJECT_ROOT / "config" / "contract_overrides.yaml"
+            if ovr_path.exists():
+                with open(ovr_path, "r", encoding="utf-8") as _f:
+                    cfg = _yaml.safe_load(_f) or {}
+                for entry in (cfg.get("players") or []):
+                    if not isinstance(entry, dict) or not entry.get("name"):
+                        continue
+                    ds = entry.get("display_statuses") or {}
+                    cs = entry.get("clause_summary")
+                    if not ds and not cs:
+                        continue
+                    key = _norm_clause_name(entry["name"])
+                    cache.setdefault(key, []).append({
+                        "match_team": str(entry.get("match_team") or entry.get("team") or "").upper() or None,
+                        "display_statuses": {int(k): str(v) for k, v in ds.items()},
+                        "clause_summary": str(cs).strip() if cs else None,
+                    })
+        except Exception as exc:
+            logger.warning(f"Could not load contract display metadata: {exc}")
+        _CLAUSE_META_CACHE = cache
+
+    cands = _CLAUSE_META_CACHE.get(_norm_clause_name(name)) or []
+    if not cands:
+        return {}, None
+    if len(cands) > 1 and team:
+        tm_u = str(team).strip().upper()
+        matched = [c for c in cands if c.get("match_team") == tm_u]
+        if matched:
+            cands = matched
+    hit = cands[0]
+    return hit.get("display_statuses") or {}, hit.get("clause_summary")
+
 _SETTLED_SAL_LOCK = threading.Lock()
 _SETTLED_SAL_KEYS: Optional[set] = None
 
@@ -1143,11 +1193,16 @@ def get_player_details(player_id: int, db: Session = Depends(get_db)):
 
         current_year_data = next((p for p in player_years if p.year == CURRENT_YEAR), player_years[0])
 
+        display_statuses_map, clause_summary = _get_contract_display_meta(
+            current_year_data.name, current_year_data.team
+        )
+
         response = {
             "name": current_year_data.name,
             "team": current_year_data.team,
             "position": current_year_data.position,
             "mlbam_id": current_year_data.mlbam_id,
+            "clause_summary": clause_summary,
             "projections": [
                 {
                     "year": p.year,
@@ -1155,6 +1210,7 @@ def get_player_details(player_id: int, db: Session = Depends(get_db)):
                     "team": p.team,
                     "position": p.position,
                     "status": p.status,
+                    "display_status": display_statuses_map.get(int(p.year)),
                     "fa_year": p.fa_year,
                     "probable_fa_year": p.probable_fa_year,
                     "earliest_fa_year": p.earliest_fa_year,

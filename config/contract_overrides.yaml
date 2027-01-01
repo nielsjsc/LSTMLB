@@ -90,6 +90,9 @@ players:
       2028: "Club"
     buyouts:
       2028: 0
+    display_statuses:
+      2028: "Club/Player Opt"
+    clause_summary: "2028 is a $30M club option that converts to a $21.56M player option if LAD declines (collar)."
     clauses:
       - type: "converting_option"
         mode: "club_to_player"
@@ -163,6 +166,9 @@ players:
       2028: "Vesting Option"
     buyouts:
       2028: 6000000
+    display_statuses:
+      2028: "Vesting/Mutual Opt"
+    clause_summary: "2028 ($17M) vests on innings/health thresholds; otherwise converts to a $17M mutual option ($6M buyout)."
     clauses:
       - type: "vesting_option"
         year: 2028
@@ -190,6 +196,9 @@ players:
       2030: "Club"
     buyouts:
       2030: 0
+    display_statuses:
+      2030: "Injury Cond. Opt"
+    clause_summary: "2027–29 salaries reflect $12.8M cash plus 5% PV of deferred money (sunk 2025 bonus excluded); 2030 $10M club option unlocks only on a major injury."
     clauses:
       - type: "conditional_injury_option"
         year: 2030
@@ -408,6 +417,11 @@ players:
       2035: 0
       2036: 0
       2037: 0
+    display_statuses:
+      2035: "Team Opt (3yr)"
+      2036: "Opt Blk (2/3)"
+      2037: "Opt Blk (3/3)"
+    clause_summary: "Witt holds annual opt-outs after 2030–33; if he stays through 2034, KC holds a single all-or-nothing 3yr/$89M ($33M/$28M/$28M) club option for 2035–37."
     clauses:
       - type: "multi_year_block_option"
         year: 2035
@@ -425,6 +439,9 @@ players:
       2031: "Vesting Option"
     buyouts:
       2031: 2000000
+    display_statuses:
+      2031: "Vesting Player Opt"
+    clause_summary: "2031 ($20M) vests as a player option on playing-time thresholds; otherwise pays a $2M buyout."
     clauses:
       - type: "vesting_option"
         year: 2031
@@ -454,6 +471,12 @@ players:
       2030: 0
       2031: 0
       2032: 0
+    display_statuses:
+      2029: "Vesting Opt"
+      2030: "Vesting Opt"
+      2031: "Vesting Opt"
+      2032: "Vesting Opt"
+    clause_summary: "2029–32 ($25M/$20M/$15M/$10M) are sequential vesting options triggered by 575 PA in the prior season (converting to club options if unvested)."
     clauses:
       - type: "vesting_option"
         year: 2029
@@ -498,6 +521,9 @@ players:
       2029: "Club"
     buyouts:
       2029: 0
+    display_statuses:
+      2029: "Injury Cond. Opt"
+    clause_summary: "2027–28 include 5% PV of deferred money; 2029 $6.5M club option unlocks only on a major injury."
     clauses:
       - type: "conditional_injury_option"
         year: 2029
@@ -515,6 +541,9 @@ players:
       2035: "Club"
     buyouts:
       2035: 0
+    display_statuses:
+      2035: "Club/MVP Player Opt"
+    clause_summary: "2035 is a $30M club option that converts to a $30M player option if Merrill achieves MVP-tier finish thresholds."
     clauses:
       - type: "converting_option"
         mode: "award_club_to_player"
@@ -536,6 +565,9 @@ players:
     statuses:
       2027: "Active"
       2028: "Player Option"
+    display_statuses:
+      2028: "Player/Club Opt"
+    clause_summary: "2027 excludes the $6M signing bonus; if Chisholm declines his 2028 $16M player option, TOR holds a $40M club counter-option ($1.5M buyout)."
     clauses:
       - type: "converting_option"
         mode: "player_to_club"
@@ -548,6 +580,10 @@ players:
   # if he exercises 2028 and declines 2029 -> SD 2yr/$28M ($14M/yr, 2029-30) Club Option block.
   - name: "Ty France"
     team: "SD"
+    display_statuses:
+      2028: "Player/Club Opt"
+      2029: "Player/Club Opt"
+    clause_summary: "If France declines his 2028 ($8.5M) or 2029 ($8.5M) player option, SD holds a counter club-option block (3yr/$45M or 2yr/$28M through 2030)."
     clauses:
       - type: "converting_option"
         mode: "player_to_club_block"
@@ -599,6 +635,18 @@ players:
       2039: "Club"
     buyouts:
       2030: 0
+    display_statuses:
+      2030: "Team Opt (8yr)"
+      2031: "Opt Blk (2/8)"
+      2032: "Opt Blk (3/8)"
+      2033: "Opt Blk (4/8)"
+      2034: "Opt Blk (5/8)"
+      2035: "Opt Blk (6/8)"
+      2036: "Opt Blk (7/8)"
+      2037: "Opt Blk (8/8)"
+      2038: "Cond. (2 MVPs)"
+      2039: "Cond. (2 MVPs)"
+    clause_summary: "SEA decides after 2028 on an all-or-nothing 8yr/$240M–$280M (or 10yr/$350M with 2 MVPs) club option for 2030–37/39; if declined, Julio holds a 5yr/$90M–$125M player option (2030–34) decided after 2029."
     clauses:
       - type: "julio_cascading_option"
         year: 2030
@@ -618,6 +666,9 @@ players:
   # NYM can void 2030 Opt-Out by raising 2030-39 salaries by +$4.0M/yr (+$40M total).
   - name: "Juan Soto"
     team: "NYM"
+    display_statuses:
+      2030: "Voidable Opt-Out"
+    clause_summary: "NYM can void Soto's 2030 opt-out by raising 2030–39 salaries by +$4M/yr (+$40M total)."
     clauses:
       - type: "voidable_opt_out"
         year: 2030
@@ -627,6 +678,9 @@ players:
   # TOR can void 2028 Opt-Out by exercising 2030 $15M Club Option early (+$2.5M/yr escalator on 2028-29).
   - name: "Anthony Santander"
     team: "TOR"
+    display_statuses:
+      2028: "Voidable Opt-Out"
+    clause_summary: "TOR can void Santander's 2028 opt-out by exercising his 2030 $15M club option early."
     clauses:
       - type: "voidable_opt_out"
         year: 2028
@@ -638,6 +692,9 @@ players:
   # $5.0M opt-out bonus on 2028 Player Option.
   - name: "Bo Bichette"
     team: "NYM"
+    display_statuses:
+      2028: "Player Opt (+$5M)"
+    clause_summary: "2028 $42M player option carries a $5M opt-out bonus if Bichette declines."
     clauses:
       - type: "opt_out_bonus"
         year: 2028
@@ -652,6 +709,9 @@ players:
       2029: 9000000
     buyouts:
       2029: 1000000
+    display_statuses:
+      2029: "Vesting Opt"
+    clause_summary: "2029 vests at $12M on appearances/health; otherwise converts to a $9M club option ($1M buyout)."
     clauses:
       - type: "vesting_option"
         year: 2029

@@ -227,7 +227,7 @@ const CombinedHittingTable: React.FC<CombinedHittingTableProps> = ({
       production_value: displayProd,
       salary_cost: displaySal,
       annual_surplus: displaySurp,
-      status: row.status,
+      status: (row as any).display_status ?? row.status,
       ...row.hitting,
     };
   }) as FormattedRow[];
