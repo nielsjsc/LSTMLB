@@ -387,18 +387,25 @@ _BAT_RIDGE_COLS = [
     "d_BB%", "d_K%", "d_ISO", "d_wOBA", "d_BABIP",
     "hit_tool", "power_tool", "has_tools",
     "age_x_woba", "lvl_x_woba", "lvl_x_age", "pa_x_woba",
+    "milb_wrc_c", "d_yoy_iso", "d_yoy_k", "d_yoy_wrc",
 ]
 
 _BAT_GBDT_COLS = [
     "w_lvl", "max_lvl", "age_vs_level", "log_pa",
     "d_BB%", "d_K%", "d_ISO", "d_wOBA", "d_BABIP",
     "hit_tool", "power_tool", "has_tools",
+    "milb_wrc_c",
 ]
 
+# For y_ISO only, decay scouting power_tool toward 45 after 300–700+ cumulative AA/AAA PA
+# so upper-level repeaters lean on actual MiLB ISO/wRC+ rather than stale draft pedigree.
+_BAT_RIDGE_COLS_ISO = ["power_tool_iso" if c == "power_tool" else c for c in _BAT_RIDGE_COLS]
+_BAT_GBDT_COLS_ISO = ["power_tool_iso" if c == "power_tool" else c for c in _BAT_GBDT_COLS]
+
 _BAT_MONO_CST = {
-    "y_BB%": [0, 0, -1, 0,  1,  0,  0,  0,  0,  1,  1, 0],
-    "y_K%":  [0, 0,  0, 0,  0,  1,  0,  0,  0, -1,  0, 0],
-    "y_ISO": [0, 0, -1, 0,  0,  0,  1,  1,  0,  0,  1, 0],
+    "y_BB%": [0, 0, -1, 0,  1,  0,  0,  0,  0,  1,  1, 0,  1],
+    "y_K%":  [0, 0,  0, 0,  0,  1,  0,  0,  0, -1,  0, 0, -1],
+    "y_ISO": [0, 0, -1, 0,  0,  0,  1,  1,  0,  0,  1, 0,  1],
 }
 
 _MAX_EQUIV_PA = 450.0
@@ -426,7 +433,7 @@ def _load_batter_feature_table() -> pd.DataFrame:
         if c in milb.columns:
             v = milb[c].astype(str).str.rstrip("%").apply(pd.to_numeric, errors="coerce")
             milb[c] = np.where(v > 1.0, v / 100.0, v)
-    for c in ("ISO", "wOBA", "BABIP"):
+    for c in ("ISO", "wOBA", "BABIP", "wRC+"):
         if c in milb.columns:
             milb[c] = pd.to_numeric(milb[c], errors="coerce")
 
@@ -496,6 +503,7 @@ def _load_batter_feature_table() -> pd.DataFrame:
 
         tot_pa = float(pa_arr.sum())
         upper_pa = float(g.loc[g["Level"].isin(["AAA", "AA", "A+"]), "PA"].sum())
+        aa_aaa_pa = float(g.loc[g["Level"].isin(["AAA", "AA"]), "PA"].sum())
         max_lvl = float(g["level_num"].max())
         w_lvl = float(np.average(g["level_num"].values, weights=w))
         age_rel = float(np.clip(np.average(g["age_vs_level"].fillna(0.0).values, weights=w), -4.5, 4.5))
@@ -524,12 +532,15 @@ def _load_batter_feature_table() -> pd.DataFrame:
         d_iso = wavg("d_ISO", 0.0)
         d_woba = wavg("d_wOBA", 0.0)
         d_babip = wavg("d_BABIP", 0.0)
+        milb_wrc = wavg("wRC+", 100.0) if "wRC+" in g.columns else 100.0
+        milb_wrc_c = float(np.clip(milb_wrc - 100.0, -60.0, 90.0))
 
         recs.append({
             "mlbam_id": pid,
             "Season": yr,
             "tot_pa": tot_pa,
             "upper_pa": upper_pa,
+            "aa_aaa_pa": aa_aaa_pa,
             "equiv_pa_szn": tot_w,
             "log_pa": float(np.log1p(tot_pa)),
             "max_lvl": max_lvl,
@@ -540,6 +551,8 @@ def _load_batter_feature_table() -> pd.DataFrame:
             "d_ISO": d_iso,
             "d_wOBA": d_woba,
             "d_BABIP": d_babip,
+            "milb_wrc": float(milb_wrc),
+            "milb_wrc_c": milb_wrc_c,
             "hit_tool": hit_tool,
             "power_tool": power_tool,
             "has_tools": has_tools,
@@ -549,7 +562,25 @@ def _load_batter_feature_table() -> pd.DataFrame:
             "pa_x_woba": float(np.log1p(tot_pa)) * d_woba,
         })
 
-    _bat_feat_cache = pd.DataFrame(recs)
+    feat_df = pd.DataFrame(recs)
+    if not feat_df.empty:
+        feat_df = feat_df.sort_values(["mlbam_id", "Season"]).reset_index(drop=True)
+        prev_szn = feat_df.groupby("mlbam_id")["Season"].shift(1)
+        prev_lvl = feat_df.groupby("mlbam_id")["max_lvl"].shift(1)
+        is_consec = (feat_df["Season"] - prev_szn) == 1
+        # Upper-level repeater: played AA/AAA (level_num >= 3) in consecutive seasons without advancing
+        feat_df["is_upper_repeater"] = (
+            is_consec & (feat_df["max_lvl"] >= 3.0) & (prev_lvl >= 3.0) & (feat_df["max_lvl"] <= prev_lvl)
+        )
+        feat_df["d_yoy_iso"] = np.where(is_consec, feat_df["d_ISO"] - feat_df.groupby("mlbam_id")["d_ISO"].shift(1), 0.0)
+        feat_df["d_yoy_k"] = np.where(is_consec, feat_df["d_K%"] - feat_df.groupby("mlbam_id")["d_K%"].shift(1), 0.0)
+        feat_df["d_yoy_wrc"] = np.where(is_consec, feat_df["milb_wrc"] - feat_df.groupby("mlbam_id")["milb_wrc"].shift(1), 0.0)
+        for _dc in ("d_yoy_iso", "d_yoy_k", "d_yoy_wrc"):
+            feat_df[_dc] = pd.to_numeric(feat_df[_dc], errors="coerce").fillna(0.0)
+        feat_df["cum_aa_aaa_pa"] = feat_df.groupby("mlbam_id")["aa_aaa_pa"].cumsum()
+        _fade_iso = np.clip((700.0 - feat_df["cum_aa_aaa_pa"]) / 400.0, 0.25, 1.0)
+        feat_df["power_tool_iso"] = 45.0 + _fade_iso * (feat_df["power_tool"] - 45.0)
+    _bat_feat_cache = feat_df
     return _bat_feat_cache
 
 
@@ -616,12 +647,14 @@ def _get_trained_batter_models(max_outcome_year: int) -> Dict[str, Tuple[Any, An
 
     models: Dict[str, Tuple[Any, Any]] = {}
     for target in ("y_BB%", "y_K%", "y_ISO"):
+        r_cols = _BAT_RIDGE_COLS_ISO if target == "y_ISO" else _BAT_RIDGE_COLS
+        g_cols = _BAT_GBDT_COLS_ISO if target == "y_ISO" else _BAT_GBDT_COLS
         y_tr = train_df[target].values
         m_ridge = Pipeline([
             ("sc", StandardScaler()),
             ("rg", RidgeCV(alphas=np.logspace(-1, 4, 25))),
         ])
-        m_ridge.fit(train_df[_BAT_RIDGE_COLS], y_tr, rg__sample_weight=w_tr)
+        m_ridge.fit(train_df[r_cols], y_tr, rg__sample_weight=w_tr)
 
         m_gbdt = HistGradientBoostingRegressor(
             max_iter=150,
@@ -632,7 +665,7 @@ def _get_trained_batter_models(max_outcome_year: int) -> Dict[str, Tuple[Any, An
             monotonic_cst=_BAT_MONO_CST[target],
             random_state=42,
         )
-        m_gbdt.fit(train_df[_BAT_GBDT_COLS], y_tr, sample_weight=w_tr)
+        m_gbdt.fit(train_df[g_cols], y_tr, sample_weight=w_tr)
         models[target] = (m_ridge, m_gbdt)
 
     logger.info(
@@ -677,7 +710,7 @@ def load_milb_batter_priors(
     mr_iso, mg_iso = models["y_ISO"]
     sub["pred_BB%"] = np.clip(0.5 * mr_bb.predict(sub[_BAT_RIDGE_COLS]) + 0.5 * mg_bb.predict(sub[_BAT_GBDT_COLS]), 0.03, 0.19)
     sub["pred_K%"] = np.clip(0.5 * mr_k.predict(sub[_BAT_RIDGE_COLS]) + 0.5 * mg_k.predict(sub[_BAT_GBDT_COLS]), 0.07, 0.38)
-    sub["pred_ISO"] = np.clip(0.5 * mr_iso.predict(sub[_BAT_RIDGE_COLS]) + 0.5 * mg_iso.predict(sub[_BAT_GBDT_COLS]), 0.06, 0.29)
+    sub["pred_ISO"] = np.clip(0.5 * mr_iso.predict(sub[_BAT_RIDGE_COLS_ISO]) + 0.5 * mg_iso.predict(sub[_BAT_GBDT_COLS_ISO]), 0.06, 0.29)
 
     priors: Dict[int, Dict[str, Any]] = {}
     for mlbam_id, grp in sub.groupby("mlbam_id", sort=False):
@@ -703,6 +736,7 @@ def load_milb_batter_priors(
 
 
 _upper_pa_lookup_cache: Dict[Tuple[int, int], float] | None = None
+_milb_szn_summary_cache: Dict[Tuple[int, int], Dict[str, Any]] | None = None
 
 
 def get_milb_upper_pa(mlbam_id: int, season: int) -> float:
@@ -718,6 +752,28 @@ def get_milb_upper_pa(mlbam_id: int, season: int) -> float:
                 for _, r in feat[["mlbam_id", "Season", "upper_pa"]].iterrows()
             }
     return _upper_pa_lookup_cache.get((int(mlbam_id), int(season)), 0.0)
+
+
+def get_milb_season_summary(mlbam_id: int, season: int) -> Optional[Dict[str, Any]]:
+    """Fast O(1) lookup of upper-level MiLB PA, league-adjusted wRC+, and YoY trajectory."""
+    global _milb_szn_summary_cache
+    if _milb_szn_summary_cache is None:
+        feat = _load_batter_feature_table()
+        if feat.empty:
+            _milb_szn_summary_cache = {}
+        else:
+            cols = ["mlbam_id", "Season", "upper_pa", "milb_wrc", "d_yoy_iso", "d_yoy_wrc", "is_upper_repeater"]
+            _milb_szn_summary_cache = {
+                (int(r["mlbam_id"]), int(r["Season"])): {
+                    "upper_pa": float(r["upper_pa"]),
+                    "milb_wrc": float(r["milb_wrc"]),
+                    "d_yoy_iso": float(r["d_yoy_iso"]),
+                    "d_yoy_wrc": float(r["d_yoy_wrc"]),
+                    "is_upper_repeater": bool(r["is_upper_repeater"]),
+                }
+                for _, r in feat[cols].iterrows()
+            }
+    return _milb_szn_summary_cache.get((int(mlbam_id), int(season)))
 
 
 _upper_ip_lookup_cache: Dict[Tuple[int, int], float] | None = None

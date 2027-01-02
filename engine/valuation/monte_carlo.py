@@ -1172,6 +1172,7 @@ def calculate_trade_values(
     v3_dist_map = load_batter_v3_distributions()
     rp_stuff_lu = _load_rp_stuff_lookup(as_of_year=current_year)
 
+    from .prospect_valuation import calibrate_pipeline_fv_to_fg
     resolved_prospect_blends: dict[int, dict] = {}
     for i, pid in enumerate(player_ids):
         role = player_roles[i]
@@ -1192,10 +1193,61 @@ def calculate_trade_values(
             and (c_vol < (100.0 if role == "Batter" else 50.0))
         )
         eff_blend_vol = c_vol
-        eff_fv = float(pinfo.get("fv")) if (pinfo is not None and pinfo.get("fv") is not None) else None
+        raw_fv = float(pinfo.get("fv")) if (pinfo is not None and pinfo.get("fv") is not None) else None
         eff_top100 = float(pinfo.get("top_100")) if (pinfo is not None and pd.notna(pinfo.get("top_100"))) else None
         org_rank = float(pinfo.get("org_rank")) if (pinfo is not None and pd.notna(pinfo.get("org_rank"))) else None
         pinfo_pos = str(pinfo.get("position") or role) if pinfo is not None else role
+
+        # Smooth MLB Pipeline -> FanGraphs FV scale calibration (retains _rank_multiplier)
+        cal_fv = calibrate_pipeline_fv_to_fg(raw_fv, eff_top100) if raw_fv is not None else None
+        eff_fv = cal_fv
+        ev_dfv = 0.0
+
+        # Bounded post-ranking evidence & age-23+ repeater decay for ranked post-debut batters
+        if role == "Batter" and c_vol < cup_thresh and has_ranked_pros and cal_fv is not None:
+            try:
+                from engine.valuation.playing_time import _get_batter_hist
+                from engine.projections.milb_translations import get_milb_season_summary
+                h_df = _get_batter_hist(int(pid))
+                cur_mlb_rows = h_df[(h_df["season"] == current_year) & (h_df["PA"] > 0)] if (h_df is not None and not h_df.empty) else None
+                cur_mlb_pa = float(cur_mlb_rows["PA"].sum()) if (cur_mlb_rows is not None and not cur_mlb_rows.empty) else 0.0
+                cur_mlb_wrc = (
+                    float(np.average(pd.to_numeric(cur_mlb_rows["wRC+"], errors="coerce").fillna(100.0), weights=cur_mlb_rows["PA"].clip(lower=1.0)))
+                    if (cur_mlb_rows is not None and not cur_mlb_rows.empty and "wRC+" in cur_mlb_rows.columns and cur_mlb_rows["wRC+"].notna().any())
+                    else 100.0
+                )
+                mi_szn = get_milb_season_summary(int(pid), current_year)
+                cur_milb_pa = float(mi_szn["upper_pa"]) if mi_szn else 0.0
+                cur_milb_wrc = float(mi_szn["milb_wrc"]) if mi_szn else 100.0
+                tot_cur_pa = cur_mlb_pa + cur_milb_pa
+                season_age = float(ages[i, 0])
+                if tot_cur_pa >= 150.0:
+                    mlb_sh = cur_mlb_pa / max(tot_cur_pa, 1.0)
+                    dfv = 0.0
+                    # (1) MiLB league/park-adjusted performance vs neutral 112 wRC+
+                    if cur_milb_pa >= 80.0:
+                        dfv += float(np.clip((cur_milb_wrc - 112.0) / 12.0, -3.0, 2.0)) * (1.0 - 0.50 * mlb_sh)
+                    # (2) Older low-MLB-share stagnation (age >= 23, mlb_share < 0.55)
+                    if season_age >= 23.0 and mlb_sh < 0.55:
+                        dfv -= 1.50 * (season_age - 22.0) * (0.55 - mlb_sh) / 0.55
+                    # (3) Age-23+ upper-level repeater regression corroborated by struggling MLB (<90 wRC+)
+                    if (
+                        mi_szn is not None
+                        and season_age >= 23.0
+                        and mi_szn.get("is_upper_repeater", False)
+                        and cur_mlb_pa >= 40.0
+                        and cur_mlb_wrc < 90.0
+                        and (float(mi_szn["d_yoy_iso"]) < -0.025 or float(mi_szn["d_yoy_wrc"]) < -15.0)
+                    ):
+                        iso_pen = max(0.0, (-float(mi_szn["d_yoy_iso"]) - 0.025) / 0.035) * 0.5
+                        wrc_pen = max(0.0, (-float(mi_szn["d_yoy_wrc"]) - 15.0) / 25.0) * 0.5
+                        dfv -= min(2.5, 1.5 + iso_pen + wrc_pen)
+                    if has_signed_extension[i]:
+                        dfv *= 0.50
+                    ev_dfv = float(np.clip(dfv, -6.0, 2.0))
+                    eff_fv = float(max(40.0, cal_fv + ev_dfv))
+            except Exception:
+                pass
 
         if c_vol < cup_thresh and has_ranked_pros and pinfo_yr < current_year:
             try:
@@ -1240,11 +1292,18 @@ def calculate_trade_values(
             except Exception:
                 pass
 
+        if eff_fv is not None and peak_fv_arr_in[i] > 0.0:
+            peak_fv_arr_in[i] = float(eff_fv)
+            if int(pid) in snapshot_meta:
+                snapshot_meta[int(pid)]["peak_fv"] = float(eff_fv)
+
         resolved_prospect_blends[int(pid)] = {
             "has_pinfo": pinfo is not None,
             "has_ranked_pros": bool(has_ranked_pros),
             "is_active_cup": bool(is_active_cup),
             "eff_blend_vol": float(eff_blend_vol),
+            "cal_fv": cal_fv,
+            "ev_dfv": float(ev_dfv),
             "eff_fv": eff_fv,
             "eff_top100": eff_top100,
             "org_rank": org_rank,
@@ -3160,6 +3219,11 @@ def _run_mc_kernel(
                     pros_p10_eff = yr_scale * (float(pval["trade_value_p10"]) / 0.78) - pv_sal_signed
                     pros_p50_eff = yr_scale * (float(pval["trade_value_p50"]) / 0.78) - pv_sal_signed
                     pros_p90_eff = yr_scale * (float(pval["trade_value_p90"]) / 0.78) - pv_sal_signed
+                    # Guard signed extensions so leveraged prospect-prior subtraction never drags
+                    # an extended young player negative when Raw MC already prices their contract.
+                    ext_floor = min(0.0, float(tv_mean[i]))
+                    if pros_tv_eff < ext_floor:
+                        pros_tv_eff = ext_floor
                 else:
                     pros_tv_eff = float(pval["trade_value"])
                     pros_p10_eff = float(pval["trade_value_p10"])

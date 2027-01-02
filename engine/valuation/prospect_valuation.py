@@ -104,6 +104,34 @@ def classify_prospect_role(
     return "Batter"
 
 
+def calibrate_pipeline_fv_to_fg(
+    raw_fv: Any,
+    top_100: Optional[float] = None,
+) -> Optional[float]:
+    """
+    Smoothly map MLB Pipeline FV grades onto FanGraphs' FV scale.
+
+    MLB Pipeline assigns `55 FV` to nearly all `#27–#100` Top-100 prospects and
+    `50 FV` to unranked org top-10s, whereas our `$M` valuation curve is calibrated
+    to FanGraphs' distribution (`#1 -> 70`, `#2 -> 65`, `#12 -> 60`, `#25 -> 55.5`,
+    `#45 -> 52.0`, `#70 -> 50.0`, `#100 -> 48.0`). Uses continuous piecewise-linear
+    interpolation (zero 5-point cliffs) and never exceeds `raw_fv`.
+    """
+    rfv = parse_fv_numeric(raw_fv)
+    if rfv is None:
+        return None
+    if top_100 is not None and not pd.isna(top_100) and 1.0 <= float(top_100) <= 100.0:
+        r = float(top_100)
+        cal = float(np.interp(
+            r,
+            [1.0, 2.0, 12.0, 25.0, 45.0, 70.0, 100.0],
+            [70.0, 65.0, 60.0, 55.5, 52.0, 50.0, 48.0],
+        ))
+        return float(min(rfv, cal))
+    cal = float(np.interp(rfv, [40.0, 45.0, 50.0, 55.0], [40.0, 43.0, 47.0, 50.0]))
+    return float(min(rfv, cal))
+
+
 def _interpolate_fv_base_value(fv_num: float) -> float:
     """Log-linear interpolation across `Config.Prospects.FV_BASE_VALUES`."""
     Config.Market.load_calibration()
@@ -513,8 +541,9 @@ def generate_prospect_values(
             else:
                 delta_eta = 0.5
 
+        cal_fv = calibrate_pipeline_fv_to_fg(row.get("grade_overall"), row.get("top_100"))
         val_dict = compute_single_prospect_valuation(
-            fv=row.get("grade_overall"),
+            fv=cal_fv if cal_fv is not None else row.get("grade_overall"),
             top_100=row.get("top_100"),
             org_rank=row.get("org_rank"),
             position=str(row.get("position") or "OF"),

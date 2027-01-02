@@ -41,6 +41,7 @@ from typing import Dict, List, Optional, Set, Tuple
 
 import numpy as np
 import pandas as pd
+from scipy.optimize import lsq_linear
 
 from engine.projections.player_utils import load_recent_prospect_info
 from engine.projections.projection_engine import (
@@ -81,6 +82,21 @@ BATTER_JOINT_DAG: Dict[str, List[str]] = {
     "BABIP": ["BABIP", "xBABIP_imp", "xwOBA", "LD%", "FB%", "GB%", "sc_sprint_speed", "Pull%"],
     "GB%":   ["GB%", "O-Swing% (sc)"],
     "LD%":   ["LD%", "HardHit%", "Contact% (sc)"],
+}
+
+# Physical sign constraints on the batter ISO Joint Causal DAG (prevents collinearity
+# from assigning negative weights to Barrel% / HardHit% / EV50).
+BATTER_DAG_SIGN_CONSTRAINTS: Dict[str, Dict[str, Tuple[float, float]]] = {
+    "ISO": {
+        "ISO":         (0.0, np.inf),
+        "xISO":        (0.0, np.inf),
+        "xwOBA":       (0.0, np.inf),
+        "Barrel%":     (0.0, np.inf),
+        "sc_ev50_imp": (0.0, np.inf),
+        "HardHit%":    (0.0, np.inf),
+        "Pull_FB":     (0.0, np.inf),
+        "GB%":         (-np.inf, 0.0),
+    },
 }
 
 PITCHER_JOINT_DAG: Dict[str, List[str]] = {
@@ -814,6 +830,24 @@ def _fit_joint_causal_models(
         X = np.column_stack([sub[pc].to_numpy(dtype=float) for pc in p_cols])
         yr_arr = sub["co_yr"].to_numpy(dtype=int)
 
+        # Optional physical sign constraints (used for batter ISO DAG)
+        sign_map = BATTER_DAG_SIGN_CONSTRAINTS.get(target) if vol_col == "PA" else None
+        if sign_map is not None:
+            lb = np.array([sign_map.get(p, (-np.inf, np.inf))[0] for p in avail_parents], dtype=float)
+            ub = np.array([sign_map.get(p, (-np.inf, np.inf))[1] for p in avail_parents], dtype=float)
+        else:
+            lb = ub = None
+
+        def _solve_ridge(Z_mat: np.ndarray, y_c: np.ndarray, w_norm: np.ndarray, alpha_val: float) -> np.ndarray:
+            if lb is not None and ub is not None:
+                sw = np.sqrt(w_norm)
+                p_dim = Z_mat.shape[1]
+                A_aug = np.vstack([Z_mat * sw[:, None], np.sqrt(alpha_val) * np.eye(p_dim)])
+                rhs_aug = np.concatenate([y_c * sw, np.zeros(p_dim)])
+                return lsq_linear(A_aug, rhs_aug, bounds=(lb, ub)).x
+            ZW_mat = Z_mat * w_norm[:, None]
+            return np.linalg.solve(Z_mat.T @ ZW_mat + alpha_val * np.eye(Z_mat.shape[1]), ZW_mat.T @ y_c)
+
         best_alpha = 0.20
         best_cv_mse = float("inf")
         if len(years_u) >= 2:
@@ -829,8 +863,7 @@ def _fit_joint_causal_models(
                     xs = np.sqrt(np.maximum(np.sum(((X[tr_m] - xm) ** 2) * wt[:, None], axis=0), 1e-10))
                     ym = float(np.sum(y[tr_m] * wt))
                     Z = (X[tr_m] - xm) / xs
-                    ZW = Z * wt[:, None]
-                    b_std = np.linalg.solve(Z.T @ ZW + alpha * np.eye(Z.shape[1]), ZW.T @ (y[tr_m] - ym))
+                    b_std = _solve_ridge(Z, y[tr_m] - ym, wt, alpha)
                     c_raw = b_std / xs
                     ic = float(ym - np.dot(c_raw, xm))
                     pred_va = ic + X[va_m] @ c_raw
@@ -847,8 +880,7 @@ def _fit_joint_causal_models(
         xs = np.sqrt(np.maximum(np.sum(((X - xm) ** 2) * wt[:, None], axis=0), 1e-10))
         ym = float(np.sum(y * wt))
         Z = (X - xm) / xs
-        ZW = Z * wt[:, None]
-        b_std = np.linalg.solve(Z.T @ ZW + best_alpha * np.eye(Z.shape[1]), ZW.T @ (y - ym))
+        b_std = _solve_ridge(Z, y - ym, wt, best_alpha)
         coefs = b_std / xs
         intercept = float(ym - np.dot(coefs, xm))
 
