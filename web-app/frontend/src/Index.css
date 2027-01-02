@@ -25,19 +25,24 @@
 
   /* Editorial serif for top-level page display headings */
   h1 {
-    font-family: 'Source Serif 4', Georgia, Cambria, serif;
+    font-family: 'Newsreader', Georgia, Cambria, serif;
     letter-spacing: -0.02em;
   }
 
   h2, h3 {
-    font-family: 'IBM Plex Sans', -apple-system, sans-serif;
+    font-family: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, sans-serif;
     letter-spacing: -0.01em;
   }
 
   /* Tabular numerals everywhere numbers live */
-  table td, table th {
+  table td, table th, .font-mono {
     font-feature-settings: 'tnum';
     font-variant-numeric: tabular-nums;
+  }
+
+  /* Reserve true monospace strictly for keyboard shortcut hints */
+  kbd {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   }
 
   /* Prevent iOS Safari / X / Bluesky in-app browser auto-zoom on form controls */
