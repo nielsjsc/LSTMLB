@@ -91,7 +91,7 @@ const PlayerSearch: React.FC<PlayerSearchProps> = ({
 
   const isHero = variant === 'hero';
   const resolvedPlaceholder =
-    placeholder ?? 'Search players or teams...';
+    placeholder ?? (isHero ? 'Search players or teams...' : 'Search...');
 
   useEffect(() => {
     return () => {
