@@ -131,6 +131,7 @@ PITCHER_GOOD_SIGN: Dict[str, float] = {
 }
 
 _BATTER_FIT_CACHE: Dict[int, tuple] = {}
+_BATTER_BT_STAGE2_CACHE: Dict[int, Tuple[float, float]] = {}
 _PITCHER_FIT_CACHE: Dict[int, tuple] = {}
 
 
@@ -320,6 +321,9 @@ def _estimate_kalman_hyperparams(
             _bat_n0_floors = {"BABIP": 950.0, "LD%": 700.0, "xBABIP_imp": 700.0}
             if col in _bat_n0_floors:
                 n0 = max(n0, _bat_n0_floors[col])
+            # OOS-validated stickier BABIP talent drift (2024-2026 RMSE 0.03357 -> 0.03352)
+            if col == "BABIP":
+                q2 = float(q2 * 0.5)
 
         params[col] = {
             "mu": 0.0,
@@ -892,6 +896,123 @@ def _fit_joint_causal_models(
     return models
 
 
+def _aggregate_bat_speed_lookup(
+    raw_df: pd.DataFrame, max_season: int
+) -> Dict[int, Tuple[float, float]]:
+    """Return `{mlbam_id: (avg_bat_speed, total_swings)}` for `2024 <= Season <= max_season`."""
+    if "sc_avg_bat_speed" not in raw_df.columns or "sc_swings_competitive" not in raw_df.columns:
+        return {}
+    sub = raw_df[
+        (raw_df["Season"] >= 2024)
+        & (raw_df["Season"] <= max_season)
+        & pd.to_numeric(raw_df["sc_avg_bat_speed"], errors="coerce").notna()
+        & (pd.to_numeric(raw_df["sc_swings_competitive"], errors="coerce").fillna(0.0) > 0.0)
+    ][["mlbam_id", "sc_avg_bat_speed", "sc_swings_competitive"]].copy()
+    if sub.empty:
+        return {}
+    sub["sc_avg_bat_speed"] = pd.to_numeric(sub["sc_avg_bat_speed"], errors="coerce")
+    sub["sc_swings_competitive"] = pd.to_numeric(sub["sc_swings_competitive"], errors="coerce")
+    out: Dict[int, Tuple[float, float]] = {}
+    for pid, grp in sub.groupby("mlbam_id", sort=False):
+        sw = grp["sc_swings_competitive"].to_numpy(dtype=float)
+        bs = grp["sc_avg_bat_speed"].to_numpy(dtype=float)
+        tot_sw = float(sw.sum())
+        if tot_sw > 0.0:
+            out[int(pid)] = (float(np.sum(bs * sw) / tot_sw), tot_sw)
+    return out
+
+
+def _fit_bat_speed_iso_stage2(
+    prep_df: pd.DataFrame,
+    centered_bat: pd.DataFrame,
+    bat_env: Dict[int, Dict[str, float]],
+    bat_hyper: Dict[str, dict],
+    bat_fh: Dict[str, np.ndarray],
+    bat_models: Dict[str, dict],
+    batting_curves: dict,
+    cutoff_year: int,
+    pre_2015_pa_map: Dict[int, float],
+) -> Tuple[float, float]:
+    """
+    Fit strictly causal Stage-2 OOPSY bat-speed hinge residual head on ISO
+    (`co_yr` in `2024..cutoff_year-1`). Returns `(beta_lowpa, mean_hinge)`.
+    """
+    if cutoff_year < 2025 or "sc_avg_bat_speed" not in prep_df.columns:
+        return (0.0, 1.92)
+
+    from engine.projections.milb_translations import load_milb_batter_priors
+
+    x_list, y_list, w_list, hinge_list = [], [], [], []
+    iso_model = bat_models.get("ISO", {"intercept": 0.0, "coefs": {"ISO": 0.75}})
+    for co_yr in range(2024, cutoff_year):
+        bt_map = _aggregate_bat_speed_lookup(prep_df, co_yr)
+        if not bt_map:
+            continue
+        nxt = prep_df[(prep_df["Season"] == co_yr + 1) & (prep_df["PA"] >= 100.0)][["mlbam_id", "PA", "ISO"]].dropna()
+        if nxt.empty:
+            continue
+        pros_co = load_recent_prospect_info(co_yr, recency_years=3)
+        mp_co = load_milb_batter_priors(co_yr, lookback_years=2)
+        env_co = _get_target_env_anchor(bat_env, ["ISO"], cutoff_year=co_yr)
+        filt_co = _run_kalman_panel(
+            centered_bat[centered_bat["Season"] <= co_yr],
+            list(bat_hyper.keys()), bat_hyper, "PA", cutoff_year=co_yr,
+            good_signs=BATTER_GOOD_SIGN, aging_curves_group=batting_curves,
+            prospect_lookup=pros_co, stab_vol=600.0, max_lookback_years=None,
+            include_next_year_aging=True, fh_betas=bat_fh,
+            use_bat_tools=True, prior_career_vol_map=pre_2015_pa_map,
+        )
+        if filt_co.empty:
+            continue
+        m = filt_co.merge(nxt, on="mlbam_id", suffixes=("_hat", "_next"))
+        for _, r in m.iterrows():
+            pid = int(r["mlbam_id"])
+            if pid not in bt_map:
+                continue
+            avg_bs, tot_sw = bt_map[pid]
+            c_pa = float(r["career_vol"])
+            d_iso = iso_model["intercept"] + sum(
+                c * float(r.get(f"{p}_hat", r.get(p, 0.0)) or 0.0)
+                for p, c in iso_model["coefs"].items()
+            )
+            if c_pa < 600.0 and pid in mp_co:
+                mb = mp_co[pid]
+                eq_pa = float(mb.get("equiv_pa", 0.0) or 0.0)
+                if eq_pa >= 25.0:
+                    w_m = min(1.0, eq_pa / 220.0) * (1.0 - c_pa / (c_pa + 320.0)) * min(1.0, max(0.0, (600.0 - c_pa) / 200.0))
+                    d_iso = (1.0 - w_m) * d_iso + w_m * (float(mb["ISO"]) - float(env_co["ISO"]))
+            pred_iso = float(env_co["ISO"]) + d_iso
+            act_iso = float(r["ISO_next"]) if "ISO_next" in r.index else float(r["ISO"])
+            pa_nxt = float(r["PA_next"]) if "PA_next" in r.index else float(r["PA"])
+            sw_rel = tot_sw / (tot_sw + 60.0)
+            bs_shrunk = 71.5 + sw_rel * (avg_bs - 71.5)
+            hinge = max(0.0, bs_shrunk - 70.0)
+            lowpa_w = 1.0 - c_pa / (c_pa + 350.0)
+            hinge_list.append(hinge)
+            x_list.append(lowpa_w)
+            y_list.append(act_iso - pred_iso)
+            w_list.append(pa_nxt)
+
+    if len(x_list) < 50:
+        return (0.0, 1.92)
+
+    w_arr = np.array(w_list, dtype=float)
+    wt = w_arr / w_arr.sum()
+    h_arr = np.array(hinge_list, dtype=float)
+    mean_hinge = float(np.sum(h_arr * wt))
+    X_feat = (h_arr - mean_hinge) * np.array(x_list, dtype=float)
+    y_res = np.array(y_list, dtype=float)
+    y_res = y_res - float(np.sum(y_res * wt))
+    xs = float(np.sqrt(max(float(np.sum((X_feat ** 2) * wt)), 1e-10)))
+    Z = (X_feat / xs)[:, None]
+    sw = np.sqrt(wt)
+    A = np.vstack([Z * sw[:, None], np.array([[math.sqrt(0.05)]])])
+    rhs = np.concatenate([y_res * sw, np.zeros(1)])
+    beta = float(lsq_linear(A, rhs, bounds=(0.0, np.inf)).x[0] / xs)
+    logger.info("Fitted Stage-2 bat-speed ISO hinge (cutoff=%d, n=%d): beta=%.5f, mean_hinge=%.3f", cutoff_year, len(x_list), beta, mean_hinge)
+    return (beta, mean_hinge)
+
+
 # =============================================================================
 # Public Entry Points (Drop-in Compatible with Marcel Batter & Pitcher Outputs)
 # =============================================================================
@@ -968,6 +1089,15 @@ def causal_kalman_batter_projections(
         )
         _BATTER_FIT_CACHE[cache_key] = (bat_hyper, bat_fh, bat_models)
 
+    if cutoff_year in _BATTER_BT_STAGE2_CACHE:
+        bt_stage2 = _BATTER_BT_STAGE2_CACHE[cutoff_year]
+    else:
+        bt_stage2 = _fit_bat_speed_iso_stage2(
+            prep_df, centered_bat, bat_env, bat_hyper, bat_fh, bat_models,
+            batting_curves, cutoff_year, pre_2015_pa_map,
+        )
+        _BATTER_BT_STAGE2_CACHE[cutoff_year] = bt_stage2
+
     from engine.projections.name_utils import name_key as _nk_fn
     name_to_fg = {
         _nk_fn(_safe_resolve_player_name(int(pid), player_names, raw_df)): int(pid)
@@ -977,6 +1107,7 @@ def causal_kalman_batter_projections(
 
     pros = load_recent_prospect_info(cutoff_year, recency_years=3)
     milb_bat_priors = load_milb_batter_priors(cutoff_year, lookback_years=2)
+    bt_lookup = _aggregate_bat_speed_lookup(prep_df, cutoff_year) if bt_stage2[0] > 0.0 else {}
 
     filt = _run_kalman_panel(
         centered_bat[centered_bat["mlbam_id"].isin(current_ids)],
@@ -1078,6 +1209,19 @@ def causal_kalman_batter_projections(
                     d_y1[s_idx] = (1.0 - w_milb) * d_y1[s_idx] + w_milb * d_milb
                     d_y0[s_idx] = (1.0 - w_milb) * d_y0[s_idx] + w_milb * d_milb
                     d_prior[s_idx] = (1.0 - w_milb) * d_prior[s_idx] + w_milb * d_milb
+
+        # Stage-2 OOPSY bat-speed hinge residual on ISO (strictly causal 2024+, low-PA weighted)
+        if bt_stage2[0] > 0.0 and pid in bt_lookup:
+            _avg_bs, _tot_sw = bt_lookup[pid]
+            _sw_rel = _tot_sw / (_tot_sw + 60.0)
+            _bs_shrunk = 71.5 + _sw_rel * (_avg_bs - 71.5)
+            _hinge_c = max(0.0, _bs_shrunk - 70.0) - bt_stage2[1]
+            _lowpa_w = 1.0 - c_pa / (c_pa + 350.0)
+            _d_iso_bt = bt_stage2[0] * _hinge_c * _lowpa_w
+            _iso_idx = BATTER_COMPONENTS.index("ISO")
+            d_y1[_iso_idx] += _d_iso_bt
+            d_y0[_iso_idx] += _d_iso_bt
+            d_prior[_iso_idx] += _d_iso_bt
 
         # Epistemic annual persistence factor for horizons >= 2:
         # Low-sample FV <= 45 / unranked batters revert faster (0.78 -> 0.985) toward

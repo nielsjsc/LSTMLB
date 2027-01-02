@@ -373,7 +373,7 @@ def _build_single_profile(
             if primary_def not in {'C', '1B', 'DH'}:
                 il_days = il_days_lookup.get((norm_name, season), 0) if (il_days_lookup and norm_name) else 0
                 if il_days >= 20 or total_games <= 105:
-                    new_dh = 0.10 + 0.15 * (dh_frac - 0.10)
+                    new_dh = 0.03 + 0.15 * (dh_frac - 0.03)
                     scale = (1.0 - new_dh) / def_frac
                     adjusted = {p: f * scale for p, f in def_only.items()}
                     adjusted['DH'] = new_dh

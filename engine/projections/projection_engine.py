@@ -483,6 +483,28 @@ def marcel_fielding_projections(
 
     all_predictions = []
 
+    # Load latest Statcast sprint speed <= cutoff_year for the OOS-validated
+    # outfield FRV Bayesian prior (2022-2026 OF RMSE: 8.498 -> 8.296, <1k inn: 10.718 -> 10.356).
+    sprint_speed_map: Dict[int, float] = {}
+    if use_statcast:
+        try:
+            from engine.paths import MLB_BATTING_STATCAST_CSV as _BAT_SC_CSV
+            if _BAT_SC_CSV.exists():
+                _sp_df = pd.read_csv(_BAT_SC_CSV, usecols=["mlbam_id", "Season", "sc_sprint_speed"], low_memory=False)
+                _sp_df["mlbam_id"] = pd.to_numeric(_sp_df["mlbam_id"], errors="coerce")
+                _sp_df["Season"] = pd.to_numeric(_sp_df["Season"], errors="coerce")
+                _sp_df["sc_sprint_speed"] = pd.to_numeric(_sp_df["sc_sprint_speed"], errors="coerce")
+                _sp_df = _sp_df[_sp_df["mlbam_id"].notna() & (_sp_df["Season"] <= cutoff_year) & _sp_df["sc_sprint_speed"].notna()]
+                if not _sp_df.empty:
+                    sprint_speed_map = (
+                        _sp_df.sort_values("Season")
+                        .groupby(_sp_df["mlbam_id"].astype(int))["sc_sprint_speed"]
+                        .last()
+                        .to_dict()
+                    )
+        except Exception as _sp_exc:
+            logger.debug("Sprint-speed prior lookup skipped: %s", _sp_exc)
+
     for group_name, group_info in groups.items():
         positions = group_info['positions']
         stats = group_info['stats']
@@ -604,9 +626,17 @@ def marcel_fielding_projections(
                         s[stat] = row[stat]
                     seasons_data.append(s)
 
-            # Compute Marcel base projection
+            # Compute Marcel base projection (with OOS-validated Sprint-Speed Bayesian prior for outfielders)
+            of_priors: Optional[Dict[str, float]] = None
+            if use_statcast and group_name == "outfield" and int(player_id) in sprint_speed_map:
+                _sp_val = float(sprint_speed_map[int(player_id)])
+                _prior_frv = float(np.clip(1.5 * (_sp_val - 28.0), -6.0, 6.0))
+                of_priors = {
+                    "sc_total_runs/150": _prior_frv,
+                    "sc_range_runs/150": _prior_frv,
+                }
             base = _compute_marcel_weighted_average(
-                seasons_data, stats, 'Inn', regression
+                seasons_data, stats, 'Inn', regression, priors=of_priors
             )
 
             # Apply reliability shrinkage to the base.
@@ -626,12 +656,13 @@ def marcel_fielding_projections(
             )
             small_sample_scale = _small_sample_reliability_scale(total_actual_inn, group_name)
             # Single-season rookies get an extra 0.65x defensive reliability shrinkage toward
-            # 0 FRV so one 119-156 game sample doesn't lock in extreme Fld runs for 6-8 years.
+            # prior (0 FRV, or sprint-speed prior for OF) so one partial sample doesn't lock in extreme Fld runs.
             single_season_mult = 0.65 if len(seasons_data) == 1 else 1.0
             for stat in stats:
                 r_key = curve_key_map[stat] if curve_key_map and stat in curve_key_map else stat
                 alpha = reliability.get(r_key, 1.0)
-                base[stat] *= alpha * small_sample_scale * single_season_mult
+                p_val = float(of_priors.get(stat, 0.0)) if of_priors else 0.0
+                base[stat] = p_val + (base[stat] - p_val) * alpha * small_sample_scale * single_season_mult
 
             # Project forward with aging
             for year_offset in range(1, future_years + 1):

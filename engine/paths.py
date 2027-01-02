@@ -62,6 +62,7 @@ WS_CHAMPIONS_JSON: Path = HISTORIC_MLB_DIR / "ws_champions.json"
 STATCAST_FILES: dict[str, Path] = {
     "batter_exitvelo": STATCAST_DIR / "statcast_batter_exitvelo_barrels.csv",
     "batter_expected": STATCAST_DIR / "statcast_batter_expected_stats.csv",
+    "batter_bat_tracking": STATCAST_DIR / "statcast_batter_bat_tracking.csv",
     "batter_percentile": STATCAST_DIR / "statcast_batter_percentile_ranks.csv",
     "sprint_speed": STATCAST_DIR / "statcast_sprint_speed.csv",
     "baserunning": STATCAST_DIR / "statcast_baserunning_run_value.csv",
