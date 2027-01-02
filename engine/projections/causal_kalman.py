@@ -60,8 +60,8 @@ from engine.projections.projection_engine import (
     _reconstruct_siera,
     _safe_resolve_player_name,
 )
-from engine.projections.park_factors import get_woba_residual_factor
-from engine.projections.stat_composition import compose_all
+from engine.projections.park_factors import get_park_factor, get_woba_residual_factor
+from engine.projections.stat_composition import compose_all, WOBA_SCALE, LG_RUNS_PER_PA
 
 logger = logging.getLogger(__name__)
 
@@ -129,15 +129,14 @@ def _prepare_batter_df(raw_df: pd.DataFrame) -> pd.DataFrame:
         out["HBP%"] = pd.to_numeric(out.get("HBP", 0.0), errors="coerce") / pa.replace(0, np.nan)
 
     # Neutralize park-distorted surface outcomes (e.g. Coors / Sutter Health / T-Mobile) onto neutral scale.
-    # Convert home-park factor `pf` to half-weighted full-season home+road factor `pf_full`,
-    # and apply a dampened 0.35x BABIP-specific adjustment rather than full wOBA PF on BABIP.
+    # `get_woba_residual_factor` is already a season-level (half-weighted) factor, so apply it directly
+    # (no second 0.5x halving) and use a dampened 0.35x BABIP-specific adjustment rather than full wOBA PF on BABIP.
     if "Team" in out.columns:
         pf = out["Team"].astype(str).map(get_woba_residual_factor).fillna(1.0)
-        pf_full = 0.5 * (1.0 + pf)
-        pf_babip = 1.0 + 0.35 * (pf_full - 1.0)
+        pf_babip = 1.0 + 0.35 * (pf - 1.0)
         for pcol in ("ISO", "HR/FB"):
             if pcol in out.columns:
-                out[pcol] = pd.to_numeric(out[pcol], errors="coerce") / pf_full
+                out[pcol] = pd.to_numeric(out[pcol], errors="coerce") / pf
         if "BABIP" in out.columns:
             out["BABIP"] = pd.to_numeric(out["BABIP"], errors="coerce") / pf_babip
 
@@ -1021,6 +1020,9 @@ def causal_kalman_batter_projections(
             if not _g_valid.empty:
                 _gpa = pd.to_numeric(_g_valid["PA"], errors="coerce").to_numpy(dtype=float)
                 _gw = pd.to_numeric(_g_valid["wOBA"], errors="coerce").to_numpy(dtype=float)
+                if "Team" in _g_valid.columns:
+                    _pfs = _g_valid["Team"].astype(str).map(get_park_factor).fillna(1.0).to_numpy(dtype=float)
+                    _gw = _gw - WOBA_SCALE * LG_RUNS_PER_PA * (_pfs - 1.0)
                 _gx = pd.to_numeric(_g_valid["xwOBA"], errors="coerce").to_numpy(dtype=float)
                 _tot_gpa = float(_gpa.sum())
                 if _tot_gpa > 0.0:
