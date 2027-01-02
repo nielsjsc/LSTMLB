@@ -1,18 +1,17 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import {
   getTradeValueRankings,
   getPastTrades,
-  getProspects,
+  getPastTradeDetail,
   getFeaturedDailyTrade,
   type TradeValueRankings,
   type PastTradeSummary,
-  type Prospect,
+  type PastTradeDetail,
   type FeaturedDailyTrade,
 } from '../../services/api';
-import { PROSPECT_DEFAULT_YEAR } from '../../config';
 import TeamLogo from '../../components/TeamLogo';
-import ReferenceTable from '../../components/ReferenceTable';
+import PlayerSearch from '../../components/Search/PlayerSearch';
 import { trackEvent } from '../../utils/analytics';
 
 type HomeTab = 'top_surplus' | 'lowest_surplus';
@@ -31,13 +30,65 @@ const fmtDate = (d: string) => {
   return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
 };
 
+const detailToFeatured = (detail: PastTradeDetail): FeaturedDailyTrade => {
+  const isProjected = detail.evaluation_type === 'projected';
+  return {
+    match_type: 'featured',
+    date_used: detail.date,
+    trade_id: detail.trade_id,
+    date: detail.date,
+    year: detail.year,
+    evaluation_type: detail.evaluation_type,
+    winner: detail.winner || null,
+    winner_name: detail.winner_name || null,
+    loser: detail.loser || null,
+    loser_name: detail.loser_name || null,
+    surplus_diff:
+      isProjected && detail.projected_surplus_diff != null
+        ? detail.projected_surplus_diff
+        : detail.surplus_diff,
+    total_trade_war:
+      isProjected && detail.projected_total_war != null
+        ? detail.projected_total_war
+        : detail.total_trade_war,
+    sides: detail.sides.map((s) => {
+      const sortedPlayers = [...(s.players_received || [])].sort(
+        (a, b) => Math.abs(b.surplus ?? 0) - Math.abs(a.surplus ?? 0)
+      );
+      return {
+        team: s.team,
+        team_name: s.team_name,
+        total_surplus:
+          isProjected && s.projected_total_surplus != null
+            ? s.projected_total_surplus
+            : s.total_surplus,
+        total_war:
+          isProjected && s.projected_total_war != null
+            ? s.projected_total_war
+            : s.total_war,
+        n_players: sortedPlayers.length,
+        headline_players: sortedPlayers.slice(0, 3).map((p) => ({
+          name: p.name,
+          mlb_id: p.mlb_id ?? null,
+          surplus: p.surplus ?? null,
+          war: p.projected_war ?? null,
+        })),
+      };
+    }),
+  };
+};
+
 const SkeletonRows = ({ count = 8 }: { count?: number }) => (
-  <div className="animate-pulse divide-y divide-slate-100">
+  <div className="animate-pulse divide-y divide-[#E2E8F0]">
     {Array.from({ length: count }).map((_, i) => (
-      <div key={i} className="flex items-center gap-3 py-3 px-3 md:px-0">
-        <div className="h-3.5 w-5 bg-slate-200 rounded-sm shrink-0" />
-        <div className="h-5 w-5 bg-slate-200 rounded-sm shrink-0" />
-        <div className="h-3.5 flex-1 bg-slate-200 rounded-sm" />
+      <div key={i} className="flex items-center justify-between gap-3 py-2.5">
+        <div className="flex items-center gap-3 flex-1">
+          <div className="h-3.5 w-4 bg-slate-200 rounded-sm shrink-0" />
+          <div className="space-y-1 flex-1 max-w-[200px]">
+            <div className="h-3.5 w-36 bg-slate-200 rounded-sm" />
+            <div className="h-2.5 w-24 bg-slate-100 rounded-sm" />
+          </div>
+        </div>
         <div className="h-3.5 w-16 bg-slate-200 rounded-sm shrink-0" />
       </div>
     ))}
@@ -49,8 +100,8 @@ const HOME_TABS: Array<{
   label: string;
   fullLink: string;
 }> = [
-  { id: 'top_surplus', label: 'Top Surplus', fullLink: '/tradevalues' },
-  { id: 'lowest_surplus', label: 'Lowest Surplus', fullLink: '/tradevalues?level=mlb&dir=asc' },
+  { id: 'top_surplus', label: 'Top', fullLink: '/tradevalues' },
+  { id: 'lowest_surplus', label: 'Lowest', fullLink: '/tradevalues?level=mlb&dir=asc' },
 ];
 
 const Home = () => {
@@ -60,11 +111,14 @@ const Home = () => {
     lowest_surplus: [],
   });
   const [tabLoading, setTabLoading] = useState(false);
-  const [topProspects, setTopProspects] = useState<Prospect[]>([]);
-  const [recentTrades, setRecentTrades] = useState<PastTradeSummary[]>([]);
   const [featuredTrade, setFeaturedTrade] = useState<FeaturedDailyTrade | null>(null);
+  const [notablePool, setNotablePool] = useState<PastTradeSummary[]>([]);
+  const [cyclingTrade, setCyclingTrade] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
+
+  const tradeCacheRef = useRef<Map<number, FeaturedDailyTrade>>(new Map());
+  const poolIndexRef = useRef<number>(0);
 
   useEffect(() => {
     document.title = 'BaseballValues — MLB Trade Values & Projections';
@@ -74,11 +128,15 @@ const Home = () => {
     let cancelled = false;
     const fetchData = async () => {
       try {
-        const [tvTop, hitPros, pitPros, tradeRes, dailyTrade] = await Promise.all([
+        const [tvTop, tradePoolRes, dailyTrade] = await Promise.all([
           getTradeValueRankings({ level: 'all', pageSize: 10, sortBy: 'trade_value', sortDirection: 'desc' }),
-          getProspects('hitter', undefined, undefined, PROSPECT_DEFAULT_YEAR, 1, 8, 'trade_value', 'desc'),
-          getProspects('pitcher', undefined, undefined, PROSPECT_DEFAULT_YEAR, 1, 8, 'trade_value', 'desc'),
-          getPastTrades({ page_size: 6, sort_by: 'date', sort_dir: 'desc', featured: true }),
+          getPastTrades({ page_size: 40, sort_by: 'date', sort_dir: 'desc', featured: true }).catch(() => ({
+            trades: [],
+            total: 0,
+            page: 1,
+            page_size: 40,
+            total_pages: 1,
+          })),
           getFeaturedDailyTrade().catch((err) => {
             if (import.meta.env.DEV) console.warn('[Home] featured-daily failed:', err);
             return null;
@@ -86,12 +144,11 @@ const Home = () => {
         ]);
         if (!cancelled) {
           setTabRows((prev) => ({ ...prev, top_surplus: tvTop.players }));
-          const mergedPros = [...hitPros.players, ...pitPros.players]
-            .sort((a, b) => (b.trade_value ?? 0) - (a.trade_value ?? 0))
-            .slice(0, 10);
-          setTopProspects(mergedPros);
-          setRecentTrades(tradeRes.trades);
-          setFeaturedTrade(dailyTrade);
+          if (dailyTrade) {
+            tradeCacheRef.current.set(dailyTrade.trade_id, dailyTrade);
+            setFeaturedTrade(dailyTrade);
+          }
+          setNotablePool(tradePoolRes.trades || []);
         }
       } catch {
         if (!cancelled) setError(true);
@@ -105,6 +162,36 @@ const Home = () => {
     };
   }, []);
 
+  const handleCycleTrade = async () => {
+    if (cyclingTrade || notablePool.length === 0) return;
+    const currentId = featuredTrade?.trade_id;
+    const candidates = notablePool.filter((t) => t.trade_id !== currentId);
+    if (candidates.length === 0) return;
+
+    const nextSummary = candidates[poolIndexRef.current % candidates.length];
+    poolIndexRef.current = (poolIndexRef.current + 1) % candidates.length;
+
+    trackEvent('featured_trade_cycle', { trade_id: nextSummary.trade_id });
+
+    const cached = tradeCacheRef.current.get(nextSummary.trade_id);
+    if (cached) {
+      setFeaturedTrade(cached);
+      return;
+    }
+
+    setCyclingTrade(true);
+    try {
+      const detail = await getPastTradeDetail(nextSummary.trade_id);
+      const converted = detailToFeatured(detail);
+      tradeCacheRef.current.set(converted.trade_id, converted);
+      setFeaturedTrade(converted);
+    } catch {
+      // keep current trade cleanly if fetch fails
+    } finally {
+      setCyclingTrade(false);
+    }
+  };
+
   const handleTabSwitch = async (nextTab: HomeTab) => {
     setActiveTab(nextTab);
     trackEvent('home_tab_switch', { tab: nextTab });
@@ -112,22 +199,20 @@ const Home = () => {
 
     setTabLoading(true);
     try {
-      let res;
-      if (nextTab === 'lowest_surplus') {
-        res = await getTradeValueRankings({
-          level: 'mlb',
-          pageSize: 10,
-          sortBy: 'trade_value',
-          sortDirection: 'asc',
-        });
-      } else {
-        res = await getTradeValueRankings({
-          level: 'all',
-          pageSize: 10,
-          sortBy: 'trade_value',
-          sortDirection: 'desc',
-        });
-      }
+      const res =
+        nextTab === 'lowest_surplus'
+          ? await getTradeValueRankings({
+              level: 'mlb',
+              pageSize: 10,
+              sortBy: 'trade_value',
+              sortDirection: 'asc',
+            })
+          : await getTradeValueRankings({
+              level: 'all',
+              pageSize: 10,
+              sortBy: 'trade_value',
+              sortDirection: 'desc',
+            });
       setTabRows((prev) => ({ ...prev, [nextTab]: res.players }));
     } catch {
       // keep existing state cleanly
@@ -140,43 +225,34 @@ const Home = () => {
   const activeTabMeta = HOME_TABS.find((t) => t.id === activeTab) || HOME_TABS[0];
 
   return (
-    <div className="bg-white">
-      {/* Full-Width Editorial Header Band */}
-      <div className="bg-slate-50 border-b border-slate-200">
-        <div className="max-w-7xl mx-auto px-3.5 sm:px-6 py-2.5 md:py-7 flex flex-col md:flex-row md:items-end justify-between gap-2 md:gap-5">
-          <div>
-            <h1 className="text-[20px] sm:text-3xl font-extrabold font-display text-slate-900 tracking-tight leading-[1.15]">
-              MLB Trade Values &amp; Projections
-            </h1>
-            <p className="text-[12.5px] sm:text-sm text-slate-600 mt-0.5 md:mt-1 max-w-2xl leading-snug">
-              Contract surplus rankings, 15-year projections, and a live MLB trade simulator.
-            </p>
+    <div className="bg-white min-h-screen">
+      {/* Centered Single-Column Editorial Container */}
+      <div className="max-w-[900px] mx-auto px-4 sm:px-6 pt-5 sm:pt-7 pb-10 space-y-6 sm:space-y-7">
+        {/* 1. Compact Single-Row Editorial Header + Search */}
+        <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <h1 className="text-[26px] sm:text-[28px] font-bold font-display text-[#111827] tracking-[-0.02em] leading-none">
+            MLB Trade Values
+          </h1>
+          <div className="w-full sm:w-[320px] md:w-[360px] shrink-0">
+            <PlayerSearch
+              variant="hero"
+              enableShortcut
+              placeholder="Search players or teams..."
+            />
           </div>
+        </header>
 
-          <div className="hidden md:flex items-center gap-2 shrink-0">
-            <Link
-              to="/tradesimulator"
-              className="inline-flex items-center justify-center gap-1.5 px-4 h-[42px] rounded-sm bg-[#0E1F3D] hover:bg-navy-800 text-white text-[13px] font-semibold transition-colors whitespace-nowrap"
-            >
-              Trade Simulator &rarr;
-            </Link>
-            <Link
-              to="/teams"
-              className="inline-flex items-center justify-center gap-1.5 px-3.5 h-[42px] rounded-sm border border-slate-300 bg-white hover:bg-slate-100 text-slate-800 text-[13px] font-semibold transition-colors whitespace-nowrap"
-            >
-              Browse Teams
-            </Link>
-          </div>
-        </div>
-      </div>
-
-      {/* Main Content */}
-      <div className="max-w-7xl mx-auto px-3.5 sm:px-6 py-3.5 md:py-8 space-y-5 md:space-y-9">
-        {/* Editorial Ledger: Featured Past Trade of the Day */}
+        {/* 2. Trade of the Day — Sharp Editorial Box-Score Rules */}
         {featuredTrade && (() => {
           const orderedSides = [...featuredTrade.sides].sort((a, b) => {
-            const aWin = featuredTrade.winner && a.team.toUpperCase() === featuredTrade.winner.toUpperCase() ? 1 : 0;
-            const bWin = featuredTrade.winner && b.team.toUpperCase() === featuredTrade.winner.toUpperCase() ? 1 : 0;
+            const aWin =
+              featuredTrade.winner && a.team.toUpperCase() === featuredTrade.winner.toUpperCase()
+                ? 1
+                : 0;
+            const bWin =
+              featuredTrade.winner && b.team.toUpperCase() === featuredTrade.winner.toUpperCase()
+                ? 1
+                : 0;
             if (aWin !== bWin) return bWin - aWin;
             return (b.total_surplus ?? -999e6) - (a.total_surplus ?? -999e6);
           });
@@ -186,38 +262,56 @@ const Home = () => {
               match_type: featuredTrade.match_type,
             });
           const winnerLabel = featuredTrade.winner_name || featuredTrade.winner || 'Even';
+
           return (
             <section>
-              {/* Header Row + 2px Navy Rule */}
-              <div className="flex items-baseline justify-between pb-1.5 border-b-2 border-[#0E1F3D] gap-2">
-                <h2 className="text-xs sm:text-sm font-bold font-display uppercase tracking-wider flex items-baseline min-w-0 truncate">
+              {/* Header Row + Sharp 2px Top Rule */}
+              <div className="flex flex-wrap items-baseline justify-between gap-2 pb-1.5 border-b-2 border-[#111827]">
+                <h2 className="text-[12px] sm:text-[13px] font-bold uppercase tracking-[0.06em] flex items-baseline min-w-0">
                   <span
                     className={
                       featuredTrade.match_type === 'on_this_day'
-                        ? 'text-[#D62839]'
-                        : 'text-[#0E1F3D]'
+                        ? 'text-[#B4232C]'
+                        : 'text-[#111827]'
                     }
                   >
                     {featuredTrade.match_type === 'on_this_day'
                       ? 'On This Day'
                       : 'Trade of the Day'}
                   </span>
-                  <span className="text-slate-300 mx-1.5">&middot;</span>
-                  <span className="text-slate-500 font-mono text-[11px] sm:text-xs font-medium normal-case tracking-normal tabular-nums">
+                  <span className="text-[#CBD5E1] mx-1.5">&middot;</span>
+                  <span className="text-[#475467] text-[12px] font-medium normal-case tracking-normal tabular-nums">
                     {fmtDate(featuredTrade.date)}
                   </span>
                 </h2>
-                <Link
-                  to={`/trades/${featuredTrade.trade_id}`}
-                  onClick={trackFeaturedClick}
-                  className="text-xs font-semibold text-accent-blue hover:underline shrink-0"
-                >
-                  Full Breakdown &rarr;
-                </Link>
+
+                <div className="flex items-center gap-4 shrink-0">
+                  {notablePool.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={handleCycleTrade}
+                      disabled={cyclingTrade}
+                      className="text-[12px] font-medium text-[#374151] hover:text-[#111827] hover:underline disabled:opacity-50 transition-colors cursor-pointer"
+                    >
+                      {cyclingTrade ? 'Loading…' : 'Another Trade ↻'}
+                    </button>
+                  )}
+                  <Link
+                    to={`/trades/${featuredTrade.trade_id}`}
+                    onClick={trackFeaturedClick}
+                    className="text-[12px] font-semibold text-[#111827] hover:underline"
+                  >
+                    Full Breakdown &rarr;
+                  </Link>
+                </div>
               </div>
 
-              {/* Stacked Clickable Team Ledger Rows (winner first; supports 2, 3, or 4 teams) */}
-              <div className="divide-y divide-slate-200">
+              {/* Stacked Team Ledger Rows */}
+              <div
+                className={`divide-y divide-[#E2E8F0] transition-opacity ${
+                  cyclingTrade ? 'opacity-60' : 'opacity-100'
+                }`}
+              >
                 {orderedSides.map((side, idx) => {
                   const isWinner =
                     Boolean(featuredTrade.winner) &&
@@ -228,7 +322,7 @@ const Home = () => {
                       ? 'text-gain'
                       : surp < -40_000
                       ? 'text-loss'
-                      : 'text-slate-700';
+                      : 'text-[#374151]';
                   const playersText = side.headline_players
                     .slice(0, 3)
                     .map((p) => p.name)
@@ -244,23 +338,23 @@ const Home = () => {
                       <div className="flex items-center gap-2.5 flex-1 min-w-0">
                         <TeamLogo team={side.team} size={20} className="shrink-0" />
                         <div className="min-w-0 flex-1">
-                          <div className="text-[14px] leading-snug text-slate-900 truncate">
+                          <div className="text-[13.5px] leading-snug text-[#111827] truncate">
                             <span className={isWinner ? 'font-bold' : 'font-semibold'}>
                               {side.team_name || side.team}
                             </span>{' '}
-                            <span className="font-normal text-slate-500">received</span>
+                            <span className="font-normal text-[#475467]">received</span>
                           </div>
-                          <div className="text-[13px] text-slate-500 truncate mt-0.5 leading-snug">
+                          <div className="text-[12.5px] text-[#475467] truncate mt-0.5 leading-snug">
                             {playersText || '—'}
                             {extraCount > 0 ? ` +${extraCount}` : ''}
                           </div>
                         </div>
                       </div>
                       <div className="shrink-0 text-right tabular-nums leading-snug">
-                        <div className={`text-[14px] font-semibold ${surpCls}`}>
+                        <div className={`text-[13.5px] font-bold ${surpCls}`}>
                           {fmtMillions(side.total_surplus, true)}
                         </div>
-                        <div className="text-[12px] text-slate-500 mt-0.5">
+                        <div className="text-[12px] text-[#475467] mt-0.5">
                           {side.total_war != null ? `${side.total_war.toFixed(1)} WAR` : '—'}
                         </div>
                       </div>
@@ -269,8 +363,8 @@ const Home = () => {
                 })}
               </div>
 
-              {/* Footer Summary Line */}
-              <div className="pt-2 border-t border-slate-200 text-xs text-slate-500 tabular-nums">
+              {/* Thin Bottom Hairline Summary */}
+              <div className="pt-2 border-t border-[#E2E8F0] text-[12px] text-[#475467] tabular-nums">
                 {winnerLabel} +{fmtMillions(Math.abs(featuredTrade.surplus_diff))} net edge &middot;{' '}
                 {featuredTrade.total_trade_war.toFixed(1)} combined WAR
               </div>
@@ -278,243 +372,132 @@ const Home = () => {
           );
         })()}
 
-        {/* Two-Column Leaderboards */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-7 lg:gap-10 items-start">
-          {/* Top Trade Values (7 cols) */}
-          <section className="lg:col-span-7 min-w-0">
-            <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 pb-2 border-b-2 border-[#0E1F3D]">
-              <div className="flex items-center gap-2 min-w-0">
-                <h2 className="text-[14px] sm:text-base font-bold text-slate-900 font-display uppercase tracking-wide whitespace-nowrap">
-                  Top Trade Values
-                </h2>
-                <div className="inline-flex rounded-sm border border-slate-300 bg-white overflow-hidden shrink-0">
-                  {HOME_TABS.map((t) => {
-                    const isActive = activeTab === t.id;
-                    return (
-                      <button
-                        key={t.id}
-                        type="button"
-                        onClick={() => handleTabSwitch(t.id)}
-                        className={`px-2 py-0.5 text-[11px] font-semibold transition-colors whitespace-nowrap ${
-                          isActive
-                            ? 'bg-[#0E1F3D] text-white'
-                            : 'text-slate-600 hover:text-slate-900'
-                        }`}
-                      >
-                        {t.id === 'top_surplus' ? 'Top' : 'Lowest'}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-              <Link
-                to={activeTabMeta.fullLink}
-                className="text-xs font-semibold text-accent-blue hover:underline shrink-0"
-              >
-                Full Rankings &rarr;
-              </Link>
-            </div>
-
-            {loading || tabLoading ? (
-              <SkeletonRows count={10} />
-            ) : error ? (
-              <div className="py-10 text-center text-slate-400 text-sm">
-                Unable to load rankings right now.
-              </div>
-            ) : (
-              <div className="-mx-3.5 sm:mx-0">
-                <ReferenceTable
-                  rows={activePlayers}
-                  rowKey={(p, i) => `home-tv-${activeTab}-${p.mlbam_id ?? p.fg_id ?? i}`}
-                  frozenHeader="Rk · Player"
-                  renderFrozenCell={(p, i) => ({
-                    rank: i + 1,
-                    name: p.name,
-                    to: p.mlbam_id ? `/players/${p.mlbam_id}` : `/players/${p.fg_id}`,
-                    meta: [(p.team || 'FA').toUpperCase(), p.position, p.age != null ? Math.round(p.age) : null]
-                      .filter(Boolean)
-                      .join(' · '),
-                  })}
-                  columns={[
-                    {
-                      key: 'tv',
-                      label: 'TV',
-                      render: (p) => {
-                        const tv = p.trade_value ?? 0;
-                        const cls = tv > 40_000 ? 'text-gain' : tv < -40_000 ? 'text-loss' : 'text-slate-700';
-                        return <span className={`font-mono font-bold ${cls}`}>{fmtMillions(tv, true)}</span>;
-                      },
-                    },
-                    {
-                      key: 'y1_war',
-                      label: "'27 WAR",
-                      render: (p) => (
-                        <span className="font-mono text-slate-900">
-                          {p.projected_war_y1 != null ? p.projected_war_y1.toFixed(1) : '—'}
-                        </span>
-                      ),
-                    },
-                    {
-                      key: 'ctrl',
-                      label: 'Ctrl',
-                      render: (p) => (
-                        <span className="font-mono text-slate-600">
-                          {p.is_prospect
-                            ? p.fv
-                              ? `FV ${p.fv}`
-                              : 'MiLB'
-                            : p.years_control != null
-                            ? p.years_control === 0
-                              ? 'FA'
-                              : `${p.years_control}y`
-                            : '—'}
-                        </span>
-                      ),
-                    },
-                    {
-                      key: 'field_val',
-                      label: 'Field $',
-                      render: (p) => (
-                        <span className="font-mono text-slate-700">
-                          {fmtMillions(p.control_production_value)}
-                        </span>
-                      ),
-                    },
-                    {
-                      key: 'sal',
-                      label: 'Sal $',
-                      render: (p) => (
-                        <span className="font-mono text-slate-600">
-                          {fmtMillions(p.control_salary_cost)}
-                        </span>
-                      ),
-                    },
-                  ]}
-                />
-              </div>
-            )}
-          </section>
-
-          {/* Top Prospects (5 cols) */}
-          <section className="lg:col-span-5 min-w-0">
-            <div className="flex items-baseline justify-between pb-2.5 border-b-2 border-[#0E1F3D]">
-              <h2 className="text-base font-bold text-slate-900 font-display uppercase tracking-wide">
-                Top Prospects
-              </h2>
-              <Link
-                to="/prospects"
-                className="text-xs font-semibold text-accent-blue hover:underline"
-              >
-                All Prospects &rarr;
-              </Link>
-            </div>
-
-            {loading ? (
-              <SkeletonRows count={10} />
-            ) : (
-              <div className="-mx-3.5 sm:mx-0">
-                <ReferenceTable
-                  rows={topProspects}
-                  rowKey={(pr, idx) => `home-pr-${pr.id}-${idx}`}
-                  frozenHeader="Rk · Prospect"
-                  renderFrozenCell={(pr, idx) => ({
-                    rank: pr.top_100 ?? idx + 1,
-                    name: pr.name,
-                    to: pr.mlbam_id ? `/players/${pr.mlbam_id}` : `/prospects/${pr.id}`,
-                    meta: [(pr.org || '').toUpperCase(), pr.position, pr.age != null ? Math.round(pr.age) : null]
-                      .filter(Boolean)
-                      .join(' · '),
-                  })}
-                  columns={[
-                    {
-                      key: 'fv',
-                      label: 'FV',
-                      render: (pr) => (
-                        <span className="font-mono font-bold text-slate-900">{pr.fv || '—'}</span>
-                      ),
-                    },
-                    {
-                      key: 'tv',
-                      label: 'TV',
-                      render: (pr) => (
-                        <span className="font-mono font-bold text-gain">
-                          {fmtMillions(pr.trade_value, true)}
-                        </span>
-                      ),
-                    },
-                    {
-                      key: 'lvl',
-                      label: 'LVL',
-                      align: 'center',
-                      render: (pr) => <span className="font-mono text-slate-600">{pr.level || '—'}</span>,
-                    },
-                    {
-                      key: 'eta',
-                      label: 'ETA',
-                      render: (pr) => <span className="font-mono text-slate-600">{pr.eta ?? '—'}</span>,
-                    },
-                  ]}
-                />
-              </div>
-            )}
-          </section>
-        </div>
-
-        {/* Notable Trades */}
+        {/* 3. Single Stripped-Down Rankings Table (3 Columns, Sharp Editorial Chrome) */}
         <section>
-          <div className="flex items-baseline justify-between pb-2.5 border-b-2 border-slate-900">
-            <h2 className="text-base font-bold text-slate-900 font-display uppercase tracking-wide">
-              Notable Trades
-            </h2>
+          <div className="flex items-center justify-between gap-2 pb-1.5 border-b-2 border-[#111827]">
+            <div className="flex items-center gap-3">
+              <h2 className="text-[12px] sm:text-[13px] font-bold uppercase tracking-[0.06em] text-[#111827]">
+                Trade Value Rankings
+              </h2>
+              <div className="inline-flex border border-[#CBD5E1] rounded-[3px] overflow-hidden bg-white">
+                {HOME_TABS.map((t) => {
+                  const isActive = activeTab === t.id;
+                  return (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={() => handleTabSwitch(t.id)}
+                      className={`px-2.5 py-0.5 text-[11.5px] font-semibold transition-colors whitespace-nowrap ${
+                        isActive
+                          ? 'bg-[#111827] text-white'
+                          : 'text-[#374151] hover:text-[#111827] hover:bg-slate-50'
+                      }`}
+                    >
+                      {t.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
             <Link
-              to="/trades"
-              className="text-xs font-semibold text-accent-blue hover:underline"
+              to={activeTabMeta.fullLink}
+              className="text-[12px] font-semibold text-[#111827] hover:underline shrink-0"
             >
-              Trade Archive &rarr;
+              Full Rankings &rarr;
             </Link>
           </div>
 
-          {loading ? (
-            <SkeletonRows count={5} />
-          ) : recentTrades.length === 0 ? (
-            <div className="py-8 text-center text-slate-400 text-sm">No trades available</div>
-          ) : (
-            <div className="divide-y divide-slate-100">
-              {recentTrades.map((t) => (
-                <Link
-                  key={t.trade_id}
-                  to={`/trades/${t.trade_id}`}
-                  className="flex items-center gap-3 sm:gap-4 py-3 hover:bg-slate-50/80 transition-colors group"
-                >
-                  <div className="text-xs text-slate-400 w-20 sm:w-24 shrink-0 tabular-nums">
-                    {fmtDate(t.date)}
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <div className="text-[13px] font-medium text-slate-900 group-hover:text-accent-blue truncate transition-colors">
-                      {t.description}
-                    </div>
-                  </div>
-                  {t.winner && (
-                    <div className="flex items-center gap-1.5 text-xs shrink-0">
-                      <TeamLogo team={t.winner} size={16} />
-                      <span className="text-slate-900 font-semibold">{t.winner}</span>
-                      {t.loser && (
-                        <>
-                          <span className="text-slate-300">/</span>
-                          <span className="text-slate-400">{t.loser}</span>
-                        </>
-                      )}
-                    </div>
-                  )}
-                </Link>
-              ))}
+          {loading || tabLoading ? (
+            <SkeletonRows count={10} />
+          ) : error ? (
+            <div className="py-10 text-center text-[#475467] text-sm">
+              Unable to load rankings right now.
             </div>
+          ) : (
+            <table className="w-full border-collapse tabular-nums">
+              <thead>
+                <tr className="border-b border-[#CBD5E1] text-[10.5px] font-semibold uppercase tracking-[0.06em] text-[#475467]">
+                  <th scope="col" className="py-2 text-left">
+                    Rk &middot; Player
+                  </th>
+                  <th scope="col" className="py-2 px-3 text-right w-16">
+                    Ctrl
+                  </th>
+                  <th scope="col" className="py-2 pl-3 text-right w-24">
+                    TV
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#E2E8F0]">
+                {activePlayers.map((p, idx) => {
+                  const tv = p.trade_value ?? 0;
+                  const tvCls =
+                    tv > 40_000
+                      ? 'text-gain'
+                      : tv < -40_000
+                      ? 'text-loss'
+                      : 'text-[#374151]';
+                  const to = p.mlbam_id ? `/players/${p.mlbam_id}` : `/players/${p.fg_id}`;
+                  const meta = [
+                    (p.team || 'FA').toUpperCase(),
+                    p.position,
+                    p.age != null ? Math.round(p.age) : null,
+                  ]
+                    .filter(Boolean)
+                    .join(' · ');
+                  const ctrlLabel = p.is_prospect
+                    ? p.fv
+                      ? `FV ${p.fv}`
+                      : 'MiLB'
+                    : p.years_control != null
+                    ? p.years_control === 0
+                      ? 'FA'
+                      : `${p.years_control}y`
+                    : '—';
+
+                  return (
+                    <tr
+                      key={`home-tv-${activeTab}-${p.mlbam_id ?? p.fg_id ?? idx}`}
+                      className="hover:bg-slate-50/80 transition-colors"
+                    >
+                      <td className="py-2 pr-3 align-middle">
+                        <div className="flex items-baseline gap-2.5 min-w-0">
+                          <span className="text-[12px] font-medium text-[#475467] w-5 shrink-0">
+                            {idx + 1}
+                          </span>
+                          <div className="min-w-0 flex flex-col sm:flex-row sm:items-baseline sm:gap-2">
+                            <Link
+                              to={to}
+                              className="text-[13.5px] font-semibold text-[#111827] hover:text-navy-700 hover:underline leading-snug truncate"
+                            >
+                              {p.name}
+                            </Link>
+                            {meta && (
+                              <span className="text-[11.5px] text-[#475467] leading-snug truncate">
+                                {meta}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      </td>
+                      <td className="py-2 px-3 text-right align-middle text-[12.5px] font-medium text-[#374151] whitespace-nowrap">
+                        {ctrlLabel}
+                      </td>
+                      <td className={`py-2 pl-3 text-right align-middle text-[13.5px] font-bold whitespace-nowrap ${tvCls}`}>
+                        {fmtMillions(tv, true)}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
           )}
         </section>
 
-        {/* Press Attribution */}
-        <div className="pt-5 border-t border-slate-200 flex items-baseline gap-2 leading-none">
-          <span className="text-[11px] font-medium uppercase tracking-[0.08em] text-[#64748B]">
+        {/* Quiet Press Attribution */}
+        <div className="pt-4 border-t border-[#E2E8F0] flex items-baseline gap-2 leading-none">
+          <span className="text-[11px] font-medium uppercase tracking-[0.08em] text-[#475467]">
             Cited in
           </span>
           <a
@@ -522,10 +505,10 @@ const Home = () => {
             target="_blank"
             rel="noopener noreferrer"
             onClick={() => trackEvent('press_citation_click', { source: 'sports_illustrated' })}
-            className="text-[14px] font-bold font-display text-[#0E1F3D] hover:underline leading-none inline-flex items-baseline gap-0.5"
+            className="text-[14px] font-bold font-display text-[#111827] hover:underline leading-none inline-flex items-baseline gap-0.5"
           >
             <span>Sports Illustrated</span>
-            <span aria-hidden="true" className="text-[11px] font-sans text-slate-400">
+            <span aria-hidden="true" className="text-[11px] font-sans text-[#475467]">
               &#8599;
             </span>
           </a>

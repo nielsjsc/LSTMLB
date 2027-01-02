@@ -8,8 +8,9 @@ export default {
     extend: {
       fontFamily: {
         sans: ['"IBM Plex Sans"', '-apple-system', 'BlinkMacSystemFont', 'Segoe UI', 'sans-serif'],
-        display: ['"Source Serif 4"', 'Georgia', 'Cambria', 'serif'],
-        mono: ['"IBM Plex Mono"', 'Menlo', 'Consolas', 'monospace'],
+        display: ['"Newsreader"', 'Georgia', 'Cambria', 'serif'],
+        // Map legacy font-mono stat classes to IBM Plex Sans (with tabular-nums in index.css) so stats never look like a terminal.
+        mono: ['"IBM Plex Sans"', '-apple-system', 'BlinkMacSystemFont', 'Segoe UI', 'sans-serif'],
       },
       colors: {
         paper: '#F8FAFC',

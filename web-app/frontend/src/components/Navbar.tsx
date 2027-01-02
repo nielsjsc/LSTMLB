@@ -78,12 +78,14 @@ const Navbar = () => {
             })}
           </nav>
 
-          {/* Inline Global Search (always visible on mobile & desktop) */}
-          <div className="flex-1 flex justify-end min-w-0 max-w-[205px] md:max-w-[250px] md:ml-3 xl:ml-4">
-            <div className="w-full">
-              <PlayerSearch enableShortcut />
+          {/* Inline Global Search (hidden on homepage where Hero Search is primary) */}
+          {location.pathname !== '/' && (
+            <div className="flex-1 flex justify-end min-w-0 max-w-[205px] md:max-w-[250px] md:ml-3 xl:ml-4">
+              <div className="w-full">
+                <PlayerSearch enableShortcut />
+              </div>
             </div>
-          </div>
+          )}
         </div>
       </div>
 

@@ -172,7 +172,7 @@ const PastTradeShareCard = forwardRef<HTMLDivElement, PastTradeShareCardProps>(
           <div className="flex items-baseline gap-3.5">
             <span
               style={{
-                fontFamily: "'Source Serif 4', Georgia, serif",
+                fontFamily: "'Newsreader', Georgia, serif",
                 color: '#0E1F3D',
                 letterSpacing: '-0.01em',
               }}
@@ -190,7 +190,7 @@ const PastTradeShareCard = forwardRef<HTMLDivElement, PastTradeShareCardProps>(
 
           <span
             style={{
-              fontFamily: "'IBM Plex Mono', monospace",
+              fontFamily: "'IBM Plex Sans', system-ui, sans-serif",
               color: '#0E1F3D',
             }}
             className="text-[13px] font-semibold"
@@ -203,7 +203,7 @@ const PastTradeShareCard = forwardRef<HTMLDivElement, PastTradeShareCardProps>(
         <div className="pt-5 pb-1 flex items-baseline justify-between gap-4">
           <h1
             style={{
-              fontFamily: "'Source Serif 4', Georgia, serif",
+              fontFamily: "'Newsreader', Georgia, serif",
               color: '#0E1F3D',
               letterSpacing: '-0.015em',
             }}
@@ -214,7 +214,7 @@ const PastTradeShareCard = forwardRef<HTMLDivElement, PastTradeShareCardProps>(
           <span
             style={{
               color: '#64748B',
-              fontFamily: "'IBM Plex Mono', monospace",
+              fontFamily: "'IBM Plex Sans', system-ui, sans-serif",
             }}
             className="text-[12.5px] font-medium whitespace-nowrap shrink-0"
           >
@@ -281,7 +281,7 @@ const PastTradeShareCard = forwardRef<HTMLDivElement, PastTradeShareCardProps>(
                           height: '36px',
                           backgroundColor: colors.primary,
                           color: '#FFFFFF',
-                          fontFamily: "'IBM Plex Mono', monospace",
+                          fontFamily: "'IBM Plex Sans', system-ui, sans-serif",
                         }}
                         className="inline-flex items-center justify-center rounded-sm text-[12.5px] font-bold shrink-0"
                       >
@@ -309,7 +309,7 @@ const PastTradeShareCard = forwardRef<HTMLDivElement, PastTradeShareCardProps>(
                       <div
                         style={{
                           color: netColor,
-                          fontFamily: "'IBM Plex Mono', monospace",
+                          fontFamily: "'IBM Plex Sans', system-ui, sans-serif",
                           fontVariantNumeric: 'tabular-nums',
                         }}
                         className="text-[22px] font-bold leading-none whitespace-nowrap"
@@ -319,7 +319,7 @@ const PastTradeShareCard = forwardRef<HTMLDivElement, PastTradeShareCardProps>(
                       <div
                         style={{
                           color: '#64748B',
-                          fontFamily: "'IBM Plex Mono', monospace",
+                          fontFamily: "'IBM Plex Sans', system-ui, sans-serif",
                           fontVariantNumeric: 'tabular-nums',
                         }}
                         className="text-[12.5px] font-medium mt-1 whitespace-nowrap"
@@ -377,7 +377,7 @@ const PastTradeShareCard = forwardRef<HTMLDivElement, PastTradeShareCardProps>(
                           <span
                             style={{
                               color: valColor,
-                              fontFamily: "'IBM Plex Mono', monospace",
+                              fontFamily: "'IBM Plex Sans', system-ui, sans-serif",
                               fontVariantNumeric: 'tabular-nums',
                             }}
                             className={`${nameSize} font-bold whitespace-nowrap shrink-0`}
@@ -401,7 +401,7 @@ const PastTradeShareCard = forwardRef<HTMLDivElement, PastTradeShareCardProps>(
                               style={{
                                 backgroundColor: isRec ? '#047857' : '#B91C1C',
                                 color: '#FFFFFF',
-                                fontFamily: "'IBM Plex Mono', monospace",
+                                fontFamily: "'IBM Plex Sans', system-ui, sans-serif",
                               }}
                               className="px-1.5 py-0.5 rounded text-[10px] font-bold uppercase shrink-0"
                             >
@@ -419,7 +419,7 @@ const PastTradeShareCard = forwardRef<HTMLDivElement, PastTradeShareCardProps>(
                           <span
                             style={{
                               color: isRec ? '#047857' : '#B91C1C',
-                              fontFamily: "'IBM Plex Mono', monospace",
+                              fontFamily: "'IBM Plex Sans', system-ui, sans-serif",
                               fontVariantNumeric: 'tabular-nums',
                             }}
                             className="text-[15px] font-bold whitespace-nowrap shrink-0"
@@ -455,7 +455,7 @@ const PastTradeShareCard = forwardRef<HTMLDivElement, PastTradeShareCardProps>(
         >
           <span
             style={{
-              fontFamily: "'IBM Plex Mono', monospace",
+              fontFamily: "'IBM Plex Sans', system-ui, sans-serif",
               color: '#0E1F3D',
             }}
             className="font-semibold"

@@ -190,7 +190,7 @@ function ReferenceTable<T>({
                       >
                         <div className="flex items-baseline gap-1 md:gap-1.5 min-w-0 leading-tight">
                           {frozen.rank !== undefined && frozen.rank !== null && frozen.rank !== '' && (
-                            <span className="text-[10px] font-mono text-slate-400 shrink-0 min-w-[14px] md:min-w-[18px]">
+                            <span className="text-[11px] tabular-nums text-slate-400 shrink-0 min-w-[16px] md:min-w-[20px]">
                               {frozen.rank}
                             </span>
                           )}

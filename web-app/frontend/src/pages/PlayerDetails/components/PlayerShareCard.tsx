@@ -206,7 +206,7 @@ const PlayerShareCard = forwardRef<HTMLDivElement, PlayerShareCardProps>(
           <div className="flex items-baseline gap-3.5">
             <span
               style={{
-                fontFamily: "'Source Serif 4', Georgia, serif",
+                fontFamily: "'Newsreader', Georgia, serif",
                 color: '#0E1F3D',
                 letterSpacing: '-0.01em',
               }}
@@ -220,7 +220,7 @@ const PlayerShareCard = forwardRef<HTMLDivElement, PlayerShareCardProps>(
           </div>
           <div className="flex items-center gap-2 text-[13px]">
             <span
-              style={{ fontFamily: "'IBM Plex Mono', monospace", color: '#0E1F3D' }}
+              style={{ fontFamily: "'IBM Plex Sans', system-ui, sans-serif", color: '#0E1F3D' }}
               className="font-semibold"
             >
               @bbvalues
@@ -268,7 +268,7 @@ const PlayerShareCard = forwardRef<HTMLDivElement, PlayerShareCardProps>(
             <div className="min-w-0">
               <h1
                 style={{
-                  fontFamily: "'Source Serif 4', Georgia, serif",
+                  fontFamily: "'Newsreader', Georgia, serif",
                   color: '#0E1F3D',
                   letterSpacing: '-0.02em',
                 }}
@@ -284,7 +284,7 @@ const PlayerShareCard = forwardRef<HTMLDivElement, PlayerShareCardProps>(
               </div>
               {contractSummaryLine && (
                 <div
-                  style={{ color: '#64748B', fontFamily: "'IBM Plex Mono', monospace" }}
+                  style={{ color: '#64748B', fontFamily: "'IBM Plex Sans', system-ui, sans-serif" }}
                   className="text-[12.5px] mt-1.5 truncate"
                 >
                   {contractSummaryLine}
@@ -303,7 +303,7 @@ const PlayerShareCard = forwardRef<HTMLDivElement, PlayerShareCardProps>(
             <div
               style={{
                 color: tvColor,
-                fontFamily: "'IBM Plex Mono', monospace",
+                fontFamily: "'IBM Plex Sans', system-ui, sans-serif",
                 fontVariantNumeric: 'tabular-nums',
               }}
               className="text-[44px] font-bold leading-none mt-1 whitespace-nowrap"
@@ -311,7 +311,7 @@ const PlayerShareCard = forwardRef<HTMLDivElement, PlayerShareCardProps>(
               {fmtDollar(tradeValue, true)}
             </div>
             <div
-              style={{ color: '#64748B', fontFamily: "'IBM Plex Mono', monospace" }}
+              style={{ color: '#64748B', fontFamily: "'IBM Plex Sans', system-ui, sans-serif" }}
               className="text-[12.5px] mt-2 whitespace-nowrap"
             >
               {p10 != null && p90 != null
@@ -338,45 +338,45 @@ const PlayerShareCard = forwardRef<HTMLDivElement, PlayerShareCardProps>(
                 <div className="grid grid-cols-5 gap-2 text-center py-2.5 px-3 rounded-sm" style={{ backgroundColor: '#F8FAFC', border: '1px solid #E2E8F0' }}>
                   <div>
                     <div style={{ color: '#64748B' }} className="text-[10.5px] uppercase font-semibold">Bat WAR</div>
-                    <div style={{ fontFamily: "'IBM Plex Mono', monospace" }} className="text-[18px] font-bold text-slate-900 mt-0.5">{fmtDec(nextProj.hitting.war_bat, 1)}</div>
+                    <div style={{ fontFamily: "'IBM Plex Sans', system-ui, sans-serif" }} className="text-[18px] font-bold text-slate-900 mt-0.5">{fmtDec(nextProj.hitting.war_bat, 1)}</div>
                   </div>
                   <div>
                     <div style={{ color: '#64748B' }} className="text-[10.5px] uppercase font-semibold">wRC+</div>
-                    <div style={{ fontFamily: "'IBM Plex Mono', monospace" }} className="text-[18px] font-bold text-slate-900 mt-0.5">{nextProj.hitting.wrc_plus != null ? Math.round(nextProj.hitting.wrc_plus) : '—'}</div>
+                    <div style={{ fontFamily: "'IBM Plex Sans', system-ui, sans-serif" }} className="text-[18px] font-bold text-slate-900 mt-0.5">{nextProj.hitting.wrc_plus != null ? Math.round(nextProj.hitting.wrc_plus) : '—'}</div>
                   </div>
                   <div>
                     <div style={{ color: '#64748B' }} className="text-[10.5px] uppercase font-semibold">HR</div>
-                    <div style={{ fontFamily: "'IBM Plex Mono', monospace" }} className="text-[18px] font-bold text-slate-900 mt-0.5">{Math.round(nextProj.hitting.hr)}</div>
+                    <div style={{ fontFamily: "'IBM Plex Sans', system-ui, sans-serif" }} className="text-[18px] font-bold text-slate-900 mt-0.5">{Math.round(nextProj.hitting.hr)}</div>
                   </div>
                   <div>
                     <div style={{ color: '#64748B' }} className="text-[10.5px] uppercase font-semibold">OBP</div>
-                    <div style={{ fontFamily: "'IBM Plex Mono', monospace" }} className="text-[18px] font-bold text-slate-900 mt-0.5">{fmtDec(nextProj.hitting.obp, 3, true)}</div>
+                    <div style={{ fontFamily: "'IBM Plex Sans', system-ui, sans-serif" }} className="text-[18px] font-bold text-slate-900 mt-0.5">{fmtDec(nextProj.hitting.obp, 3, true)}</div>
                   </div>
                   <div>
                     <div style={{ color: '#64748B' }} className="text-[10.5px] uppercase font-semibold">SLG</div>
-                    <div style={{ fontFamily: "'IBM Plex Mono', monospace" }} className="text-[18px] font-bold text-slate-900 mt-0.5">{fmtDec(nextProj.hitting.slg, 3, true)}</div>
+                    <div style={{ fontFamily: "'IBM Plex Sans', system-ui, sans-serif" }} className="text-[18px] font-bold text-slate-900 mt-0.5">{fmtDec(nextProj.hitting.slg, 3, true)}</div>
                   </div>
                 </div>
                 <div className="grid grid-cols-5 gap-2 text-center py-2.5 px-3 rounded-sm" style={{ backgroundColor: '#F8FAFC', border: '1px solid #E2E8F0' }}>
                   <div>
                     <div style={{ color: '#64748B' }} className="text-[10.5px] uppercase font-semibold">Pit WAR</div>
-                    <div style={{ fontFamily: "'IBM Plex Mono', monospace" }} className="text-[18px] font-bold text-slate-900 mt-0.5">{fmtDec(nextProj.pitching.war_pit, 1)}</div>
+                    <div style={{ fontFamily: "'IBM Plex Sans', system-ui, sans-serif" }} className="text-[18px] font-bold text-slate-900 mt-0.5">{fmtDec(nextProj.pitching.war_pit, 1)}</div>
                   </div>
                   <div>
                     <div style={{ color: '#64748B' }} className="text-[10.5px] uppercase font-semibold">IP</div>
-                    <div style={{ fontFamily: "'IBM Plex Mono', monospace" }} className="text-[18px] font-bold text-slate-900 mt-0.5">{fmtDec(nextProj.pitching.ip, 1)}</div>
+                    <div style={{ fontFamily: "'IBM Plex Sans', system-ui, sans-serif" }} className="text-[18px] font-bold text-slate-900 mt-0.5">{fmtDec(nextProj.pitching.ip, 1)}</div>
                   </div>
                   <div>
                     <div style={{ color: '#64748B' }} className="text-[10.5px] uppercase font-semibold">ERA</div>
-                    <div style={{ fontFamily: "'IBM Plex Mono', monospace" }} className="text-[18px] font-bold text-slate-900 mt-0.5">{fmtDec(nextProj.pitching.era, 2)}</div>
+                    <div style={{ fontFamily: "'IBM Plex Sans', system-ui, sans-serif" }} className="text-[18px] font-bold text-slate-900 mt-0.5">{fmtDec(nextProj.pitching.era, 2)}</div>
                   </div>
                   <div>
                     <div style={{ color: '#64748B' }} className="text-[10.5px] uppercase font-semibold">FIP</div>
-                    <div style={{ fontFamily: "'IBM Plex Mono', monospace" }} className="text-[18px] font-bold text-slate-900 mt-0.5">{fmtDec(nextProj.pitching.fip, 2)}</div>
+                    <div style={{ fontFamily: "'IBM Plex Sans', system-ui, sans-serif" }} className="text-[18px] font-bold text-slate-900 mt-0.5">{fmtDec(nextProj.pitching.fip, 2)}</div>
                   </div>
                   <div>
                     <div style={{ color: '#64748B' }} className="text-[10.5px] uppercase font-semibold">Total WAR</div>
-                    <div style={{ fontFamily: "'IBM Plex Mono', monospace", color: '#047857' }} className="text-[18px] font-bold mt-0.5">{fmtDec((nextProj.hitting.war_bat ?? 0) + (nextProj.pitching.war_pit ?? 0), 1)}</div>
+                    <div style={{ fontFamily: "'IBM Plex Sans', system-ui, sans-serif", color: '#047857' }} className="text-[18px] font-bold mt-0.5">{fmtDec((nextProj.hitting.war_bat ?? 0) + (nextProj.pitching.war_pit ?? 0), 1)}</div>
                   </div>
                 </div>
               </div>
@@ -384,46 +384,46 @@ const PlayerShareCard = forwardRef<HTMLDivElement, PlayerShareCardProps>(
               <div className="mt-3 grid grid-cols-5 gap-2 text-center py-3 px-3 rounded-sm" style={{ backgroundColor: '#F8FAFC', border: '1px solid #E2E8F0' }}>
                 <div>
                   <div style={{ color: '#64748B' }} className="text-[10.5px] uppercase font-semibold">WAR</div>
-                  <div style={{ fontFamily: "'IBM Plex Mono', monospace", color: '#047857' }} className="text-[20px] font-bold mt-0.5">{fmtDec(nextProj.hitting.war_bat, 1)}</div>
+                  <div style={{ fontFamily: "'IBM Plex Sans', system-ui, sans-serif", color: '#047857' }} className="text-[20px] font-bold mt-0.5">{fmtDec(nextProj.hitting.war_bat, 1)}</div>
                 </div>
                 <div>
                   <div style={{ color: '#64748B' }} className="text-[10.5px] uppercase font-semibold">wRC+</div>
-                  <div style={{ fontFamily: "'IBM Plex Mono', monospace" }} className="text-[20px] font-bold text-slate-900 mt-0.5">{nextProj.hitting.wrc_plus != null ? Math.round(nextProj.hitting.wrc_plus) : '—'}</div>
+                  <div style={{ fontFamily: "'IBM Plex Sans', system-ui, sans-serif" }} className="text-[20px] font-bold text-slate-900 mt-0.5">{nextProj.hitting.wrc_plus != null ? Math.round(nextProj.hitting.wrc_plus) : '—'}</div>
                 </div>
                 <div>
                   <div style={{ color: '#64748B' }} className="text-[10.5px] uppercase font-semibold">AVG</div>
-                  <div style={{ fontFamily: "'IBM Plex Mono', monospace" }} className="text-[20px] font-bold text-slate-900 mt-0.5">{fmtDec(nextProj.hitting.avg, 3, true)}</div>
+                  <div style={{ fontFamily: "'IBM Plex Sans', system-ui, sans-serif" }} className="text-[20px] font-bold text-slate-900 mt-0.5">{fmtDec(nextProj.hitting.avg, 3, true)}</div>
                 </div>
                 <div>
                   <div style={{ color: '#64748B' }} className="text-[10.5px] uppercase font-semibold">OPS</div>
-                  <div style={{ fontFamily: "'IBM Plex Mono', monospace" }} className="text-[20px] font-bold text-slate-900 mt-0.5">{fmtDec((nextProj.hitting.obp ?? 0) + (nextProj.hitting.slg ?? 0), 3, true)}</div>
+                  <div style={{ fontFamily: "'IBM Plex Sans', system-ui, sans-serif" }} className="text-[20px] font-bold text-slate-900 mt-0.5">{fmtDec((nextProj.hitting.obp ?? 0) + (nextProj.hitting.slg ?? 0), 3, true)}</div>
                 </div>
                 <div>
                   <div style={{ color: '#64748B' }} className="text-[10.5px] uppercase font-semibold">HR</div>
-                  <div style={{ fontFamily: "'IBM Plex Mono', monospace" }} className="text-[20px] font-bold text-slate-900 mt-0.5">{Math.round(nextProj.hitting.hr)}</div>
+                  <div style={{ fontFamily: "'IBM Plex Sans', system-ui, sans-serif" }} className="text-[20px] font-bold text-slate-900 mt-0.5">{Math.round(nextProj.hitting.hr)}</div>
                 </div>
               </div>
             ) : isPitcher && nextProj?.pitching ? (
               <div className="mt-3 grid grid-cols-5 gap-2 text-center py-3 px-3 rounded-sm" style={{ backgroundColor: '#F8FAFC', border: '1px solid #E2E8F0' }}>
                 <div>
                   <div style={{ color: '#64748B' }} className="text-[10.5px] uppercase font-semibold">WAR</div>
-                  <div style={{ fontFamily: "'IBM Plex Mono', monospace", color: '#047857' }} className="text-[20px] font-bold mt-0.5">{fmtDec(nextProj.pitching.war_pit, 1)}</div>
+                  <div style={{ fontFamily: "'IBM Plex Sans', system-ui, sans-serif", color: '#047857' }} className="text-[20px] font-bold mt-0.5">{fmtDec(nextProj.pitching.war_pit, 1)}</div>
                 </div>
                 <div>
                   <div style={{ color: '#64748B' }} className="text-[10.5px] uppercase font-semibold">IP</div>
-                  <div style={{ fontFamily: "'IBM Plex Mono', monospace" }} className="text-[20px] font-bold text-slate-900 mt-0.5">{fmtDec(nextProj.pitching.ip, 1)}</div>
+                  <div style={{ fontFamily: "'IBM Plex Sans', system-ui, sans-serif" }} className="text-[20px] font-bold text-slate-900 mt-0.5">{fmtDec(nextProj.pitching.ip, 1)}</div>
                 </div>
                 <div>
                   <div style={{ color: '#64748B' }} className="text-[10.5px] uppercase font-semibold">ERA</div>
-                  <div style={{ fontFamily: "'IBM Plex Mono', monospace" }} className="text-[20px] font-bold text-slate-900 mt-0.5">{fmtDec(nextProj.pitching.era, 2)}</div>
+                  <div style={{ fontFamily: "'IBM Plex Sans', system-ui, sans-serif" }} className="text-[20px] font-bold text-slate-900 mt-0.5">{fmtDec(nextProj.pitching.era, 2)}</div>
                 </div>
                 <div>
                   <div style={{ color: '#64748B' }} className="text-[10.5px] uppercase font-semibold">FIP</div>
-                  <div style={{ fontFamily: "'IBM Plex Mono', monospace" }} className="text-[20px] font-bold text-slate-900 mt-0.5">{fmtDec(nextProj.pitching.fip, 2)}</div>
+                  <div style={{ fontFamily: "'IBM Plex Sans', system-ui, sans-serif" }} className="text-[20px] font-bold text-slate-900 mt-0.5">{fmtDec(nextProj.pitching.fip, 2)}</div>
                 </div>
                 <div>
                   <div style={{ color: '#64748B' }} className="text-[10.5px] uppercase font-semibold">K%</div>
-                  <div style={{ fontFamily: "'IBM Plex Mono', monospace" }} className="text-[20px] font-bold text-slate-900 mt-0.5">{fmtPct(nextProj.pitching.k_pct_pit)}</div>
+                  <div style={{ fontFamily: "'IBM Plex Sans', system-ui, sans-serif" }} className="text-[20px] font-bold text-slate-900 mt-0.5">{fmtPct(nextProj.pitching.k_pct_pit)}</div>
                 </div>
               </div>
             ) : null}
@@ -432,19 +432,19 @@ const PlayerShareCard = forwardRef<HTMLDivElement, PlayerShareCardProps>(
             <div className="mt-5 grid grid-cols-3 gap-3">
               <div className="px-3 py-2.5 rounded-sm" style={{ border: '1px solid #E2E8F0' }}>
                 <div style={{ color: '#64748B' }} className="text-[10.5px] uppercase font-semibold">Control WAR</div>
-                <div style={{ fontFamily: "'IBM Plex Mono', monospace" }} className="text-[18px] font-bold text-slate-900 mt-0.5">
+                <div style={{ fontFamily: "'IBM Plex Sans', system-ui, sans-serif" }} className="text-[18px] font-bold text-slate-900 mt-0.5">
                   {controlWar != null ? controlWar.toFixed(1) : '—'}
                 </div>
               </div>
               <div className="px-3 py-2.5 rounded-sm" style={{ border: '1px solid #E2E8F0' }}>
                 <div style={{ color: '#64748B' }} className="text-[10.5px] uppercase font-semibold">Field Value</div>
-                <div style={{ fontFamily: "'IBM Plex Mono', monospace" }} className="text-[18px] font-bold text-slate-900 mt-0.5">
+                <div style={{ fontFamily: "'IBM Plex Sans', system-ui, sans-serif" }} className="text-[18px] font-bold text-slate-900 mt-0.5">
                   {fmtDollar(controlProd)}
                 </div>
               </div>
               <div className="px-3 py-2.5 rounded-sm" style={{ border: '1px solid #E2E8F0' }}>
                 <div style={{ color: '#64748B' }} className="text-[10.5px] uppercase font-semibold">Contract Cost</div>
-                <div style={{ fontFamily: "'IBM Plex Mono', monospace" }} className="text-[18px] font-bold text-slate-900 mt-0.5">
+                <div style={{ fontFamily: "'IBM Plex Sans', system-ui, sans-serif" }} className="text-[18px] font-bold text-slate-900 mt-0.5">
                   {fmtDollar(controlSal)}
                 </div>
               </div>
@@ -501,7 +501,7 @@ const PlayerShareCard = forwardRef<HTMLDivElement, PlayerShareCardProps>(
                           left: `calc(${t * 100}% - ${t * D}px)`,
                           backgroundColor: fill,
                           boxShadow: '0 0 0 2px #FFFFFF',
-                          fontFamily: "'IBM Plex Mono', monospace",
+                          fontFamily: "'IBM Plex Sans', system-ui, sans-serif",
                         }}
                       >
                         {clamped}
@@ -510,7 +510,7 @@ const PlayerShareCard = forwardRef<HTMLDivElement, PlayerShareCardProps>(
                     <span
                       style={{
                         color: '#0F172A',
-                        fontFamily: "'IBM Plex Mono', monospace",
+                        fontFamily: "'IBM Plex Sans', system-ui, sans-serif",
                         fontVariantNumeric: 'tabular-nums',
                       }}
                       className="text-right font-bold whitespace-nowrap"
@@ -529,7 +529,7 @@ const PlayerShareCard = forwardRef<HTMLDivElement, PlayerShareCardProps>(
           className="pt-3 flex items-center justify-between text-[12.5px]"
           style={{ borderTop: '1px solid #E2E8F0' }}
         >
-          <span style={{ fontFamily: "'IBM Plex Mono', monospace", color: '#0E1F3D' }} className="font-semibold">
+          <span style={{ fontFamily: "'IBM Plex Sans', system-ui, sans-serif", color: '#0E1F3D' }} className="font-semibold">
             baseballvalues.com/players/{player.mlbam_id}
           </span>
           <span style={{ color: '#64748B' }}>
